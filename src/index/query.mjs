@@ -4,7 +4,7 @@ import { STATE_ORDER, lastChange, roadmapState } from './state.mjs';
 
 export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) {
   const tasks = Map.groupBy(db.prepare('SELECT * FROM tasks ORDER BY roadmap, ord').all(), (t) => t.roadmap);
-  return db
+  const roadmaps = db
     .prepare('SELECT * FROM roadmaps WHERE duplicate_of IS NULL')
     .all()
     .filter((row) => !roots.length || roots.some((root) => isWithin(root, row.path)))
@@ -21,14 +21,23 @@ export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) 
           detail: task.detail ? JSON.parse(task.detail) : null,
         })),
       };
-      roadmap.state = roadmapState(roadmap, { now, staleDays: config.staleDays });
       roadmap.updated = lastChange(roadmap);
       return roadmap;
-    })
-    .sort(
-      (a, b) =>
-        STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || b.updated - a.updated || a.ref.localeCompare(b.ref),
-    );
+    });
+  return settle(roadmaps, config, now);
+}
+
+// Sets each roadmap's state and last change, and puts them in board order. Run again once the collectors have
+// added pull requests and sessions, since both depend on them.
+export function settle(roadmaps, config, now) {
+  for (const roadmap of roadmaps) {
+    roadmap.state = roadmapState(roadmap, { now, staleDays: config.staleDays });
+    roadmap.updated = lastChange(roadmap);
+  }
+  return roadmaps.sort(
+    (a, b) =>
+      STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || b.updated - a.updated || a.ref.localeCompare(b.ref),
+  );
 }
 
 export function progress(roadmap) {

@@ -6,7 +6,12 @@ const DAY = 24 * 60 * 60 * 1000;
 
 export const STATE_ORDER = ['needs you', 'stuck', 'in flight', 'unparsed', 'unknown', 'idle', 'done'];
 
-export const lastChange = (roadmap) => Math.max(roadmap.mtime, ...roadmap.tasks.map((t) => t.file_mtime ?? 0));
+// The latest change to its files, its pull requests or its sessions.
+export function lastChange(roadmap) {
+  const pulls = [...roadmap.tasks.flatMap((t) => t.pulls ?? []), ...(roadmap.releasePulls ?? [])];
+  const times = [...pulls.map((p) => p.updatedAt), ...(roadmap.sessions ?? []).map((s) => s.lastEvent)];
+  return Math.max(roadmap.mtime, ...roadmap.tasks.map((t) => t.file_mtime ?? 0), ...times.map((t) => Date.parse(t) || 0));
+}
 
 export function roadmapState(roadmap, { now, staleDays }) {
   if (roadmap.error) return 'unparsed';
@@ -14,9 +19,10 @@ export function roadmapState(roadmap, { now, staleDays }) {
   const open = roadmap.tasks.filter((task) => !CLOSED.has(task.status));
   if (!open.length) return 'done';
   if (now - lastChange(roadmap) >= staleDays * DAY) return 'stuck';
-  if (open.some((task) => task.status === 'in progress')) return 'in flight';
+  const working = (roadmap.sessions ?? []).some((session) => session.state === 'working');
+  if (working || open.some((task) => task.status === 'in progress')) return 'in flight';
   if (open.every((task) => task.status === 'todo')) return 'idle';
-  // Anything else depends on pull requests and sessions, which are not collected yet.
+  // Rows in any other status (integrated, ready, deferred) say nothing about what is running.
   return 'unknown';
 }
 

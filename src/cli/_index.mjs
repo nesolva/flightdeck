@@ -1,3 +1,4 @@
+import { collectSignals } from '../collect/signals.mjs';
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
@@ -12,13 +13,27 @@ export function explicitRoots(values, cwd) {
   });
 }
 
+// One stderr line per real gh call under `FLIGHTDECK_DEBUG=gh`, to check the cache.
+export const ghDebug = (ctx) =>
+  String(ctx.env.FLIGHTDECK_DEBUG ?? '').split(',').includes('gh') ? (line) => ctx.warn(`debug ${line}`) : undefined;
+
 // For commands that only read: they never scan, so a missing index is an error that says what to run.
-export async function readIndex({ env, cwd, values }) {
+export async function openReading({ env, cwd, values }) {
   const home = homeDir(env);
   const config = loadConfig(home);
   const roots = explicitRoots(values, cwd);
   const db = await openIndex(home, { create: false });
   if (!db) throw new CliError('no index yet: run fdeck reindex');
   const now = Date.now();
-  return { db, config, now, roadmaps: loadRoadmaps(db, config, { roots, now }) };
+  return { db, config, home, roots, now };
+}
+
+// The indexed roadmaps with what the collectors know about them.
+export async function readIndex(ctx) {
+  const opened = await openReading(ctx);
+  const { db, config, home, roots, now } = opened;
+  const loaded = loadRoadmaps(db, config, { roots, now });
+  const signals = await collectSignals(db, config, loaded, { env: ctx.env, home, now, debug: ghDebug(ctx) });
+  signals.warnings.forEach(ctx.warn);
+  return { ...opened, ...signals };
 }

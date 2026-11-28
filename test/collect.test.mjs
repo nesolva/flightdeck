@@ -1,0 +1,390 @@
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { forgottenBranches, measureWorktree, readRepos } from '../src/collect/git.mjs';
+import { failingSuites, matchRuns } from '../src/collect/localci.mjs';
+import { collectSignals, repoRows } from '../src/collect/signals.mjs';
+import { main } from '../src/cli/_main.mjs';
+import { needsList } from '../src/cli/_needs.mjs';
+import { loadConfig } from '../src/index/config.mjs';
+import { openIndex } from '../src/index/db.mjs';
+import { loadRoadmaps, settle } from '../src/index/query.mjs';
+import { reindex } from '../src/index/reindex.mjs';
+
+const BIN = fileURLToPath(new URL('../bin/deck.mjs', import.meta.url));
+const DAY = 24 * 60 * 60 * 1000;
+const temps = [];
+after(() => temps.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+
+function tempDir() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-')));
+  temps.push(dir);
+  return dir;
+}
+
+const write = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+
+const GIT = execFileSync('/usr/bin/env', ['which', 'git']).toString().trim();
+const GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com',
+  GIT_COMMITTER_NAME: 'Test',
+  GIT_COMMITTER_EMAIL: 'test@example.com',
+};
+
+// A real repository, `daysAgo` backdating the commits and the reflog.
+function repository(dir, { origin } = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  const git = (daysAgo, ...args) => {
+    const date = new Date(Date.now() - daysAgo * DAY).toISOString();
+    return execFileSync(GIT, ['-C', dir, ...args], {
+      env: { ...GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).toString().trim();
+  };
+  git(0, 'init', '-q', '-b', 'main');
+  if (origin) git(0, 'remote', 'add', 'origin', origin);
+  let n = 0;
+  const commit = (daysAgo) => {
+    write(path.join(dir, `file-${++n}.txt`), `${n}\n`);
+    git(daysAgo, 'add', `file-${n}.txt`);
+    git(daysAgo, 'commit', '-q', '-m', `change ${n}`);
+    return git(daysAgo, 'rev-parse', 'HEAD');
+  };
+  // A branch with one commit of its own, back on main afterwards.
+  const branch = (name, daysAgo) => {
+    git(daysAgo, 'checkout', '-q', '-b', name);
+    const sha = commit(daysAgo);
+    git(daysAgo, 'checkout', '-q', 'main');
+    return sha;
+  };
+  return { dir, git, commit, branch };
+}
+
+// `gh` and `localci` as scripts that print a file. Each gh call adds a line to `gh.calls`.
+function stubTools({ pulls = [], runs = [], show = [], ghDelay = 0, ghExit = 0 } = {}) {
+  const dir = tempDir();
+  const lines = (list) => list.map((item) => `${JSON.stringify(item)}\n`).join('');
+  write(path.join(dir, 'pulls.json'), JSON.stringify(pulls));
+  write(path.join(dir, 'runs.jsonl'), lines(runs));
+  write(path.join(dir, 'show.jsonl'), lines(show));
+  write(path.join(dir, 'gh'), `#!/bin/sh\necho "$@" >> '${dir}/gh.calls'\n/bin/sleep ${ghDelay}\n/bin/cat '${dir}/pulls.json'\nexit ${ghExit}\n`);
+  write(path.join(dir, 'localci'), `#!/bin/sh\nif [ "$1" = show ]; then /bin/cat '${dir}/show.jsonl'; else /bin/cat '${dir}/runs.jsonl'; fi\n`);
+  for (const tool of ['gh', 'localci']) fs.chmodSync(path.join(dir, tool), 0o755);
+  const calls = () => (fs.existsSync(path.join(dir, 'gh.calls')) ? fs.readFileSync(path.join(dir, 'gh.calls'), 'utf8').trim().split('\n').length : 0);
+  return { PATH: `${dir}:${path.dirname(GIT)}:/usr/bin:/bin`, calls };
+}
+
+// A PATH with git and nothing else: on some machines gh shares a folder with it.
+function onlyGit() {
+  const dir = tempDir();
+  fs.symlinkSync(GIT, path.join(dir, 'git'));
+  return dir;
+}
+
+const pull = (number, headRefName, more = {}) => ({
+  number, headRefName, baseRefName: 'main', title: `PR ${number}`, body: '', state: 'OPEN', isDraft: false,
+  mergedAt: null, updatedAt: new Date().toISOString(), url: `https://github.com/acme/acme-api/pull/${number}`,
+  reviewDecision: '', statusCheckRollup: [], ...more,
+});
+
+const check = (name, conclusion, startedAt) => ({ __typename: 'CheckRun', name, workflowName: 'ci', status: 'COMPLETED', conclusion, startedAt });
+
+const roadmapText = (rows, { questions = ['Which gateway?'], release = '' } = {}) => `# Checkout: roadmap
+
+## Goal
+Pay in one step.
+
+## Phases and tasks
+${release}
+| Task | Repo | Status | PR |
+|---|---|---|---|
+${rows.join('\n')}
+
+## Open questions
+${questions.map((q) => `- ${q}`).join('\n')}
+`;
+
+const ROWS = [
+  '| T-01 Stuck one | acme-api | blocked | |',
+  '| [T-02](tasks/T-02.md) Pay endpoint | acme-api | in progress | |',
+  '| T-03 Receipts | acme-api | in progress | [#3](https://github.com/acme/acme-api/pull/3) |',
+];
+
+// One repo with a roadmap and the branch of its T-02, indexed.
+async function workspace(rows = ROWS, options) {
+  const root = tempDir();
+  const home = tempDir();
+  const repo = repository(path.join(root, 'acme-api'), { origin: 'https://github.com/acme/acme-api.git' });
+  const base = repo.commit(10);
+  const tip = repo.branch('feat/pay', 1);
+  const plan = path.join(repo.dir, 'docs', 'plan');
+  write(path.join(plan, 'ROADMAP.md'), roadmapText(rows, options));
+  write(path.join(plan, 'tasks', 'T-02.md'), '# T-02\n\n- **Branch:** feat/pay · **Base branch:** main\n\n## Goal\nPay.\n');
+  const config = loadConfig(home);
+  const db = await openIndex(home);
+  reindex(db, config, [root], { prune: true });
+  return { root, home, repo, base, tip, plan, db, config };
+}
+
+async function fdeck(ws, env, ...argv) {
+  let out = '';
+  let err = '';
+  const code = await main(argv, {
+    env: { FLIGHTDECK_HOME: ws.home, ...env },
+    cwd: ws.root,
+    stdout: { write: (text) => (out += text) },
+    stderr: { write: (text) => (err += text) },
+  });
+  return { code, lines: out.split('\n').filter(Boolean), errors: err.split('\n').filter(Boolean) };
+}
+
+test('needs-you items come in the order of the five rules', async () => {
+  const release = '<!-- Release PR: release/checkout-p1 → main -->';
+  const ws = await workspace(ROWS, { release });
+  const tools = stubTools({
+    pulls: [
+      // The latest run of each check is the one that counts: lint broke since, e2e was fixed since.
+      pull(2, 'feat/pay', {
+        statusCheckRollup: [
+          check('lint', 'SUCCESS', '2026-01-01T00:00:00Z'), check('lint', 'FAILURE', '2026-01-02T00:00:00Z'),
+          check('e2e', 'FAILURE', '2026-01-01T00:00:00Z'), check('e2e', 'SUCCESS', '2026-01-02T00:00:00Z'),
+        ],
+      }),
+      pull(3, 'feat/receipts'),
+      pull(9, 'release/checkout-p1', { statusCheckRollup: [{ __typename: 'StatusContext', context: 'deploy', state: 'ERROR' }] }),
+    ],
+  });
+  const now = Date.now();
+  const { roadmaps } = await collectSignals(ws.db, ws.config, loadRoadmaps(ws.db, ws.config, { now }), {
+    env: tools, home: ws.home, now,
+  });
+  const [roadmap] = roadmaps;
+  const session = (state, reason, tid) => ({
+    tool: 'claude', state, reason, lastEvent: new Date().toISOString(), title: tid ?? 'loose',
+    roadmap: tid ? roadmap : null, task: tid ? roadmap.tasks.find((t) => t.tid === tid) : null,
+  });
+  const list = (sessions) => {
+    roadmap.sessions = sessions.filter((s) => s.roadmap);
+    settle(roadmaps, ws.config, now);
+    return needsList(roadmaps, sessions).map((item) => `${item.status ?? item.kind} ${item.id ?? item.pr ?? '-'}`);
+  };
+
+  assert.deepEqual(
+    list([session('waiting', 'done', 'T-03'), session('waiting', 'asked', 'T-01'), session('permission', null)]),
+    ['permission -', 'asked T-01', 'blocked T-01', 'ready T-03', 'failing T-02', 'failing 9', 'question -'],
+  );
+  assert.deepEqual(needsList(roadmaps, []).find((item) => item.id === 'T-02').checks, ['lint']);
+  // A task is not ready while one of its sessions still works, nor when it has no session at all.
+  assert.ok(!list([session('ended', null, 'T-03'), session('working', null, 'T-03')]).includes('ready T-03'));
+  assert.ok(!list([]).some((line) => line.startsWith('ready')));
+});
+
+test('a finished roadmap ignores its open questions, an unfinished one does not', async () => {
+  const root = tempDir();
+  const home = tempDir();
+  write(path.join(root, 'acme-cli/plan/ROADMAP.md'), roadmapText(['| T-01 a | | merged | |', '| T-02 b | | dropped | |']));
+  write(path.join(root, 'acme-web/plan/ROADMAP.md'), roadmapText(['| T-01 a | | merged | |', '| T-02 b | | todo | |']));
+  // Fixtures of a repo under the roots are not roadmaps of yours.
+  write(path.join(root, 'acme-web/test/fixtures/plan/ROADMAP.md'), roadmapText(['| T-01 a | | todo | |']));
+  const config = loadConfig(home);
+  const db = await openIndex(home);
+  reindex(db, config, [root], { prune: true });
+  const roadmaps = loadRoadmaps(db, config);
+  assert.deepEqual(Object.fromEntries(roadmaps.map((r) => [r.ref, r.state])), { 'acme-cli/plan': 'done', 'acme-web/plan': 'needs you' });
+  assert.deepEqual(needsList(roadmaps, []).map((item) => item.ref), ['acme-web/plan']);
+});
+
+test('a roadmap is stuck only when neither its files nor its pull requests moved', async () => {
+  const rows = ['| [T-02](tasks/T-02.md) Pay endpoint | acme-api | in progress | |'];
+  const ws = await workspace(rows, { questions: [] });
+  const old = new Date(Date.now() - 5 * DAY);
+  for (const file of ['ROADMAP.md', 'tasks/T-02.md']) fs.utimesSync(path.join(ws.plan, file), old, old);
+  reindex(ws.db, ws.config, [ws.root], { prune: true });
+  const forget = () => ws.db.exec('DELETE FROM cache');
+
+  const quiet = stubTools({ pulls: [pull(2, 'feat/pay', { updatedAt: old.toISOString() })] });
+  const stuck = await fdeck(ws, quiet, 'stale', '--days', '3', '--json');
+  assert.equal(stuck.code, 0);
+  assert.partialDeepStrictEqual(JSON.parse(stuck.lines[0]), { ref: 'acme-api/plan', state: 'stuck', idleDays: 5 });
+  assert.equal((await fdeck(ws, quiet, 'stale', '--days', '9')).code, 3);
+
+  forget();
+  const moved = await fdeck(ws, stubTools({ pulls: [pull(2, 'feat/pay')] }), 'stale', '--days', '3');
+  assert.equal(moved.code, 3);
+});
+
+test('forgotten means merged and still here, or idle with no open pull request and no live session', async () => {
+  const root = tempDir();
+  const repo = repository(path.join(root, 'acme-api'));
+  repo.commit(30);
+  repo.git(30, 'branch', 'old-start');
+  repo.branch('merged-commit', 20);
+  repo.git(1, 'merge', '-q', '--no-ff', '-m', 'merge', 'merged-commit');
+  repo.branch('merged-ff', 1);
+  repo.git(1, 'merge', '-q', '--ff-only', 'merged-ff');
+  repo.branch('squashed', 2);
+  repo.branch('reused', 2);
+  repo.branch('idle', 9);
+  repo.branch('idle-open', 9);
+  repo.branch('idle-busy', 9);
+  repo.branch('recent', 1);
+  // None of these two has a commit of its own: main holds their tips, which does not make them merged.
+  const worktree = path.join(root, 'wt-fresh');
+  repo.git(0, 'worktree', 'add', '-q', '-b', 'fresh-worktree', worktree, 'old-start');
+  repo.git(0, 'branch', 'fresh');
+  // Fast-forwarded to main's recent tip, still without a commit of its own: neither merged nor idle.
+  repo.git(9, 'branch', 'only-forwarded', 'old-start');
+  repo.git(9, 'checkout', '-q', 'only-forwarded');
+  repo.git(9, 'merge', '-q', '--ff-only', 'main');
+  repo.git(9, 'checkout', '-q', 'main');
+
+  const rows = [{ path: repo.dir, name: 'acme-api', identity: 'acme', project: 'Acme', main: 1 }];
+  const [read] = await readRepos(rows);
+  const data = {
+    pulls: [
+      pull(4, 'squashed', { state: 'MERGED', mergedAt: new Date(Date.now() - DAY).toISOString() }),
+      // Committed to after its pull request was merged.
+      pull(5, 'reused', { state: 'MERGED', mergedAt: new Date(Date.now() - 3 * DAY).toISOString() }),
+      pull(6, 'idle-open'),
+    ],
+  };
+  const session = (state) => ({ state, repo: 'acme-api', branch: 'idle-busy', lastEvent: new Date().toISOString() });
+  const found = (options) =>
+    Object.fromEntries(
+      forgottenBranches(read, { now: Date.now(), staleDays: 3, ...options }).map((b) => [b.branch, `${b.why}${b.prUnknown ? ' ?' : ''}`]),
+    );
+
+  assert.deepEqual(found({ data, sessions: [session('waiting')] }), {
+    'merged-commit': 'merged', 'merged-ff': 'merged', squashed: 'merged', idle: 'stale', 'old-start': 'stale',
+  });
+  assert.equal(found({ data, sessions: [session('ended')] })['idle-busy'], 'stale');
+  // Without pull requests the idle ones still show, marked: one of them may have a pull request open.
+  assert.partialDeepStrictEqual(found({ data: { pulls: null } }), { idle: 'stale ?', 'idle-open': 'stale ?', 'merged-ff': 'merged' });
+  assert.equal(found({ data: { pulls: data.pulls, truncated: true } }).idle, 'stale ?');
+});
+
+test('a localci run matches by branch, else by a commit that is not on the default branch', async () => {
+  const ws = await workspace(ROWS.slice(1, 2));
+  const run = (id, sha, more = {}) => ({
+    type: 'run', id, suite: 'web', kind: 'suite', state: 'failed', heads: [{ repo: 'acme/acme-api', sha }],
+    created: id, started: 1000, finished: 131_000, tests: 42, passed: 40, failed: 2, ...more,
+  });
+  const tools = stubTools({
+    pulls: [pull(2, 'feat/pay')],
+    // The newer run is on a commit of main, which every branch holds.
+    runs: [run(7, ws.tip, { affected: true }), run(8, ws.base, { suite: 'other' })],
+    show: [
+      { type: 'run', id: 7 },
+      { type: 'failure', test: 'pays', title: 'pays a cart', file: 'e2e/pay.spec.ts', line: 12, message: 'expected 200', console: 'secret' },
+    ],
+  });
+  const shown = await fdeck(ws, tools, 'show', 'T-02');
+  assert.equal(shown.code, 0);
+  assert.ok(shown.lines.includes('PR #2 open · checks: none'), shown.lines.join('\n'));
+  assert.ok(shown.lines.includes('localci web failed · affected · suite · 2m10s · 40 passed, 2 failed'), shown.lines.join('\n'));
+  assert.ok(shown.lines.includes('  first failure: pays a cart (e2e/pay.spec.ts:12): expected 200'));
+  const json = await fdeck(ws, tools, 'show', 'T-02', '--json');
+  assert.deepEqual(Object.keys(JSON.parse(json.lines[0]).localci.failure), ['title', 'file', 'line', 'message']);
+
+  // In `waiting` it is a failing check of the open pull request, until the branch moves past the failed commit.
+  assert.ok((await fdeck(ws, tools, 'waiting')).lines.some((line) => /failing .*T-02 .*PR #2: localci web$/.test(line)));
+  ws.repo.git(0, 'checkout', '-q', 'feat/pay');
+  ws.repo.commit(0);
+  assert.ok(!(await fdeck(ws, tools, 'waiting')).lines.some((line) => line.startsWith('failing')));
+
+  // A branch name only counts in its own repo, and an infrastructure failure is not a failing check.
+  const named = (repo, more) => run(9, undefined, { heads: [{ repo, branch: 'feat/pay' }], ...more });
+  assert.deepEqual(matchRuns([named('acme/acme-web')], { slug: 'acme/acme-api', branch: 'feat/pay' }), []);
+  const ours = (more) => matchRuns([named('Acme/Acme-API', more)], { slug: 'acme/acme-api', branch: 'feat/pay' });
+  assert.deepEqual(failingSuites(ours(), []), ['web']);
+  assert.deepEqual(failingSuites(ours({ infra: 'no worker' }), []), []);
+});
+
+test('a pull request that is not listed is unknown', async () => {
+  const ws = await workspace([...ROWS.slice(2), '| T-04 Elsewhere | acme-mobile | in progress | #4 |']);
+  const shown = await fdeck(ws, stubTools(), 'show', 'T-03');
+  assert.ok(shown.lines.includes('PR #3 unknown'), shown.lines.join('\n'));
+  // Its row names a repo that is not indexed: the #4 of the roadmap's own repo is another pull request.
+  ws.db.exec('DELETE FROM cache');
+  const elsewhere = await fdeck(ws, stubTools({ pulls: [pull(4, 'feat/other')] }), 'show', 'T-04');
+  assert.ok(elsewhere.lines.includes('PR #4 unknown'), elsewhere.lines.join('\n'));
+});
+
+test('without gh or localci, one warning each and the roadmap items still show', async () => {
+  const ws = await workspace();
+  const other = repository(path.join(ws.root, 'acme-web'), { origin: 'https://github.com/acme/acme-web.git' });
+  write(path.join(other.dir, 'plan', 'ROADMAP.md'), roadmapText(['| T-09 b | | todo | |']));
+  reindex(ws.db, ws.config, [ws.root], { prune: true });
+  const env = { PATH: onlyGit() };
+  // Twice: the second time the failure comes from the cache.
+  for (let i = 0; i < 2; i++) {
+    const run = await fdeck(ws, env, 'waiting');
+    assert.equal(run.code, 0);
+    assert.deepEqual(run.errors, [
+      'fdeck: gh: pull requests unknown in 2 repos (gh is not installed)',
+      'fdeck: localci: runs unknown (localci is not installed)',
+    ]);
+    assert.ok(run.lines.some((line) => line.startsWith('blocked    acme-api/plan:T-01')));
+  }
+});
+
+test('a failing gh is not called again within the window, and says so each time', async () => {
+  const ws = await workspace();
+  const tools = stubTools({ ghExit: 4 });
+  for (let i = 0; i < 2; i++) {
+    const run = await fdeck(ws, tools, 'waiting');
+    assert.equal(run.code, 0);
+    assert.deepEqual(run.errors, ['fdeck: gh: pull requests unknown (gh is not logged in: run gh auth login)']);
+  }
+  assert.equal(tools.calls(), 1);
+});
+
+test('commands run at the same time make one gh call per repo, and so does the next one', async () => {
+  const ws = await workspace();
+  const tools = stubTools({ pulls: [pull(2, 'feat/pay', { statusCheckRollup: [check('lint', 'FAILURE', '')] })], ghDelay: 1 });
+  const waiting = () =>
+    promisify(execFile)(process.execPath, [BIN, 'waiting'], {
+      env: { FLIGHTDECK_HOME: ws.home, PATH: tools.PATH, FLIGHTDECK_DEBUG: 'gh' },
+    });
+  const both = await Promise.all([waiting(), waiting(), waiting()]);
+  assert.equal(tools.calls(), 1);
+  // The ones that did not call waited for the answer instead of reporting nothing.
+  both.forEach(({ stdout }) => assert.match(stdout, /PR #2: lint/));
+  assert.equal(both.filter(({ stderr }) => stderr.includes('debug gh')).length, 1);
+  assert.doesNotMatch((await waiting()).stderr, /debug gh/);
+  assert.equal(tools.calls(), 1);
+});
+
+test('disk counts nested worktrees once, and only ignored build folders as build output', async () => {
+  const dir = path.join(tempDir(), 'acme-api');
+  const repo = repository(dir);
+  write(path.join(dir, '.gitignore'), 'node_modules/\nwt/\n');
+  // `build` holds sources here: the name alone does not make it build output.
+  write(path.join(dir, 'build', 'release.sh'), 'x'.repeat(400_000));
+  repo.git(0, 'add', '.');
+  repo.commit(0);
+  write(path.join(dir, 'packages', 'web', 'node_modules', 'dep.js'), 'x'.repeat(1_000_000));
+  const nested = path.join(dir, 'wt', 'feature');
+  repo.git(0, 'worktree', 'add', '-q', '-b', 'feature', nested);
+  write(path.join(nested, 'node_modules', 'big.js'), 'x'.repeat(8_000_000));
+
+  const options = { buildDirs: ['node_modules', 'build'], worktrees: [dir, nested] };
+  const outer = await measureWorktree(dir, options);
+  assert.deepEqual(outer.buildDirs, [path.join('packages', 'web', 'node_modules')]);
+  assert.ok(outer.buildBytes >= 1_000_000 && outer.buildBytes < 1_500_000, String(outer.buildBytes));
+  assert.ok(outer.bytes >= 1_400_000 && outer.bytes < 5_000_000, String(outer.bytes));
+  const inner = await measureWorktree(nested, options);
+  assert.ok(inner.bytes >= 8_000_000 && inner.buildBytes >= 8_000_000, String(inner.bytes));
+});
