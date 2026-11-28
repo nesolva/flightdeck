@@ -26,17 +26,30 @@ const real = (dir) => {
   }
 };
 
-// Pairs of [declaring repo, added repo]. A directory counts for the innermost indexed checkout that holds it, and
-// only when that is another repo. `.claude` folders are tool data, not projects.
-export function claudeLinks(repos) {
+// A directory counts for the innermost indexed checkout that holds it. An added one only counts when that is
+// another repo, and `.claude` folders are tool data, not projects.
+export function repoResolver(repos) {
   const innermost = [...repos].sort((a, b) => b.path.length - a.path.length);
+  const holding = (dir) => innermost.find((candidate) => isWithin(candidate.path, dir)) ?? null;
+  return {
+    holding,
+    added(from, directory) {
+      const dir = real(directory);
+      const other = dir && holding(dir);
+      if (!other || other.identity === from.identity) return null;
+      return path.relative(other.path, dir).split(path.sep).includes('.claude') ? null : other;
+    },
+  };
+}
+
+// Pairs of [declaring repo, added repo].
+export function claudeLinks(repos) {
+  const resolve = repoResolver(repos);
   const links = [];
   for (const repo of [...repos].sort((a, b) => a.path.localeCompare(b.path))) {
     for (const added of addedDirectories(repo.path)) {
-      const dir = real(path.resolve(repo.path, expandHome(added)));
-      const other = dir && innermost.find((candidate) => isWithin(candidate.path, dir));
-      if (!other || other.identity === repo.identity) continue;
-      if (!path.relative(other.path, dir).split(path.sep).includes('.claude')) links.push([repo, other]);
+      const other = resolve.added(repo, path.resolve(repo.path, expandHome(added)));
+      if (other) links.push([repo, other]);
     }
   }
   return links;

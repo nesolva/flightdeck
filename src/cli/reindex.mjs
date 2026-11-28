@@ -1,11 +1,16 @@
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
+import { desktopDir, desktopSuggestions, syncDesktopRecords } from '../index/desktop.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
 import { explicitRoots } from './_index.mjs';
 import { CliError, capped } from './_output.mjs';
 
-const suggestion = ({ prefix, repos }) =>
-  `suggestion: group ${repos.join(', ')} with config.json "projects": ${JSON.stringify({ [prefix]: [`${prefix}*`] })}`;
+// A prefix names the group by its glob; folders a desktop session added name the repos themselves.
+const suggestion = ({ prefix, source, repos }) => {
+  const group = prefix ? { [prefix]: [`${prefix}*`] } : { [repos[0]]: repos };
+  const why = source === 'desktop' ? ' (a desktop session added one folder to the other)' : '';
+  return `suggestion: group ${repos.join(', ')}${why} with config.json "projects": ${JSON.stringify(group)}`;
+};
 
 export default {
   summary: 'scan the roots and update the index (the only command that scans)',
@@ -13,6 +18,7 @@ export default {
   details: [
     '--root  scan only these folders (repeatable); what the index holds elsewhere is kept',
     '--json fields: type, roadmaps, unparsed, duplicates, repos, parsed, unchanged, unreadable, ms, suggestions',
+    '        (each { prefix, repos } or { source: "desktop", repos })',
   ],
   async run(ctx) {
     const started = performance.now();
@@ -30,6 +36,8 @@ export default {
     }
     const db = await openIndex(home);
     const result = reindex(db, config, roots, { prune });
+    syncDesktopRecords(db, desktopDir(ctx.env));
+    result.suggestions.push(...desktopSuggestions(db));
     const ms = Math.round(performance.now() - started);
     if (ctx.values.json) {
       ctx.json({ type: 'reindex', ...result, ms });

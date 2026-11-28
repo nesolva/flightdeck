@@ -1,0 +1,44 @@
+// Which task a session is working on (conventions.md, Linking a session to a task). First match wins.
+
+const TITLE_TASK = /^\s*(T-\d+)\b/;
+// gutix:ship renames its own sessions `<Mode> <slug> p<n>: <tasks>`.
+const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+\S+\s+p\d+\b/i;
+// A row in one of these has no open pull request any more.
+const NOT_OPEN = new Set(['merged', 'integrated', 'dropped', 'cancelled']);
+
+export const isShipStep = (title) => SHIP_STEP.test(title ?? '');
+export const hasOpenPr = (task) => task.prs.length > 0 && !NOT_OPEN.has(task.status);
+
+// `session`: { identity, title, branch, mainCheckout }. `pulls`: open pull requests of that repo as
+// { headRefName, title, body }. Nothing collects them yet.
+export function linkSession(session, roadmaps, { pulls = [] } = {}) {
+  if (!session.identity) return null;
+  const live = roadmaps.filter((r) => r.identity === session.identity && !r.error && r.state !== 'done');
+  const tasks = live.flatMap((roadmap) => roadmap.tasks.map((task) => ({ roadmap, task })));
+  const only = (found, via) => (found.length === 1 ? { ...found[0], via, probably: false } : null);
+
+  const titled = TITLE_TASK.exec(session.title ?? '')?.[1];
+  const byTitle = titled && only(live.flatMap((roadmap) => {
+    const task = roadmap.tasks.find((t) => t.tid === titled);
+    return task ? [{ roadmap, task }] : [];
+  }), 'title');
+  if (byTitle) return byTitle;
+
+  if (session.branch) {
+    const byBranch = only(tasks.filter(({ task }) => task.detail?.branch === session.branch), 'branch');
+    if (byBranch) return byBranch;
+    const named = new Set(
+      pulls.filter((pr) => pr.headRefName === session.branch)
+        .flatMap((pr) => `${pr.title}\n${pr.body}`.match(/\bT-\d+\b/g) ?? []),
+    );
+    const byPull = only(tasks.filter(({ task }) => named.has(task.tid)), 'pr');
+    if (byPull) return byPull;
+  }
+
+  if (!session.mainCheckout) return null;
+  const busy = live.filter((r) => r.tasks.some((t) => t.status === 'in progress'));
+  if (busy.length !== 1) return null;
+  // With several tasks in progress there is no telling which one this is, so it stays loose.
+  const running = busy[0].tasks.filter((t) => t.status === 'in progress');
+  return running.length === 1 ? { roadmap: busy[0], task: running[0], via: 'checkout', probably: true } : null;
+}

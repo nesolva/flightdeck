@@ -1,0 +1,10 @@
+{
+  "session_id": "11111111-2222-4333-8444-555555555555",
+  "transcript_path": "/srv/home/.claude/projects/acme-api/11111111.jsonl",
+  "cwd": "/srv/work/acme-api",
+  "scratchpad_dir": "/srv/tmp/scratch",
+  "hook_event_name": "UserPromptSubmit",
+  "permission_mode": "default",
+  "prompt_id": "p-1",
+  "prompt": "SYNTHETIC-USER-TEXT add retries"
+}

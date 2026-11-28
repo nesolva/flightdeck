@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { homeDir } from '../index/config.mjs';
 import { readCheckout } from '../index/git.mjs';
 import { roadmapLine } from './_format.mjs';
 import { readIndex } from './_index.mjs';
@@ -88,7 +89,8 @@ export default {
     'A task id found in several roadmaps narrows to the current repo, then to unfinished roadmaps.',
     '--all  nothing shortened',
     '--json never shortened. A task is one object: type, ref, state, id, title, status, rawStatus, phase, repo,',
-    '       depends, prs, note, file, branch, baseBranch, gate, reviewTier, goal, criteria, result.',
+    '       depends, prs, note, file, branch, baseBranch, gate, reviewTier, goal, criteria, result, sessions',
+    '       (the objects of `fdeck sessions --json`).',
     '       A roadmap is one object (type, ref, state, repo, project, title, goal, plan, path, error, total, merged,',
     '       inProgress, releases, questions, updatedAt) followed by one object of type "task-row" per task.',
     '       Several matches are objects of type "candidate": ref, path, state, id, title, status.',
@@ -105,7 +107,8 @@ export default {
       candidates(ctx, query, found);
       return 2;
     }
-    const context = { ...index, ...found.matches[0], all: Boolean(ctx.values.all), more: `${ctx.typed} --all` };
+    const where = { env: ctx.env, home: homeDir(ctx.env) };
+    const context = { ...index, ...where, ...found.matches[0], all: Boolean(ctx.values.all), more: `${ctx.typed} --all` };
     const parts = [];
     for (const section of await loadSections()) {
       if (section[found.kind]) parts.push(await section[found.kind](context));

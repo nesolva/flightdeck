@@ -1,0 +1,13 @@
+{
+  "session_id": "11111111-2222-4333-8444-555555555555",
+  "transcript_path": "/srv/home/.claude/projects/acme-api/11111111.jsonl",
+  "cwd": "/srv/work/acme-api",
+  "scratchpad_dir": "/srv/tmp/scratch",
+  "hook_event_name": "Stop",
+  "prompt_id": "p-1",
+  "permission_mode": "default",
+  "stop_hook_active": false,
+  "last_assistant_message": "Done. SYNTHETIC-USER-TEXT.",
+  "background_tasks": [],
+  "session_crons": []
+}
