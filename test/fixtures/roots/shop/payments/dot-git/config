@@ -1,0 +1,5 @@
+[core]
+	bare = false
+[remote "origin"]
+	url = git@git.example.com:shop/payments.git
+	fetch = +refs/heads/*:refs/remotes/origin/*

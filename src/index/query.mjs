@@ -1,0 +1,37 @@
+// Reads for the CLI. They come from the index only and never touch the scanned files.
+import { isWithin } from './paths.mjs';
+import { STATE_ORDER, lastChange, roadmapState } from './state.mjs';
+
+export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) {
+  const tasks = Map.groupBy(db.prepare('SELECT * FROM tasks ORDER BY roadmap, ord').all(), (t) => t.roadmap);
+  return db
+    .prepare('SELECT * FROM roadmaps WHERE duplicate_of IS NULL')
+    .all()
+    .filter((row) => !roots.length || roots.some((root) => isWithin(root, row.path)))
+    .map((row) => {
+      const roadmap = {
+        ...row,
+        ref: `${row.repo}/${row.slug}`,
+        questions: JSON.parse(row.questions),
+        releases: JSON.parse(row.releases),
+        phases: JSON.parse(row.phases),
+        tasks: (tasks.get(row.path) ?? []).map((task) => ({
+          ...task,
+          prs: JSON.parse(task.prs),
+          detail: task.detail ? JSON.parse(task.detail) : null,
+        })),
+      };
+      roadmap.state = roadmapState(roadmap, { now, staleDays: config.staleDays });
+      roadmap.updated = lastChange(roadmap);
+      return roadmap;
+    })
+    .sort(
+      (a, b) =>
+        STATE_ORDER.indexOf(a.state) - STATE_ORDER.indexOf(b.state) || b.updated - a.updated || a.ref.localeCompare(b.ref),
+    );
+}
+
+export function progress(roadmap) {
+  const count = (status) => roadmap.tasks.filter((t) => t.status === status).length;
+  return { total: roadmap.tasks.length, merged: count('merged'), inProgress: count('in progress') };
+}
