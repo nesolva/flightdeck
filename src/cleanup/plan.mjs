@@ -7,7 +7,7 @@ import { taskRepos } from '../collect/gh.mjs';
 import { repoRows } from '../collect/signals.mjs';
 import { taskBranches } from '../index/parse.mjs';
 import { isWithin } from '../index/paths.mjs';
-import { defaultRefs, holds, inDefault, insideRoots, isDirty, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
+import { defaultRefs, holds, holdsRepo, inDefault, insideRoots, isDirty, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
 
 // A session in one of these is busy: its folder and its listing stay.
 const BUSY = new Set(['working', 'permission']);
@@ -29,6 +29,7 @@ export const WHY = {
   dirty: 'uncommitted changes',
   unpushed: 'commits that are on no remote and not in the default branch',
   'not-ignored': 'git does not ignore it',
+  'ignored-repo': 'it holds an ignored git repo',
   'checked-out': 'checked out in a worktree that stays',
   unmerged: 'not merged into the default branch, and no merged or closed pull request holds its tip',
   'pr-unknown': 'its pull requests are unknown: gh did not answer',
@@ -43,7 +44,7 @@ export const sessionKey = (s) => `${s.tool}:${s.sessionId}`;
 // Changes when anything the plan would touch changes, sizes aside.
 function fingerprint(items) {
   const parts = items.map((i) => [i.kind, i.repo ?? null, i.path ?? null, i.name ?? null, i.sha ?? i.head ?? null,
-    i.sessionId ?? null]);
+    i.sessionId ?? null, i.ignored ?? null]);
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
 }
 
@@ -138,13 +139,14 @@ export async function planClose(target, { db, config, signals, env = process.env
           (pulls && (await pullHolding(repo.path, w.head, pulls.filter((p) => p.headRefName === w.branch), ['MERGED', 'CLOSED'], env)));
         if (!safe) reason = 'unpushed';
       }
+      const ignored = reason ? [] : await otherIgnored(w.path, config.buildDirs, env);
+      if (!reason && holdsRepo(w.path, ignored)) reason = 'ignored-repo';
       if (reason) {
         keep(entry, reason);
         continue;
       }
       const size = await measureWorktree(w.path, { buildDirs: config.buildDirs, worktrees: paths, env });
       size.build.forEach((b) => items.push({ kind: 'build', repo: repo.name, path: b.path, worktree: w.path, bytes: b.bytes }));
-      const ignored = await otherIgnored(w.path, config.buildDirs, env);
       items.push({ ...entry, head: w.head, mainPath: main.path, ignored, bytes: Math.max(0, size.bytes - size.buildBytes) });
       going.add(w.path);
     }

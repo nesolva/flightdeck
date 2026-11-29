@@ -364,3 +364,74 @@ test('the branch a task merged into stays, with its worktree, and a remote alrea
   assert.equal(hasRef(ws.api, 'refs/remotes/origin/feat/gone'), false);
   assert.ok(fs.existsSync(ws.release) && hasRef(ws.api, 'refs/heads/release/p1'));
 });
+
+// A repo with no remote and one worktree per task, each on its own branch: `how` is how its work reached main.
+async function local(tasks) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-local-')));
+  temps.push(base);
+  const repo = path.join(base, 'projects', 'acme-local');
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  const rows = Object.keys(tasks).map((id) => `| [${id}](tasks/${id}.md) Work | acme-local | in progress | |`);
+  write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'), `# Local: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
+  for (const [id, { branch }] of Object.entries(tasks)) write(path.join(repo, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: Work\n\n- **Branch:** ${branch}\n`);
+  write(path.join(repo, '.gitignore'), '.claude/\n.env\nscratch/\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'start');
+  const where = {};
+  for (const [id, { branch, how }] of Object.entries(tasks)) {
+    where[id] = path.join(repo, '.claude', 'worktrees', id);
+    git(repo, 'worktree', 'add', '-q', '-b', branch, where[id]);
+    if (!how) continue;
+    write(path.join(where[id], `${id}.txt`), 'work\n');
+    git(where[id], 'add', '.');
+    git(where[id], 'commit', '-q', '-m', id);
+    if (how === 'squash') {
+      git(repo, 'merge', '-q', '--squash', branch);
+      git(repo, 'commit', '-q', '-m', `squash ${id}`);
+    } else git(repo, 'merge', '-q', '--ff-only', branch);
+  }
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  const env = { ...ws.env, FLIGHTDECK_HOME: home };
+  const run = async (...argv) => {
+    let out = '';
+    const code = await main(argv, { env, cwd: base, stdout: { write: (s) => (out += s) }, stderr: { write() {} } });
+    return { code, lines: out.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line)) };
+  };
+  assert.equal((await run('reindex')).code, 0);
+  return { repo, where, env, run };
+}
+
+test('ignored files that appear after the dry run make the confirmed plan stale', async () => {
+  const sc = await local({ 'T-40': { branch: 'feat/stale', how: 'squash' } });
+  const daemon = createDaemon({ env: sc.env, notify: async () => {} });
+  assert.equal((await daemon.open()).ok, true);
+  try {
+    const server = await daemon.serve();
+    const board = await (await fetch(`${server.url}api/tasks/T-40`)).json();
+    const seen = await request(server.port, server.token, { id: board.id, dryRun: true });
+    assert.deepEqual(seen.body.plan.items.filter((i) => i.kind === 'worktree').map((i) => i.ignored), [[]]);
+    write(path.join(sc.where['T-40'], '.env'), 'TOKEN=local\n');
+    const stale = await request(server.port, server.token, { id: board.id, dryRun: false, plan: seen.body.plan.fingerprint });
+    assert.equal(stale.body.changed, true);
+    assert.deepEqual(stale.body.plan.items.filter((i) => i.kind === 'worktree').map((i) => i.ignored), [['.env']]);
+    assert.ok(fs.existsSync(path.join(sc.where['T-40'], '.env')));
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test('a worktree that holds an ignored git repo stays, with the reason', async () => {
+  const sc = await local({ 'T-41': { branch: 'feat/nested', how: 'squash' } });
+  const nested = path.join(sc.where['T-41'], 'scratch', 'notes');
+  fs.mkdirSync(nested, { recursive: true });
+  git(nested, 'init', '-q', '-b', 'main');
+  write(path.join(nested, 'draft.txt'), 'unpushed\n');
+  git(nested, 'add', '.');
+  git(nested, 'commit', '-q', '-m', 'draft');
+  const { lines } = await sc.run('close', 'T-41', '--json');
+  const kept = lines.filter((l) => l.type === 'item' && l.action === 'keep' && l.kind === 'worktree');
+  assert.deepEqual(kept.map((l) => l.reason), ['ignored-repo']);
+  assert.ok(fs.existsSync(path.join(nested, 'draft.txt')));
+});

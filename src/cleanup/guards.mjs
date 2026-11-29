@@ -45,6 +45,32 @@ export async function otherIgnored(worktree, buildDirs, env) {
   return [...names].filter((name) => !buildDirs.includes(name)).sort();
 }
 
+// Whether an ignored entry of the worktree holds a git repo of its own (a nested clone left in an ignored folder):
+// its history may exist nowhere else. Looks a few folders down, and never follows a link.
+const REPO_DEPTH = 3;
+const REPO_FOLDERS = 20_000;
+export function holdsRepo(worktree, names) {
+  let seen = 0;
+  const look = (dir, depth) => {
+    if (seen++ > REPO_FOLDERS) return false;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    if (entries.some((e) => e.name === '.git')) return true;
+    return depth < REPO_DEPTH && entries.some((e) => e.isDirectory() && look(path.join(dir, e.name), depth + 1));
+  };
+  return names.some((name) => {
+    try {
+      return fs.lstatSync(path.join(worktree, name)).isDirectory() && look(path.join(worktree, name), 1);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export async function refSha(repoPath, ref, env) {
   const found = await git(repoPath, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { env });
   return found.ok ? found.out.trim() : null;
