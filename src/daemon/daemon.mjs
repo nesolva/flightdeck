@@ -258,10 +258,11 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
       applied ??= config();
       const { homeFolder = env.HOME || os.homedir(), restart: restartHere = restart, ...serverOptions } = options;
       const settings = createSettings({
-        db, home, config, homeFolder, restart: restartHere, now,
+        db, home, config, homeFolder, restart: restartHere,
         daemon: () => ({ pid, startedAt }),
         onWrite: (version) => reconfigure(version),
       });
+      closers.push(() => settings.close());
       server = await startServer({ api, settings, preferredPort: lastPort(db), pid, log, ...serverOptions });
       rememberPort(db, server.port);
       writeServerFile(home, { port: server.port, token: server.token, pid });

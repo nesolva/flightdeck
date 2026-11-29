@@ -407,7 +407,7 @@ function integraciones() {
     return row(lines(name, found), el('span.ok-t', 'Encontrado'));
   };
   const d = s.data.daemon;
-  const cpu = d.cpuShare === null ? null : `${(d.cpuShare * 100).toLocaleString('es', { maximumFractionDigits: 1 })} % de CPU`;
+  const cpu = d.cpuShare === null ? null : `${(d.cpuShare * 100).toLocaleString('es', { maximumFractionDigits: 1 })} % de CPU en los últimos segundos`;
   const mb = `${Math.round(d.rss / 1048576)} MB`;
   return [
     group(hookRow('claude', 'Claude Code'), hookRow('cursor', 'Cursor')),

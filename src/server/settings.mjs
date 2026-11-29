@@ -23,7 +23,33 @@ export class SettingsError extends HttpError {
   }
 }
 
-export const versionOf = (text) => (text === null ? 'none' : createHash('sha256').update(text).digest('hex'));
+// Recent CPU use, as a share of one core: the CPU time between a kept sample and now, over the wall time between
+// them. `sample()` runs every CPU_SAMPLE_MS and keeps the last two, so one is always a few seconds old; until one is
+// at least CPU_MIN_WINDOW_MS old there is no figure (a share over a few milliseconds says nothing).
+export const CPU_SAMPLE_MS = 5000;
+const CPU_MIN_WINDOW_MS = 1000;
+
+export function cpuMeter({ usage = process.cpuUsage, clock = () => performance.now() } = {}) {
+  let older = null;
+  let newer = null;
+  const take = () => {
+    const { user, system } = usage();
+    return { at: clock(), micros: user + system };
+  };
+  return {
+    sample() {
+      older = newer;
+      newer = take();
+    },
+    share() {
+      const current = take();
+      const base = [newer, older].find((s) => s && current.at - s.at >= CPU_MIN_WINDOW_MS);
+      return base ? (current.micros - base.micros) / 1000 / (current.at - base.at) : null;
+    },
+  };
+}
+
+export const versionOf =(text) => (text === null ? 'none' : createHash('sha256').update(text).digest('hex'));
 
 function readText(file) {
   try {
@@ -75,12 +101,16 @@ function rootError(value, homeFolder) {
 
 // `home`: the data dir. `homeFolder`: the user's home, which roots must be inside. `onWrite(version)`: told after
 // every write, so the daemon can re-read the config, re-arm its watchers and tell the open pages. `restart()`: the
-// daemon's own; it runs after the answer is sent. `daemon()`: { pid, startedAt }.
+// daemon's own; it runs after the answer is sent. `daemon()`: { pid, startedAt }. `cpu`: the cpuMeter it samples
+// until `close()`.
 export function createSettings({
   db, home, config, homeFolder = os.homedir(), onWrite = () => {}, restart = null, daemon = () => ({}),
-  now = Date.now,
+  cpu = cpuMeter(),
 }) {
   const file = path.join(home, 'config.json');
+  cpu.sample();
+  const sampler = setInterval(() => cpu.sample(), CPU_SAMPLE_MS);
+  sampler.unref();
 
   function integrations() {
     const installed = (() => {
@@ -181,9 +211,7 @@ export function createSettings({
     }
     const current = config();
     const sources = SETTING_KEYS.filter((key) => getPath(user, key) !== undefined);
-    const usage = process.cpuUsage();
     const { pid = process.pid, startedAt = null } = daemon();
-    const up = startedAt ? (now() - Date.parse(startedAt)) / 1000 : process.uptime();
     const part = (what) => {
       try {
         return what();
@@ -197,7 +225,7 @@ export function createSettings({
       sources,
       roots: part(() => roots(current)) ?? [],
       integrations: part(integrations) ?? {},
-      daemon: { pid, startedAt, cpuShare: up > 0 ? (usage.user + usage.system) / 1e6 / up : null, rss: process.memoryUsage.rss() },
+      daemon: { pid, startedAt, cpuShare: cpu.share(), rss: process.memoryUsage.rss() },
       projects: part(() => projects(current)) ?? { confirmed: [], detected: [], suggestions: [], repos: [] },
     };
   }
@@ -272,6 +300,9 @@ export function createSettings({
       if (!restart) throw new SettingsError(409, 'this process cannot restart itself');
       setTimeout(() => restart(), 100).unref?.();
       return { ok: true };
+    },
+    close() {
+      clearInterval(sampler);
     },
   };
 }

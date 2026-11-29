@@ -12,6 +12,7 @@ import { put } from '../src/collect/cache.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
 import { notificationArgs } from '../src/daemon/osascript.mjs';
 import { openIndex } from '../src/index/db.mjs';
+import { cpuMeter } from '../src/server/settings.mjs';
 
 const mac = process.platform === 'darwin';
 const temps = [];
@@ -263,4 +264,24 @@ test('a hand edit of config.json is picked up: a new root is scanned without a r
     if (!found) await sleep(200);
   }
   assert.ok(found, 'the hand-added root reached the board within 5 s');
+});
+
+test('the CPU figure is recent use, not the average since start', () => {
+  // A daemon that spent 7.3 s of CPU on its first reindex and then went idle: `ps` reads 0 %.
+  let at = 0;
+  let micros = 0;
+  const meter = cpuMeter({ clock: () => at, usage: () => ({ user: micros, system: 0 }) });
+  assert.equal(meter.share(), null, 'no figure without an earlier sample');
+  meter.sample();
+  at = 10_000;
+  micros = 7_300_000;
+  meter.sample();
+  assert.equal(meter.share(), 0.73, 'the busy start, over the sample a few seconds old');
+  at = 15_000;
+  meter.sample();
+  at = 15_200;
+  assert.equal(meter.share(), 0, 'idle since: 0 %, read against the older sample when the newer is too fresh');
+  at = 18_000;
+  micros += 60_000;
+  assert.equal(meter.share(), 0.02, '60 ms of CPU over the last 3 s');
 });
