@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- Finds gutix roadmaps under your folders by their format and indexes them locally.
+- Session hooks for Claude Code and Cursor (`fdeck install`) that print nothing and store no prompt text, and a link
+  from each session to its task where one can be told.
+- Command line for people and agents: `fdeck`, `waiting`, `roadmaps`, `show`, `sessions`, `stale`, `branches`,
+  `disk`, `reindex` and `help`, with `--json` and stable exit codes.
+- Pull requests and checks through `gh`, and test runs through localci, both optional.
+- Snooze and focus (`snooze`, `snoozed`, `unsnooze`, `pin`).
+- A daemon that keeps the index current and sends macOS notifications (`fdeck daemon`).
+- A local app for macOS (`fdeck app`), in Spanish: board, project, repo, roadmap and task screens, filters, search,
+  a right-click menu, settings and optional animated colour.
+- Closing a finished task from the app or with `fdeck close`, with a dry run and guards over worktrees, branches and
+  build output, and `fdeck closed`.
+- An agent skill file (`skill/SKILL.md`).
