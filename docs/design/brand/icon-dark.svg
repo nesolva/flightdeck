@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Flightdeck</title>
+  <defs>
+    <linearGradient id="fd-top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#333336"/><stop offset="1" stop-color="#1f1f21"/></linearGradient>
+    <linearGradient id="fd-bot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#18181a"/><stop offset="1" stop-color="#0f0f10"/></linearGradient>
+  </defs>
+  <path d="M285 100 H739 A185 185 0 0 1 924 285 V500 H100 V285 A185 185 0 0 1 285 100 Z" fill="url(#fd-top)"/>
+  <path d="M100 524 H924 V739 A185 185 0 0 1 739 924 H285 A185 185 0 0 1 100 739 Z" fill="url(#fd-bot)"/>
+  <rect x="100" y="500" width="824" height="24" fill="#050506"/>
+  <path d="M270 437 H600 V292 L779.6 500 H270 Z" fill="#0a84ff"/>
+  <path d="M270 524 H779.6 L600 732 V587 H270 Z" fill="#0a74e0"/>
+  <rect x="100" y="524" width="824" height="26" fill="#000" fill-opacity=".3"/>
+  <rect x="80" y="494" width="40" height="36" rx="10" fill="#8e8e93"/>
+  <rect x="904" y="494" width="40" height="36" rx="10" fill="#8e8e93"/>
+</svg>

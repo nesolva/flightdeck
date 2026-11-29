@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="80 80 864 864" width="32" height="32">
+  <title>Flightdeck</title>
+  <!-- Follows the OS: the light flap in light mode, the dark flap in dark mode. No pins: they vanish at 16px. -->
+  <style>
+    .light { display: inline; } .dark { display: none; }
+    @media (prefers-color-scheme: dark) { .light { display: none; } .dark { display: inline; } }
+  </style>
+  <g class="dark">
+    <path d="M285 100 H739 A185 185 0 0 1 924 285 V500 H100 V285 A185 185 0 0 1 285 100 Z" fill="#2a2a2d"/>
+    <path d="M100 524 H924 V739 A185 185 0 0 1 739 924 H285 A185 185 0 0 1 100 739 Z" fill="#141416"/>
+    <rect x="100" y="500" width="824" height="24" fill="#050506"/>
+    <path d="M270 437 H600 V292 L779.6 500 H270 Z" fill="#0a84ff"/>
+    <path d="M270 524 H779.6 L600 732 V587 H270 Z" fill="#0a74e0"/>
+  </g>
+  <g class="light">
+    <path d="M285 100 H739 A185 185 0 0 1 924 285 V500 H100 V285 A185 185 0 0 1 285 100 Z" fill="#ffffff" stroke="#000" stroke-opacity=".14" stroke-width="16"/>
+    <path d="M100 524 H924 V739 A185 185 0 0 1 739 924 H285 A185 185 0 0 1 100 739 Z" fill="#e4e4e9" stroke="#000" stroke-opacity=".14" stroke-width="16"/>
+    <rect x="100" y="500" width="824" height="24" fill="#b8b8be"/>
+    <path d="M270 437 H600 V292 L779.6 500 H270 Z" fill="#0071e3"/>
+    <path d="M270 524 H779.6 L600 732 V587 H270 Z" fill="#0066cc"/>
+  </g>
+</svg>

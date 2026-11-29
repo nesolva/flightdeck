@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flightdeck · fd-flap</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script src="flap.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; }
+  .themes { display: grid; grid-template-columns: 1fr 1fr; }
+  .theme { display: grid; gap: 16px; padding: 32px; align-content: start; }
+  .oscuro {
+    background: #1c1c1e; color: #f5f5f7;
+    --surface: #262628; --edge: 1px solid rgba(255,255,255,.08); --shadow: none; --ink-2: #a1a1a6;
+    --fill: rgba(255,255,255,.08); --flap-shadow: drop-shadow(0 18px 36px rgba(0,0,0,.45));
+  }
+  .claro {
+    background: #f5f5f7; color: #1d1d1f;
+    --surface: #ffffff; --edge: 0; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 28px rgba(0,0,0,.08); --ink-2: #6e6e73;
+    --fill: rgba(0,0,0,.08); --flap-shadow: drop-shadow(0 14px 28px rgba(0,0,0,.14));
+  }
+  .launch { height: 360px; display: grid; place-items: center; position: relative; }
+  .launch fd-flap { filter: var(--flap-shadow); }
+  .card { background: var(--surface); border: var(--edge); box-shadow: var(--shadow); border-radius: 12px; }
+  .area { height: 236px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+  .wave { display: flex; gap: 6px; }
+  .row { height: 60px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+  .row h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .muted { color: var(--ink-2); }
+  .busy { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+  button {
+    height: 28px; padding: 0 12px; border: 0; border-radius: 7px; font: inherit; font-weight: 500;
+    color: inherit; background: var(--fill); display: inline-flex; align-items: center; gap: 8px;
+  }
+  button:not(:disabled) { cursor: pointer; }
+  button:focus-visible { outline: 2px solid #0a84ff; outline-offset: 2px; }
+  .replay { position: absolute; top: 0; right: 0; }
+  @media (max-width: 860px) { .themes { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main class="themes">
+  <section class="theme oscuro" aria-label="Tema oscuro">
+    <div class="launch">
+      <fd-flap mode="intro" theme="oscuro" size="168" repeat label="Flightdeck está abriendo"></fd-flap>
+      <button type="button" class="replay" data-replay>Repetir</button>
+    </div>
+    <div class="card area" aria-busy="true">
+      <div class="wave" role="status" aria-label="Cargando">
+        <fd-flap mode="loop" theme="oscuro" size="28" period="1400" delay="0" label=""></fd-flap>
+        <fd-flap mode="loop" theme="oscuro" size="28" period="1400" delay="160" label=""></fd-flap>
+        <fd-flap mode="loop" theme="oscuro" size="28" period="1400" delay="320" label=""></fd-flap>
+      </div>
+      <span class="muted">Leyendo tus roadmaps</span>
+    </div>
+    <div class="card row">
+      <h3>Sesiones</h3>
+      <span class="busy muted"><fd-flap mode="loop" theme="oscuro" size="16" label=""></fd-flap>Actualizando</span>
+    </div>
+    <div>
+      <button type="button" disabled><fd-flap mode="loop" theme="oscuro" size="14" label=""></fd-flap>Cerrando tarea</button>
+    </div>
+  </section>
+
+  <section class="theme claro" aria-label="Tema claro">
+    <div class="launch">
+      <fd-flap mode="intro" theme="claro" size="168" repeat label="Flightdeck está abriendo"></fd-flap>
+      <button type="button" class="replay" data-replay>Repetir</button>
+    </div>
+    <div class="card area" aria-busy="true">
+      <div class="wave" role="status" aria-label="Cargando">
+        <fd-flap mode="loop" theme="claro" size="28" period="1400" delay="0" label=""></fd-flap>
+        <fd-flap mode="loop" theme="claro" size="28" period="1400" delay="160" label=""></fd-flap>
+        <fd-flap mode="loop" theme="claro" size="28" period="1400" delay="320" label=""></fd-flap>
+      </div>
+      <span class="muted">Leyendo tus roadmaps</span>
+    </div>
+    <div class="card row">
+      <h3>Sesiones</h3>
+      <span class="busy muted"><fd-flap mode="loop" theme="claro" size="16" label=""></fd-flap>Actualizando</span>
+    </div>
+    <div>
+      <button type="button" disabled><fd-flap mode="loop" theme="claro" size="14" label=""></fd-flap>Cerrando tarea</button>
+    </div>
+  </section>
+</main>
+<script>
+  // "Repetir" restarts the launch on its side.
+  for (const btn of document.querySelectorAll('[data-replay]')) {
+    btn.addEventListener('click', () => btn.closest('.theme').querySelector('fd-flap[mode="intro"]').replay());
+  }
+</script>
+</body>
+</html>
