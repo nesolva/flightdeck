@@ -165,6 +165,9 @@ before(async () => {
   for (const [n, cwd, title] of [['7', done, 'T-07 Done'], ['a', release, 'T-10 Remote already deleted']]) {
     for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, `0b0b0b0b-0000-4000-8000-00000000000${n}`, cwd, title);
   }
+  // A hook that refuses every push: closing must not run the repo's own code, so the remote deletes below still go.
+  write(path.join(api, '.git', 'hooks', 'pre-push'), '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(path.join(api, '.git', 'hooks', 'pre-push'), 0o755);
   assert.equal(await fdeck('reindex'), 0);
 });
 
@@ -298,7 +301,7 @@ test('the app runs a close only for the plan the user saw', async () => {
     assert.equal(seen.status, 200);
     // Something moved since the dry run: nothing is run, and the new plan comes back.
     git(path.join(ws.trees, 'open'), 'commit', '-q', '--allow-empty', '-m', 'more');
-    git(path.join(ws.trees, 'open'), 'push', '-q', 'origin', 'feat/open');
+    git(path.join(ws.trees, 'open'), 'push', '-q', '--no-verify', 'origin', 'feat/open');
     const stale = await request(server.port, server.token, { id: board.id, dryRun: false, plan: seen.body.plan.fingerprint });
     assert.equal(stale.status, 200);
     assert.equal(stale.body.changed, true);
