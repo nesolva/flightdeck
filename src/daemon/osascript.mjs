@@ -8,13 +8,22 @@ const SCRIPT = [
   'end run',
 ];
 
-export const notificationArgs = ({ body, title, subtitle }) => [
-  ...SCRIPT.flatMap((line) => ['-e', line]),
+// With `notify.sound`, the macOS default sound, named by a constant: nothing from config goes into the script.
+const SOUND_SCRIPT = [
+  SCRIPT[0],
+  'display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv) sound name (item 4 of argv)',
+  SCRIPT[2],
+];
+const SOUND = 'default';
+
+export const notificationArgs = ({ body, title, subtitle, sound = false }) => [
+  ...(sound ? SOUND_SCRIPT : SCRIPT).flatMap((line) => ['-e', line]),
   // Ends the options, so text that starts with `-` is text.
   '--',
   body,
   title,
   subtitle,
+  ...(sound ? [SOUND] : []),
 ];
 
 export async function sendNotification(note) {

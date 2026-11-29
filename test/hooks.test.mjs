@@ -528,5 +528,5 @@ test('folders a desktop session added suggest a project, only between different 
   assert.deepEqual(desktop(await reindex()), []);
 
   b.record('two', { originCwd: b.web, sessionPermissionUpdates: [added(b.api)] });
-  assert.deepEqual(desktop(await reindex()), [{ source: 'desktop', repos: ['acme-api', 'acme-web'] }]);
+  assert.deepEqual(desktop(await reindex()), [{ source: 'desktop', repos: ['acme-api', 'acme-web'], added: 'acme-api' }]);
 });

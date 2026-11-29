@@ -23,6 +23,7 @@ const TYPES = {
 // What can be served, by name. A request path is looked up here and never joined to a folder.
 const FILES = new Map(
   ['app.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js',
+    'drift.js', 'drift.css', 'settings.js', 'settings.css',
     'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest', ...ICONS.map((name) => `icons/${name}`)]
     .map((name) => [`/${name}`, name]),
 );
@@ -64,9 +65,9 @@ async function readBody(req) {
 
 // `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), ready() }. The token is new on every start.
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
-// `isOwnPeer`: whether a connection comes from this user (peer.mjs).
+// `isOwnPeer`: whether a connection comes from this user (peer.mjs). `settings`: the Settings API (settings.mjs).
 export async function startServer({
-  api, preferredPort = null, uiDir = UI, pid = process.pid, log = () => {}, isOwnPeer = createPeerCheck(),
+  api, settings = null, preferredPort = null, uiDir = UI, pid = process.pid, log = () => {}, isOwnPeer = createPeerCheck(),
 }) {
   const token = randomBytes(32).toString('base64url');
   const boot = randomBytes(8).toString('hex');
@@ -110,11 +111,13 @@ export async function startServer({
     [/^\/api\/roadmaps\/([^/]+)$/, (id) => api.roadmap(id)],
     [/^\/api\/tasks\/([^/]+)$/, (id) => api.task(id)],
     [/^\/api\/repos\/([^/]+)$/, (id) => api.repo(id)],
+    ...(settings ? [[/^\/api\/settings$/, () => settings.read()]] : []),
   ];
   const WRITES = new Map([
     ['/api/snooze', (body) => api.snooze(body)],
     ['/api/pin', (body) => api.pin(body)],
     ['/api/close', (body) => api.close(body)],
+    ...(settings ? [['/api/settings', (body) => settings.write(body)], ['/api/daemon/restart', () => settings.restart()]] : []),
   ]);
 
   async function route(req, res) {
@@ -163,7 +166,7 @@ export async function startServer({
       if (!(error instanceof HttpError)) log(`server: request failed (${error.code ?? error.name})`);
       if (res.headersSent) return res.destroy();
       const known = error instanceof HttpError;
-      sendJson(res, known ? error.status : 500, { error: known ? error.message : 'internal error' });
+      sendJson(res, known ? error.status : 500, { error: known ? error.message : 'internal error', ...(known && error.detail) });
     });
   });
 

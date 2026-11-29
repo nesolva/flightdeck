@@ -38,7 +38,7 @@ export default {
     const result = reindex(db, config, roots, { prune });
     result.unreadableRoots.forEach((root) => ctx.warn(`root ${root} could not be read: its roadmaps were kept as they were`));
     syncDesktopRecords(db, desktopDir(ctx.env));
-    result.suggestions.push(...desktopSuggestions(db));
+    result.suggestions.push(...desktopSuggestions(db, config.projectsIgnored));
     const ms = Math.round(performance.now() - started);
     if (ctx.values.json) {
       ctx.json({ type: 'reindex', ...result, ms });

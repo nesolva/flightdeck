@@ -1,6 +1,6 @@
 // Only the offline page is kept. The app's page holds the token and the API holds the data: neither is ever cached,
 // so both always come from the running server.
-const CACHE = 'flightdeck-offline-v2';
+const CACHE = 'flightdeck-offline-v3';
 const KEPT = ['/offline.html', '/offline.js', '/tokens.css', '/app.css'];
 
 self.addEventListener('install', (event) => {

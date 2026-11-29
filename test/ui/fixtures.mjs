@@ -64,7 +64,10 @@ async function hook(env, event, body) {
   await runHook(['claude', event], { env, stdin: Readable.from([JSON.stringify(body)]) });
 }
 
-export async function startFixtureBoard() {
+// `config`: keys added to the fixture's config.json. FLIGHTDECK_TEST_STILL=1 turns both animated-glass switches off,
+// so the T-07 smoke can run against the static glass too.
+export async function startFixtureBoard({ config = {} } = {}) {
+  const still = process.env.FLIGHTDECK_TEST_STILL === '1' ? { appearance: { animateHeaders: false, animateCards: false } } : {};
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-ui-')));
   const root = path.join(base, 'projects');
   fs.cpSync(FIXTURES, root, { recursive: true });
@@ -85,6 +88,8 @@ export async function startFixtureBoard() {
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     roots: [root], exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**'],
     projects: { Acme: ['acme-*'] },
+    ...still,
+    ...config,
   }));
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: path.join(base, 'bin') };
   for (const s of SESSIONS) {

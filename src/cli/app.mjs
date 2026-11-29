@@ -57,18 +57,23 @@ export async function liveServer(home) {
 const xml = (value) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 // Starts the daemon: through its LaunchAgent when the installed one serves this data dir, else on its own.
+// True when Flightdeck's LaunchAgent is loaded and is this data dir's. An agent installed for another data dir is
+// someone else's daemon: starting it would not serve this one.
+export async function ownAgentLoaded(env, { runner = launchctl, uid = process.getuid() } = {}) {
+  const errors = path.join(homeDir(env), 'daemon.err.log');
+  let plist = '';
+  try {
+    plist = fs.readFileSync(plistPath(env), 'utf8');
+  } catch {
+    return false;
+  }
+  return plist.includes(`<string>${xml(errors)}</string>`) && (await agentStatus(env, { runner, uid })).loaded;
+}
+
 export async function startDaemon(env, { runner = launchctl, uid = process.getuid(), launch = spawn } = {}) {
   const home = homeDir(env);
   const errors = path.join(home, 'daemon.err.log');
-  const file = plistPath(env);
-  let plist = '';
-  try {
-    plist = fs.readFileSync(file, 'utf8');
-  } catch {
-    // No LaunchAgent.
-  }
-  // An agent installed for another data dir is someone else's daemon: starting it would not serve this one.
-  if (plist.includes(`<string>${xml(errors)}</string>`) && (await agentStatus(env, { runner, uid })).loaded) {
+  if (await ownAgentLoaded(env, { runner, uid })) {
     const result = await runner(['kickstart', `gui/${uid}/${LABEL}`]);
     if (result.code === 0) return 'launchd';
   }

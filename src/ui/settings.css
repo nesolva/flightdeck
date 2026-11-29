@@ -1,0 +1,59 @@
+/* Ajustes (settings.js), built to the six CONFIGURACION windows of design/screens-2.html. */
+.settings { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 32px; align-items: start; }
+.side-nav { position: sticky; top: calc(var(--titlebar) + 28px); display: grid; gap: 1px; }
+.side-nav a { padding: 5px 10px; border-radius: 6px; color: var(--ink); }
+.side-nav a:hover { background: var(--hover); }
+.side-nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+.pane { max-width: 640px; min-width: 0; }
+.sgl { color: var(--ink2); font-weight: 500; font-size: var(--text); margin: 0 0 6px 4px; }
+.sgroup { background: var(--surface); border-radius: var(--r-group); box-shadow: var(--shadow); border: 1px solid var(--panel-edge); margin-bottom: 16px; overflow: hidden; }
+.srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; min-height: var(--row-setting); }
+.srow + .srow, .sgroup > .preview + .srow, .sgroup > .srow + .picks { border-top: 1px solid var(--line); }
+.srow .sl { min-width: 0; }
+.srow .m { color: var(--ink2); font-size: var(--text-meta); margin-top: 1px; overflow-wrap: anywhere; }
+.srow .acts { display: flex; gap: 6px; }
+.srow.editor .sl { display: grid; gap: 8px; }
+.srow.editor label { display: grid; gap: 2px; }
+.pname { display: inline-flex; align-items: center; }
+.ferr { color: var(--red); font-size: var(--text-meta); margin: -10px 4px 16px; }
+.note { margin: 0 4px; }
+
+/* switch */
+.sw { width: 38px; height: 22px; border-radius: 11px; border: 0; padding: 0; background: var(--line2); position: relative; flex: none; cursor: pointer; }
+.sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 18px; height: 18px; border-radius: 9px; background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .25); transition: left .15s ease; }
+.sw[aria-checked="true"] { background: var(--green); }
+.sw[aria-checked="true"]::after { left: 18px; }
+.sw:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* stepper */
+.step-in { display: inline-flex; align-items: center; border-radius: 7px; background: var(--line); height: 26px; }
+.step-in output { padding: 0 10px; min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.step-in button { width: 26px; height: 26px; border: 0; background: none; font: inherit; color: var(--ink2); border-radius: 7px; cursor: pointer; }
+.step-in button:hover:not(:disabled) { background: var(--line2); color: var(--ink); }
+.step-in button:disabled { color: var(--ink3); cursor: default; }
+
+/* fields and lists */
+.pill { height: 22px; padding: 0 8px; border-radius: 6px; background: var(--line); display: inline-flex; align-items: center; margin: 2px 4px 2px 0; font: var(--text-meta) var(--mono); }
+.text, textarea.list { font: inherit; width: 100%; color: var(--ink); background: var(--bg); border: 1px solid var(--line2); border-radius: var(--r-control); }
+.text { height: var(--control); padding: 0 10px; }
+textarea.list { padding: 6px 10px; font-family: var(--mono); font-size: var(--text-mono); resize: vertical; margin-top: 6px; }
+.text:focus, textarea.list:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: transparent; }
+.text[aria-invalid="true"] { border-color: var(--red); }
+.text::placeholder { color: var(--ink2); }
+.picks { border: 0; margin: 0; padding: 8px 12px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px 12px; }
+.pick { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.pick .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ok-t { color: var(--green); } .warn-t { color: var(--amber); }
+
+/* project swatch: the blob layer alone (IDENTITY.md, Project glass 8) */
+.swatch { width: 22px; height: 22px; border-radius: 11px; display: inline-block; margin-right: 10px; flex: none; }
+.swatch.glass::after { display: none; }
+.swatch.glass::before { inset: 0; filter: none; }
+.preview { height: 64px; border-radius: 10px; margin: 12px; display: flex; align-items: end; padding: 10px 12px; font-weight: 600; }
+
+@media (max-width: 640px) {
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .side-nav { position: static; display: flex; overflow-x: auto; }
+}
+.gear { display: inline-flex; align-items: center; height: var(--control); }

@@ -8,6 +8,7 @@ import { closeMenu, menuOpen, openMenu } from './menu.js';
 import {
   boardScreen, cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
 } from './screens.js';
+import { initSettings, isSettings, settingsScreen, settingsStamp } from './settings.js';
 
 const boot = document.querySelector('meta[name="flightdeck-boot"]').content;
 const root = document.getElementById('app');
@@ -40,6 +41,8 @@ const titleCenter = el('div.tb-center');
 const titleRight = el('div.tb-right');
 const titlebar = el('header.titlebar', titleLeft, titleCenter, titleRight);
 const content = el('main', { id: 'main', tabindex: '-1' });
+const gearLink = el('a.textbtn.gear', { href: '#/ajustes/general', 'aria-label': 'Ajustes', title: 'Ajustes (⌘,)' });
+gearLink.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.6 1.5h2.8l.4 2.3c.5.2 1 .5 1.4.8l2.2-.8 1.4 2.4-1.8 1.5a6 6 0 0 1 0 1.6l1.8 1.5-1.4 2.4-2.2-.8c-.4.3-.9.6-1.4.8l-.4 2.3H8.6l-.4-2.3c-.5-.2-1-.5-1.4-.8l-2.2.8-1.4-2.4 1.8-1.5a6 6 0 0 1 0-1.6L3.2 6.2l1.4-2.4 2.2.8c.4-.3.9-.6 1.4-.8zM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>';
 root.replaceChildren(titlebar, content, announce);
 
 const say = (words) => {
@@ -62,6 +65,7 @@ function route() {
   if (kind === 't' && id) return { kind: 'task', id, key: `t:${id}`, api: `/api/tasks/${encodeURIComponent(id)}` };
   if (kind === 'p' && id) return { kind: 'project', id, key: `p:${id}` };
   if (kind === 'repo' && id) return { kind: 'repo', id, key: `repo:${id}`, api: `/api/repos/${encodeURIComponent(id)}` };
+  if (kind === 'ajustes') return { kind: 'settings', id: id || 'general', key: `settings:${id || 'general'}` };
   return { kind: 'board', key: 'board' };
 }
 
@@ -316,7 +320,8 @@ function titleBar(r, screen) {
   snoozedButton.textContent = `${snoozed} ${snoozed === 1 ? 'pospuesto' : 'pospuestos'}`;
   const count = activeCount(state.filters);
   filterButton.replaceChildren(...['Filtrar', count ? el('span.c', { 'aria-label': `${count} activos` }, String(count)) : null].filter(Boolean));
-  titleRight.replaceChildren(...[r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox].filter(Boolean));
+  titleRight.replaceChildren(...(r.kind === 'settings' ? []
+    : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, gearLink].filter(Boolean)));
 }
 
 function screenFor(r) {
@@ -324,6 +329,7 @@ function screenFor(r) {
   const board = state.board;
   const detail = state.detail?.key === r.key ? state.detail : null;
   if (r.kind === 'board') return boardScreen(board, v);
+  if (r.kind === 'settings') return settingsScreen(r.id);
   if (r.kind === 'project') return projectScreen(board, v, r.id);
   if (r.kind === 'repo') return repoScreen(board, v, r.id, detail?.error ? { branches: [] } : detail?.data ?? null);
   const what = r.kind === 'task' ? 'la tarea' : 'el roadmap';
@@ -351,7 +357,8 @@ function render() {
   }
   const r = route();
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
-  const signature = JSON.stringify([location.hash, state.board.version, state.detail?.key === r.key ? state.detail : null,
+  // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
+  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? settingsStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
     [...state.hidden], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
@@ -412,6 +419,11 @@ document.addEventListener('keydown', (event) => {
   // The close dialog handles its own keys.
   if (closeOpen()) return;
   const typing = event.target.closest?.('input, textarea');
+  if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+    event.preventDefault();
+    if (!isSettings(location.hash)) go('#/ajustes/general');
+    return;
+  }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
     searchInput.focus();
@@ -476,6 +488,7 @@ const events = new EventSource('/api/events');
 // A new start has a new token: only a new page has it.
 events.addEventListener('hello', (event) => (JSON.parse(event.data).boot === boot ? refresh() : location.reload()));
 events.addEventListener('board', () => refresh());
+initSettings({ events, render: () => render(), repaint: repaintAll, say });
 // Ages move on by themselves.
 setInterval(render, 60_000);
 

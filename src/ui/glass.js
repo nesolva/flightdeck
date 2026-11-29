@@ -2,6 +2,7 @@
 // name), so a project looks the same on every machine. A repo inside a project keeps the project's family and shifts
 // its hue a little. Blobs have a fixed size: a wider surface gets more of them, never stretched ones.
 import { theme } from './dom.js';
+import { drift, redrawDrift } from './drift.js';
 
 function seed(text) {
   let h = 0x811c9dc5;
@@ -58,11 +59,13 @@ const resized = new ResizeObserver((entries) => entries.forEach((entry) => paint
 
 export function glass(node) {
   resized.observe(node);
-  return node;
+  // Moves when the settings say so (drift.js); otherwise this static glass is all there is.
+  return drift(node);
 }
 
 export function repaintAll() {
   document.querySelectorAll('.glass').forEach(paint);
+  redrawDrift();
 }
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaintAll);
