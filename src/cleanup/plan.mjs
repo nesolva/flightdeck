@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { buildFolders, git, measureWorktree, readRepos } from '../collect/git.mjs';
 import { taskRepos } from '../collect/gh.mjs';
 import { repoRows } from '../collect/signals.mjs';
-import { resultBranch } from '../index/parse.mjs';
+import { taskBranches } from '../index/parse.mjs';
 import { isWithin } from '../index/paths.mjs';
 import { defaultRefs, holds, inDefault, insideRoots, isDirty, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
 
@@ -47,6 +47,36 @@ function fingerprint(items) {
   return createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 32);
 }
 
+const linkedSessions = (task, roadmap, sessions) =>
+  sessions.filter((s) => s.roadmap?.path === roadmap.path && s.task?.ord === task.ord && !s.probably);
+
+// A branch a task merges into is never one of its own.
+const baseBranches = (task) => new Set([task.detail?.baseBranch, ...(task.pulls ?? []).map((p) => p.baseRefName)].filter(Boolean));
+
+// The repos a task's work can be in.
+const identitiesOf = (task, roadmap, linked, repos) =>
+  new Set([...taskRepos(task, roadmap, repos).map((r) => r.identity), ...linked.map((s) => s.identity)]);
+
+// Whether a branch the task file names is in a repo's default branch and still a local branch there (as it is while
+// any worktree is on it).
+export async function hasMergedBranch({ task, roadmap }, { signals, env = process.env }) {
+  const bases = baseBranches(task);
+  const names = taskBranches(task.detail).filter((name) => !bases.has(name));
+  if (!names.length) return false;
+  for (const identity of identitiesOf(task, roadmap, linkedSessions(task, roadmap, signals.sessions), signals.repos)) {
+    const repoPath = signals.repos.get(identity)?.path;
+    if (!repoPath) continue;
+    for (const name of names) {
+      const sha = await refSha(repoPath, `refs/heads/${name}`, env);
+      if (!sha) continue;
+      const defaultBranch = await defaultBranchOf(repoPath, env);
+      if (name === defaultBranch) continue;
+      if (await inDefault(repoPath, sha, await defaultRefs(repoPath, defaultBranch, env), env)) return true;
+    }
+  }
+  return false;
+}
+
 // `target`: { label, roadmap, task } for a task, or { label, branch, identity } for one branch of one repo.
 // `signals`: what collectSignals returns (repos, pulls, sessions). `cwd`: where the caller runs, which never goes.
 export async function planClose(target, { db, config, signals, env = process.env, cwd = process.cwd() }) {
@@ -56,18 +86,13 @@ export async function planClose(target, { db, config, signals, env = process.env
   const keep = (entry, reason) => kept.push({ ...entry, reason, why: WHY[reason] });
   const { task, roadmap } = target;
 
-  const linked = task
-    ? signals.sessions.filter((s) => s.roadmap?.path === roadmap.path && s.task?.ord === task.ord && !s.probably)
-    : [];
-  const bases = new Set(task ? [task.detail?.baseBranch, ...(task.pulls ?? []).map((p) => p.baseRefName)].filter(Boolean) : []);
+  const linked = task ? linkedSessions(task, roadmap, signals.sessions) : [];
+  const bases = task ? baseBranches(task) : new Set();
   // The branch the task names, the one its Result says the worker used, or one its pull requests came from. A branch
   // it merges into is never one of them.
-  const own = task ? [task.detail?.branch, resultBranch(task.detail?.result), ...(task.pulls ?? []).map((p) => p.headRefName)]
-    : [target.branch];
+  const own = task ? [...taskBranches(task.detail), ...(task.pulls ?? []).map((p) => p.headRefName)] : [target.branch];
   const named = new Set(own.filter((name) => name && !bases.has(name)));
-  const identities = task
-    ? new Set([...taskRepos(task, roadmap, signals.repos).map((r) => r.identity), ...linked.map((s) => s.identity)])
-    : new Set([target.identity]);
+  const identities = task ? identitiesOf(task, roadmap, linked, signals.repos) : new Set([target.identity]);
   const rows = repoRows(db).filter((row) => identities.has(row.identity));
   // Every repo is read, then judged against the roots here, so that nothing outside them is ever a candidate.
   const repos = await readRepos(rows, { env, roots: [], branches: false });

@@ -245,6 +245,49 @@ const request = (port, token, body) => new Promise((resolve, reject) => {
   req.end(JSON.stringify(body));
 });
 
+// A local integrate in a repo with no remote leaves no pull request to go by: what landed in main is the evidence.
+test('--merged lists, with no pull request, the tasks whose branch is in main and not yet cleaned up', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-local-')));
+  temps.push(base);
+  const repo = path.join(base, 'projects', 'acme-local');
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  const branches = { 'T-30': 'claude/squashed-1a2b3c', 'T-31': 'claude/pending-4d5e6f', 'T-32': 'claude/no-worktree-7a8b9c' };
+  const rows = Object.keys(branches).map((id) => `| [${id}](tasks/${id}.md) Work | acme-local | in progress | |`);
+  write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'), `# Local: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
+  for (const [id, branch] of Object.entries(branches)) {
+    write(path.join(repo, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: Work\n\n- **Branch:** feat/planned-${id}\n${result(branch)}`);
+  }
+  write(path.join(repo, '.gitignore'), '.claude/\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'start');
+  const where = (branch) => path.join(repo, '.claude', 'worktrees', branch.split('/')[1]);
+  for (const branch of Object.values(branches)) {
+    git(repo, 'worktree', 'add', '-q', '-b', branch, where(branch));
+    write(path.join(where(branch), `${branch.split('/')[1]}.txt`), `${branch}\n`);
+    git(where(branch), 'add', '.');
+    git(where(branch), 'commit', '-q', '-m', branch);
+  }
+  for (const id of ['T-30', 'T-32']) {
+    git(repo, 'merge', '-q', '--squash', branches[id]);
+    git(repo, 'commit', '-q', '-m', `squash ${id}`);
+  }
+  git(repo, 'worktree', 'remove', where(branches['T-32']));
+
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  const env = { ...ws.env, FLIGHTDECK_HOME: home };
+  let out = '';
+  const io = { env, cwd: base, stdout: { write: (s) => (out += s) }, stderr: { write() {} } };
+  assert.equal(await main(['reindex'], io), 0);
+  out = '';
+  assert.equal(await main(['close', '--merged', '--json'], io), 0);
+  const lines = out.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(lines.filter((l) => l.type === 'close').map((l) => [l.task, l.dryRun, l.removing]),
+    [['acme-local/plan:T-30', true, 2], ['acme-local/plan:T-32', true, 1]]);
+  assert.ok(fs.existsSync(where(branches['T-30'])) && hasRef(repo, `refs/heads/${branches['T-32']}`));
+});
+
 test('the app runs a close only for the plan the user saw', async () => {
   const daemon = createDaemon({ env: ws.env, notify: async () => {} });
   assert.equal((await daemon.open()).ok, true);
@@ -273,10 +316,11 @@ test('a close does what its dry run listed, nothing else, and says how much it f
   const key = (i) => [i.kind, i.path ?? null, i.name ?? null, i.sessionId ?? null].join(' ');
   assert.deepEqual(dry.items.filter((i) => i.action === 'remove').map((i) => i.kind), ['build', 'worktree', 'branch', 'remote', 'session']);
 
-  // --merged finds it (the only task with a merged pull request) and, without --yes, only lists it.
+  // --merged finds it and, without --yes, only lists it, with T-10 (a merged pull request too) and the tasks whose
+  // branch is in main: T-20's is checked out in the main checkout, so everything of it is kept.
   assert.equal(await fdeck('close', '--merged', '--json'), 0);
   assert.deepEqual(ws.out.trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.type === 'close').map((l) => [l.task, l.dryRun]),
-    [['acme-api/plan:T-07', true], ['acme-api/plan:T-10', true]]);
+    ['acme-api/plan:T-07', 'acme-api/plan:T-08', 'acme-api/plan:T-10', 'acme-api/plan:T-11', 'acme-web/plan:T-20'].map((t) => [t, true]));
   assert.ok(fs.existsSync(ws.done));
 
   const run = await plan('T-07');

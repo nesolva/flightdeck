@@ -333,6 +333,9 @@ export function resultBranch(result) {
   return null;
 }
 
+// The branches a task file names for its own work: the one `Branch:` planned and the one its Result says was used.
+export const taskBranches = (detail) => [detail?.branch, resultBranch(detail?.result)].filter(Boolean);
+
 export function parseTaskFile(text) {
   const { lines } = readLines(text);
   // Fenced blocks are kept in section bodies (a Result often quotes output) but never read as headings.
