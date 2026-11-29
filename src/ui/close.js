@@ -17,6 +17,8 @@ const KEPT = {
   dirty: 'tiene cambios sin commitear',
   unpushed: 'tiene commits sin pushear ni mergear',
   'not-ignored': 'git no la ignora',
+  'ignored-repo': 'guarda un repo git ignorado',
+  'no-own-commits': 'todavía no tiene commits propios',
   'checked-out': 'la usa un worktree que se queda',
   unmerged: 'no está mergeada',
   'pr-unknown': 'no se pudo leer su PR',

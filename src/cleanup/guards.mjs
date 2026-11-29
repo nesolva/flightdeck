@@ -45,6 +45,46 @@ export async function otherIgnored(worktree, buildDirs, env) {
   return [...names].filter((name) => !buildDirs.includes(name)).sort();
 }
 
+// Whether the branch has commits of its own: some that the default branch lacks, or a reflog that shows a commit made
+// on it (a branch fast-forwarded into the default branch kept the commits it was given). A branch that was just made
+// at the default branch's tip, or only brought up to date with it (a fast-forward merge or pull), has neither. A reflog
+// that is missing or cannot be read counts as no commits.
+export async function hasOwnCommits(repoPath, branch, tip, defaults, env) {
+  for (const ref of defaults) {
+    const count = await git(repoPath, ['rev-list', '--count', `${ref}..${tip}`], { env, timeout: SLOW_MS });
+    if (!count.ok || count.out.trim() !== '0') return count.ok;
+  }
+  const log = await git(repoPath, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--'], { env, timeout: SLOW_MS });
+  return log.ok && log.out.split('\n').some((subject) => /^(commit|cherry-pick|revert)\b/.test(subject.trim()));
+}
+
+// Whether an ignored entry of the worktree holds a git repo of its own (a nested clone left in an ignored folder):
+// its history may exist nowhere else. Looks a few folders down, and never follows a link. Too many folders to look
+// through counts as holding one.
+const REPO_DEPTH = 3;
+const REPO_FOLDERS = 20_000;
+export function holdsRepo(worktree, names) {
+  let seen = 0;
+  const look = (dir, depth) => {
+    if (seen++ > REPO_FOLDERS) return true;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return false;
+    }
+    if (entries.some((e) => e.name === '.git')) return true;
+    return depth < REPO_DEPTH && entries.some((e) => e.isDirectory() && look(path.join(dir, e.name), depth + 1));
+  };
+  return names.some((name) => {
+    try {
+      return fs.lstatSync(path.join(worktree, name)).isDirectory() && look(path.join(worktree, name), 1);
+    } catch {
+      return false;
+    }
+  });
+}
+
 export async function refSha(repoPath, ref, env) {
   const found = await git(repoPath, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { env });
   return found.ok ? found.out.trim() : null;

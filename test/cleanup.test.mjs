@@ -51,7 +51,13 @@ const TASKS = {
   'T-08': ['Squash merged here', 'feat/squash'],
   'T-09': ['Outside the roots', 'feat/outside'],
   'T-10': ['Remote already deleted', 'feat/gone'],
+  'T-11': ['Worker branch merged', 'feat/planned'],
+  'T-12': ['Worker branch not merged', 'feat/planned-too'],
 };
+
+// The host names a worker's branch itself, so it is not the one the task file planned: the Result says which it was.
+const WORKER = { 'T-11': 'claude/merged-1a2b3c', 'T-12': 'claude/pending-4d5e6f' };
+const result = (branch) => `\n## Result\n\n**Branch to integrate:** \`${branch}\` (worktree \`.claude/worktrees/${branch.split('/')[1]}\`) · **Head:** \`abc1234\`, supersedes \`feat/open\`.\n`;
 
 const pull = (number, branch, state, headRefOid) => ({
   number, headRefName: branch, headRefOid, baseRefName: 'main', title: `PR ${number}`, body: '', state, isDraft: false,
@@ -77,7 +83,7 @@ before(async () => {
   write(path.join(api, 'docs', 'plan', 'ROADMAP.md'), `# Checkout: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
   for (const [id, [title, branch]] of Object.entries(TASKS)) {
     const into = id === 'T-10' ? 'release/p1' : 'main';
-    write(path.join(api, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: ${title}\n\n- **Branch:** ${branch} · **Base branch:** ${into}\n`);
+    write(path.join(api, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: ${title}\n\n- **Branch:** ${branch} · **Base branch:** ${into}\n${WORKER[id] ? result(WORKER[id]) : ''}`);
   }
   write(path.join(api, '.gitignore'), 'node_modules/\n.claude/\n');
   git(api, 'add', '.');
@@ -131,6 +137,10 @@ before(async () => {
   git(api, 'merge', '-q', '--no-ff', '-m', 'release', 'release/p1');
   git(origin, 'update-ref', '-d', 'refs/heads/feat/gone');
 
+  worktree(WORKER['T-11']);
+  git(api, 'merge', '-q', '--no-ff', '-m', 'merge worker', WORKER['T-11']);
+  worktree(WORKER['T-12']);
+
   const web = path.join(root, 'acme-web');
   fs.mkdirSync(web, { recursive: true });
   git(web, 'init', '-q', '-b', 'main');
@@ -155,6 +165,9 @@ before(async () => {
   for (const [n, cwd, title] of [['7', done, 'T-07 Done'], ['a', release, 'T-10 Remote already deleted']]) {
     for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, `0b0b0b0b-0000-4000-8000-00000000000${n}`, cwd, title);
   }
+  // A hook that refuses every push: closing must not run the repo's own code, so the remote deletes below still go.
+  write(path.join(api, '.git', 'hooks', 'pre-push'), '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(path.join(api, '.git', 'hooks', 'pre-push'), 0o755);
   assert.equal(await fdeck('reindex'), 0);
 });
 
@@ -214,6 +227,14 @@ test('close refuses what the guards protect, says why, and touches nothing', asy
   assert.ok(fs.existsSync(path.join(ws.trees, 'build', 'dist', 'app.js')));
 });
 
+test('the branch the Result says the worker used belongs to the task, under the same guards', async () => {
+  const merged = await plan('T-11', '--dry-run');
+  assert.deepEqual([goes(merged, 'worktree'), goes(merged, 'branch')], [['merged-1a2b3c'], [WORKER['T-11']]]);
+  const pending = await plan('T-12', '--dry-run');
+  assert.deepEqual([why(pending, 'worktree'), why(pending, 'branch')], [['unpushed'], ['checked-out']]);
+  assert.equal(pending.summary.removing, 0);
+});
+
 const request = (port, token, body) => new Promise((resolve, reject) => {
   const req = http.request({
     host: '127.0.0.1', port, method: 'POST', path: '/api/close', agent: false,
@@ -227,6 +248,49 @@ const request = (port, token, body) => new Promise((resolve, reject) => {
   req.end(JSON.stringify(body));
 });
 
+// A local integrate in a repo with no remote leaves no pull request to go by: what landed in main is the evidence.
+test('--merged lists, with no pull request, the tasks whose branch is in main and not yet cleaned up', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-local-')));
+  temps.push(base);
+  const repo = path.join(base, 'projects', 'acme-local');
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  const branches = { 'T-30': 'claude/squashed-1a2b3c', 'T-31': 'claude/pending-4d5e6f', 'T-32': 'claude/no-worktree-7a8b9c' };
+  const rows = Object.keys(branches).map((id) => `| [${id}](tasks/${id}.md) Work | acme-local | in progress | |`);
+  write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'), `# Local: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
+  for (const [id, branch] of Object.entries(branches)) {
+    write(path.join(repo, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: Work\n\n- **Branch:** feat/planned-${id}\n${result(branch)}`);
+  }
+  write(path.join(repo, '.gitignore'), '.claude/\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'start');
+  const where = (branch) => path.join(repo, '.claude', 'worktrees', branch.split('/')[1]);
+  for (const branch of Object.values(branches)) {
+    git(repo, 'worktree', 'add', '-q', '-b', branch, where(branch));
+    write(path.join(where(branch), `${branch.split('/')[1]}.txt`), `${branch}\n`);
+    git(where(branch), 'add', '.');
+    git(where(branch), 'commit', '-q', '-m', branch);
+  }
+  for (const id of ['T-30', 'T-32']) {
+    git(repo, 'merge', '-q', '--squash', branches[id]);
+    git(repo, 'commit', '-q', '-m', `squash ${id}`);
+  }
+  git(repo, 'worktree', 'remove', where(branches['T-32']));
+
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  const env = { ...ws.env, FLIGHTDECK_HOME: home };
+  let out = '';
+  const io = { env, cwd: base, stdout: { write: (s) => (out += s) }, stderr: { write() {} } };
+  assert.equal(await main(['reindex'], io), 0);
+  out = '';
+  assert.equal(await main(['close', '--merged', '--json'], io), 0);
+  const lines = out.trim().split('\n').map((line) => JSON.parse(line));
+  assert.deepEqual(lines.filter((l) => l.type === 'close').map((l) => [l.task, l.dryRun, l.removing]),
+    [['acme-local/plan:T-30', true, 2], ['acme-local/plan:T-32', true, 1]]);
+  assert.ok(fs.existsSync(where(branches['T-30'])) && hasRef(repo, `refs/heads/${branches['T-32']}`));
+});
+
 test('the app runs a close only for the plan the user saw', async () => {
   const daemon = createDaemon({ env: ws.env, notify: async () => {} });
   assert.equal((await daemon.open()).ok, true);
@@ -237,7 +301,7 @@ test('the app runs a close only for the plan the user saw', async () => {
     assert.equal(seen.status, 200);
     // Something moved since the dry run: nothing is run, and the new plan comes back.
     git(path.join(ws.trees, 'open'), 'commit', '-q', '--allow-empty', '-m', 'more');
-    git(path.join(ws.trees, 'open'), 'push', '-q', 'origin', 'feat/open');
+    git(path.join(ws.trees, 'open'), 'push', '-q', '--no-verify', 'origin', 'feat/open');
     const stale = await request(server.port, server.token, { id: board.id, dryRun: false, plan: seen.body.plan.fingerprint });
     assert.equal(stale.status, 200);
     assert.equal(stale.body.changed, true);
@@ -255,10 +319,11 @@ test('a close does what its dry run listed, nothing else, and says how much it f
   const key = (i) => [i.kind, i.path ?? null, i.name ?? null, i.sessionId ?? null].join(' ');
   assert.deepEqual(dry.items.filter((i) => i.action === 'remove').map((i) => i.kind), ['build', 'worktree', 'branch', 'remote', 'session']);
 
-  // --merged finds it (the only task with a merged pull request) and, without --yes, only lists it.
+  // --merged finds it and, without --yes, only lists it, with T-10 (a merged pull request too) and the tasks whose
+  // branch is in main: T-20's is checked out in the main checkout, so everything of it is kept.
   assert.equal(await fdeck('close', '--merged', '--json'), 0);
   assert.deepEqual(ws.out.trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.type === 'close').map((l) => [l.task, l.dryRun]),
-    [['acme-api/plan:T-07', true], ['acme-api/plan:T-10', true]]);
+    ['acme-api/plan:T-07', 'acme-api/plan:T-08', 'acme-api/plan:T-10', 'acme-api/plan:T-11', 'acme-web/plan:T-20'].map((t) => [t, true]));
   assert.ok(fs.existsSync(ws.done));
 
   const run = await plan('T-07');
@@ -301,4 +366,89 @@ test('the branch a task merged into stays, with its worktree, and a remote alrea
   assert.equal(fs.existsSync(ws.gone), false);
   assert.equal(hasRef(ws.api, 'refs/remotes/origin/feat/gone'), false);
   assert.ok(fs.existsSync(ws.release) && hasRef(ws.api, 'refs/heads/release/p1'));
+});
+
+// A repo with no remote and one worktree per task, each on its own branch: `how` is how its work reached main.
+async function local(tasks) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-local-')));
+  temps.push(base);
+  const repo = path.join(base, 'projects', 'acme-local');
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  const rows = Object.keys(tasks).map((id) => `| [${id}](tasks/${id}.md) Work | acme-local | in progress | |`);
+  write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'), `# Local: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
+  for (const [id, { branch }] of Object.entries(tasks)) write(path.join(repo, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: Work\n\n- **Branch:** ${branch}\n`);
+  write(path.join(repo, '.gitignore'), '.claude/\n.env\nscratch/\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'start');
+  const where = {};
+  for (const [id, { branch, how }] of Object.entries(tasks)) {
+    where[id] = path.join(repo, '.claude', 'worktrees', id);
+    git(repo, 'worktree', 'add', '-q', '-b', branch, where[id]);
+    if (!how) continue;
+    write(path.join(where[id], `${id}.txt`), 'work\n');
+    git(where[id], 'add', '.');
+    git(where[id], 'commit', '-q', '-m', id);
+    if (how === 'squash') {
+      git(repo, 'merge', '-q', '--squash', branch);
+      git(repo, 'commit', '-q', '-m', `squash ${id}`);
+    } else git(repo, 'merge', '-q', '--ff-only', branch);
+  }
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  const env = { ...ws.env, FLIGHTDECK_HOME: home };
+  const run = async (...argv) => {
+    let out = '';
+    const code = await main(argv, { env, cwd: base, stdout: { write: (s) => (out += s) }, stderr: { write() {} } });
+    return { code, lines: out.trim().split('\n').filter((line) => line.startsWith('{')).map((line) => JSON.parse(line)) };
+  };
+  assert.equal((await run('reindex')).code, 0);
+  return { repo, where, env, run };
+}
+
+test('ignored files that appear after the dry run make the confirmed plan stale', async () => {
+  const sc = await local({ 'T-40': { branch: 'feat/stale', how: 'squash' } });
+  const daemon = createDaemon({ env: sc.env, notify: async () => {} });
+  assert.equal((await daemon.open()).ok, true);
+  try {
+    const server = await daemon.serve();
+    const board = await (await fetch(`${server.url}api/tasks/T-40`)).json();
+    const seen = await request(server.port, server.token, { id: board.id, dryRun: true });
+    assert.deepEqual(seen.body.plan.items.filter((i) => i.kind === 'worktree').map((i) => i.ignored), [[]]);
+    write(path.join(sc.where['T-40'], '.env'), 'TOKEN=local\n');
+    const stale = await request(server.port, server.token, { id: board.id, dryRun: false, plan: seen.body.plan.fingerprint });
+    assert.equal(stale.body.changed, true);
+    assert.deepEqual(stale.body.plan.items.filter((i) => i.kind === 'worktree').map((i) => i.ignored), [['.env']]);
+    assert.ok(fs.existsSync(path.join(sc.where['T-40'], '.env')));
+  } finally {
+    await daemon.stop();
+  }
+});
+
+test('a worktree that holds an ignored git repo stays, with the reason', async () => {
+  const sc = await local({ 'T-41': { branch: 'feat/nested', how: 'squash' } });
+  const nested = path.join(sc.where['T-41'], 'scratch', 'notes');
+  fs.mkdirSync(nested, { recursive: true });
+  git(nested, 'init', '-q', '-b', 'main');
+  write(path.join(nested, 'draft.txt'), 'unpushed\n');
+  git(nested, 'add', '.');
+  git(nested, 'commit', '-q', '-m', 'draft');
+  const { lines } = await sc.run('close', 'T-41', '--json');
+  const kept = lines.filter((l) => l.type === 'item' && l.action === 'keep' && l.kind === 'worktree');
+  assert.deepEqual(kept.map((l) => l.reason), ['ignored-repo']);
+  assert.ok(fs.existsSync(path.join(nested, 'draft.txt')));
+});
+
+test('a worktree with no commits of its own stays, unless its commits were fast-forwarded into main', async () => {
+  const sc = await local({ 'T-44': { branch: 'feat/caught-up' }, 'T-42': { branch: 'feat/fresh' }, 'T-43': { branch: 'feat/forwarded', how: 'ff' } });
+  // Brought up to date with main, still nothing of its own.
+  git(sc.where['T-44'], 'merge', '-q', '--ff-only', 'main');
+  const { code, lines } = await sc.run('close', '--merged', '--yes', '--json');
+  assert.equal(code, 0);
+  const kept = lines.filter((l) => l.type === 'item' && l.action === 'keep' && l.kind === 'worktree');
+  assert.deepEqual(kept.map((l) => [path.basename(l.path), l.reason]).sort(), [['T-42', 'no-own-commits'], ['T-44', 'no-own-commits']]);
+  assert.ok(fs.existsSync(sc.where['T-44']));
+  assert.ok(fs.existsSync(sc.where['T-42']));
+  assert.ok(hasRef(sc.repo, 'refs/heads/feat/fresh'));
+  assert.equal(fs.existsSync(sc.where['T-43']), false);
 });

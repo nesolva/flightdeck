@@ -1,4 +1,4 @@
-import { planClose } from '../cleanup/plan.mjs';
+import { hasMergedBranch, planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { repoRows } from '../collect/signals.mjs';
 import { candidates, cwdIdentity, find } from './_find.mjs';
@@ -50,14 +50,17 @@ function report(ctx, plan, result) {
   capped(lines, { all: ctx.values.all, limit: 9, more: `${ctx.typed} --all` }).forEach(ctx.print);
 }
 
-// The tasks `--merged` closes: a merged pull request, and a worktree still there for it.
+// The tasks `--merged` closes: a merged pull request and a worktree still there for it, or, with or without one, a
+// branch its task file names that is merged into the default branch and still here.
 async function mergedTargets(index, context) {
   const found = [];
   for (const roadmap of index.roadmaps) {
-    for (const task of roadmap.tasks.filter((t) => t.tid && (t.pulls ?? []).some((p) => p.state === 'MERGED'))) {
+    for (const task of roadmap.tasks.filter((t) => t.tid)) {
       const target = { label: `${roadmap.ref}:${task.tid}`, roadmap, task };
+      const branchMerged = await hasMergedBranch(target, context);
+      if (!branchMerged && !(task.pulls ?? []).some((p) => p.state === 'MERGED')) continue;
       const plan = await planClose(target, context);
-      if ([...plan.items, ...plan.kept].some((i) => i.kind === 'worktree')) found.push({ target, plan });
+      if (branchMerged || [...plan.items, ...plan.kept].some((i) => i.kind === 'worktree')) found.push({ target, plan });
     }
   }
   return found;
@@ -68,8 +71,9 @@ export default {
   usage: 'fdeck close <task-id|roadmap:task-id|branch> [--repo <name>] [--dry-run] [--all] [--json]  ·  fdeck close --merged [--yes]',
   options: { 'dry-run': { type: 'boolean' }, merged: { type: 'boolean' }, yes: { type: 'boolean' }, repo: { type: 'string' } },
   details: [
-    'Removes what belongs to the task: its worktrees, its local and origin branches (from its task file, its pull',
-    'requests and its linked sessions), the build output in those worktrees, and hides its sessions from the board.',
+    'Removes what belongs to the task: its worktrees, its local and origin branches (from its task file\'s Branch:',
+    'line and its Result\'s "Branch to integrate" line, its pull requests and its linked sessions), the build output',
+    'in those worktrees, and hides its sessions from the board.',
     'It follows the cleanup guards: only repos and worktrees under the roots in config.json (--root never widens',
     'them); never the main checkout, a worktree with changes, one whose commits are on no remote and not in the',
     'default branch, or one an agent is working in; a local branch only when merged into the default branch (a squash',
@@ -80,7 +84,9 @@ export default {
     'A branch closes in one repo: the one you stand in, or --repo <name>.',
     '--dry-run  list what would go, with sizes, and what stays; changes nothing',
     'A run works the plan out again, does exactly that, stops at the first failing step and reports bytes freed.',
-    '--merged  every task whose pull request merged and whose worktree is still there: a dry run unless --yes',
+    '--merged  every task whose pull request merged and whose worktree is still there, and every task with a branch',
+    '       from Branch: or "Branch to integrate" that is merged into the default branch and still here (as a local',
+    '       branch or a worktree), pull request or not: a dry run unless --yes',
     '--json fields: type "item": task, action (remove, keep), kind (build, worktree, branch, remote, session), repo,',
     '       path, name, branch, sha, bytes, reason and why (keep), status and error (after a run: done, failed,',
     '       not run); then type "close": task, dryRun, removing, kept, bytes, freed, ok, fingerprint.',
@@ -101,7 +107,7 @@ export default {
     if (merged) {
       targets = await mergedTargets(index, context);
       if (!targets.length) {
-        if (!ctx.values.json) ctx.print('no merged task with a worktree left');
+        if (!ctx.values.json) ctx.print('no merged task with a worktree or a branch left');
         return 3;
       }
     } else if (TASK_ID.test(query)) {

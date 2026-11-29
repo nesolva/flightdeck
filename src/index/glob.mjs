@@ -1,5 +1,7 @@
 // A small glob matcher. `**` crosses directories, dot ones included, which `path.matchesGlob` does not do.
 export function globToRegExp(glob) {
+  // A run of `**/` means what one does, and each would otherwise add a level of backtracking.
+  glob = glob.replace(/(?:\*\*\/){2,}/g, '**/');
   let source = '';
   for (let i = 0; i < glob.length; i++) {
     if (glob.startsWith('**/', i)) {

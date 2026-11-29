@@ -1,5 +1,6 @@
 // Pull requests, through `gh pr list` (recon Q5): one call per repo with a live roadmap, cached. Only the last 100
 // are listed, so a pull request that is not there is unknown, never "not merged".
+import { taskBranches } from '../index/parse.mjs';
 import { cached, peek } from './cache.mjs';
 import { WARM_GRACE_MS } from './keeper.mjs';
 import { firstLine, pool, run } from './run.mjs';
@@ -141,16 +142,16 @@ function resolve(reference, repos, all, data) {
 const newestOpenFirst = (a, b) =>
   (b.state === 'OPEN') - (a.state === 'OPEN') || String(b.updatedAt).localeCompare(String(a.updatedAt));
 
-// The pull requests of one task: those its PR column names, else the one from its task file's branch. `prKnown`
+// The pull requests of one task: those its PR column names, else the one from a branch its task file names. `prKnown`
 // is false when the data cannot say there is none.
 function pullsOfTask(task, repos, all, data) {
   const references = task.prs.map((pr) => prReference(pr.url) ?? prReference(pr.label)).filter(Boolean);
   if (references.length) return { pulls: references.map((ref) => resolve(ref, repos, all, data)), prKnown: true };
-  const branch = task.detail?.branch;
+  const branches = taskBranches(task.detail);
   const base = task.detail?.baseBranch;
   const found = repos.flatMap((repo) =>
     (data.get(repo.identity)?.pulls ?? [])
-      .filter((p) => branch && p.headRefName === branch && (!base || p.baseRefName === base))
+      .filter((p) => branches.includes(p.headRefName) && (!base || p.baseRefName === base))
       .map((p) => asPull(p, repo)),
   );
   const complete = repos.length > 0 && repos.every((r) => data.get(r.identity)?.pulls && !data.get(r.identity).truncated);

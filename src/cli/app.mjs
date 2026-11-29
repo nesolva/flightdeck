@@ -111,7 +111,7 @@ export async function ensureServer(env, { start = startDaemon, waitMs = START_MS
     if (port) return { port, started: !already };
   }
   throw new CliError(already
-    ? 'the daemon runs but its app does not answer: restart it (fdeck daemon install, or stop yours and run fdeck app)'
+    ? `the daemon runs but its app does not answer: see flightdeck.log in ${home}, then restart it (fdeck daemon install, or stop yours and run fdeck app)`
     : `the daemon did not start the app: see daemon.err.log and flightdeck.log in ${home}`);
 }
 
