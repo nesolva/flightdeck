@@ -320,12 +320,18 @@ export async function runDaemon({ env, print, exit = (code) => process.exit(code
   signals.forEach((signal) => process.once(signal, ask));
   try {
     daemon.run();
-    await daemon.serve();
   } catch (error) {
     signals.forEach((signal) => process.off(signal, ask));
     logLine(home, `daemon: failed to start (${error.code ?? error.name})`);
     await daemon.stop();
     return exit(1);
+  }
+  // The notifications do not depend on the app: a server that cannot start must not take the daemon down with it,
+  // or launchd would restart it in a loop. `fdeck app` says what to do about a daemon with no server.
+  try {
+    await daemon.serve();
+  } catch (error) {
+    logLine(home, `daemon: app server failed to start (${error.code ?? error.name})`);
   }
   print(`fdeck daemon running, pid ${claim.pid}. Ctrl-C stops it.`);
   await asked;
