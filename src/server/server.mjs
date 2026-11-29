@@ -22,7 +22,8 @@ const TYPES = {
 };
 // What can be served, by name. A request path is looked up here and never joined to a folder.
 const FILES = new Map(
-  ['app.js', 'app.css', 'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest', ...ICONS.map((name) => `icons/${name}`)]
+  ['app.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js',
+    'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest', ...ICONS.map((name) => `icons/${name}`)]
     .map((name) => [`/${name}`, name]),
 );
 
@@ -61,7 +62,7 @@ async function readBody(req) {
   return value;
 }
 
-// `api`: { board(), roadmap(id), task(id), snooze(body), pin(body), ready() }. The token is new on every start.
+// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), ready() }. The token is new on every start.
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
 // `isOwnPeer`: whether a connection comes from this user (peer.mjs).
 export async function startServer({
@@ -108,6 +109,7 @@ export async function startServer({
     [/^\/api\/board$/, () => api.board()],
     [/^\/api\/roadmaps\/([^/]+)$/, (id) => api.roadmap(id)],
     [/^\/api\/tasks\/([^/]+)$/, (id) => api.task(id)],
+    [/^\/api\/repos\/([^/]+)$/, (id) => api.repo(id)],
   ];
   const WRITES = new Map([
     ['/api/snooze', (body) => api.snooze(body)],

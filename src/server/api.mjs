@@ -1,8 +1,10 @@
 // What the routes do. Reads come from the index and the caches; the two writes are snoozes and pins.
+import { find } from '../cli/_find.mjs';
 import { collectSignals } from '../collect/signals.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
 import { HttpError } from './server.mjs';
+import { repoView } from './repo-view.mjs';
 import { createSnapshot } from './snapshot.mjs';
 import { boardView, publicSession, resolveId, roadmapView, sessionId, targetId, taskView } from './views.mjs';
 
@@ -33,6 +35,16 @@ export function createApi({ db, config, env, home, now = Date.now, publish, watc
       throw new HttpError(404, 'not found');
     }
     return result;
+  }
+
+  // A deep link may name a task as people write it: `T-02` or `<ref>:T-02`. A bare id in several roadmaps gives the
+  // first in board order, which is the one that needs you most; the answer carries the full id.
+  function taskNamed(id, data) {
+    if (resolveId(id, data.signals)?.task) return found(id, data, 'task');
+    const named = /^[\w./-]+(:[A-Z][A-Z0-9]{0,5}-\d+[a-z]?)?$/.test(id) ? find(data.signals.roadmaps, id, '/') : null;
+    const match = named?.kind === 'task' ? named.matches[0] : null;
+    if (!match) throw new HttpError(404, 'not found');
+    return match;
   }
 
   // A stored snooze or pin is matched first, so that one whose target is gone can still be removed.
@@ -66,9 +78,13 @@ export function createApi({ db, config, env, home, now = Date.now, publish, watc
       const data = await read();
       return roadmapView(found(id, data, 'roadmap').roadmap, data);
     },
+    async repo(name) {
+      const data = await read();
+      return repoView(name, { db, config: config(), env, now: now(), signals: data.signals });
+    },
     async task(id) {
       const data = await read();
-      const { roadmap, task } = found(id, data, 'task');
+      const { roadmap, task } = taskNamed(id, data);
       return taskView(roadmap, task, data, { db, config: config(), env, now: now() });
     },
 

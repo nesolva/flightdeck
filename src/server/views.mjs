@@ -70,25 +70,36 @@ function needsItems(roadmaps, sessions, pins) {
       roadmap: roadmap ? roadmapId(roadmap.path) : null,
       task: rows.length ? taskKey(roadmap, rows[0]) : null,
       session: item.kind === 'session' ? `${item.tool}:${raw}` : null,
+      prUrl: item.pr ? [...rows.flatMap((t) => t.pulls ?? []), ...(roadmap?.releasePulls ?? [])]
+        .find((p) => p.number === item.pr)?.url ?? null : null,
       pinned: isPinned(pins, { ...item, sessionId: raw }, roadmap?.path ?? null),
     };
   });
 }
 
-function card(roadmap, needs, pins) {
+const UNFINISHED = new Set(['todo', 'in progress', 'needs you', 'changes asked', 'blocked', 'ready']);
+
+// The repos a roadmap touches: its own and those its task rows name, when they are indexed repos. The Repo column
+// is free text ("acme-web (reads acme-api)"), and only real names belong in a filter or a link.
+function card(roadmap, needs, pins, known = null) {
   const id = roadmapId(roadmap.path);
   const { type, path, ...summary } = roadmapObject(roadmap);
   return {
     id,
     ...summary,
     slug: roadmap.slug,
-    repos: [...new Set([roadmap.repo, ...roadmap.tasks.map((t) => t.repo).filter(Boolean)])],
+    // One status per task, for the card's progress segments, and the phase of the first unfinished one.
+    segments: roadmap.tasks.map((t) => t.status),
+    phase: roadmap.tasks.find((t) => UNFINISHED.has(t.status))?.phase ?? null,
+    repos: [...new Set([roadmap.repo, ...roadmap.tasks.map((t) => t.repo).filter((r) => r && (!known || known.has(r)))])],
     needsYou: needs.filter((item) => item.roadmap === id).length,
     pinned: pins.some((pin) => pin.target.path === roadmap.path),
     snoozed: Boolean(roadmap.snoozed?.all),
     sessions: (roadmap.sessions ?? []).filter((s) => s.state !== 'ended').map(publicSession),
   };
 }
+
+const repoNames = (signals) => (signals.repos ? new Set([...signals.repos.values()].map((r) => r.name)) : null);
 
 // Needs-you first: the list, then the cards in board order (`settle` puts `needs you` roadmaps first).
 export function boardView({ signals, pins, snoozes }, { config, now }) {
@@ -98,7 +109,7 @@ export function boardView({ signals, pins, snoozes }, { config, now }) {
     needsYou,
     cards: roadmaps
       .filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }))
-      .map((r) => card(r, needsYou, pins)),
+      .map((r) => card(r, needsYou, pins, repoNames(signals))),
     loose: sessions.filter((s) => !s.roadmap && s.state !== 'ended').map(publicSession),
     snoozed: snoozes.map((s) => ({ id: targetId(s.target), label: s.label, kind: s.target.kind, mode: s.mode, until: s.until })),
     pins: pins.map((pin) => ({ id: targetId(pin.target), label: pin.label, kind: pin.target.kind })),
@@ -116,6 +127,27 @@ function markdownOf(file) {
   }
 }
 
+// A level-2 section of a markdown file, as written, outside code fences. The parser keeps no scope, so the task
+// screen reads it here.
+function sectionOf(markdown, pattern) {
+  if (!markdown) return null;
+  const out = [];
+  let fence = false;
+  let inside = false;
+  for (const line of markdown.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    const head = !fence && /^##\s+(.*)$/.exec(line);
+    if (head) {
+      if (inside) break;
+      inside = pattern.test(head[1].trim());
+      continue;
+    }
+    if (inside) out.push(line);
+  }
+  const text = out.join('\n').trim();
+  return text || null;
+}
+
 const rowFlags = (roadmap, task, pins) => ({
   pinned: pins.some(({ target }) => targetKey(target) === targetKey({ kind: 'task', path: roadmap.path, tid: task.tid })),
   snoozed: Boolean(roadmap.snoozed?.tasks.has(task.tid)),
@@ -124,7 +156,7 @@ const rowFlags = (roadmap, task, pins) => ({
 export function roadmapView(roadmap, { signals, pins }) {
   const needs = needsItems(signals.roadmaps, signals.sessions, pins).filter((i) => i.roadmap === roadmapId(roadmap.path));
   return {
-    ...card(roadmap, needs, pins),
+    ...card(roadmap, needs, pins, repoNames(signals)),
     needsYou: needs,
     goal: roadmap.goal,
     plan: roadmap.plan,
@@ -160,7 +192,7 @@ async function runsView(context) {
     const wanted = each.state === 'failed' && failures < FAILURES;
     if (wanted) failures += 1;
     runs.push({
-      id: each.id, suite: each.suite, kind: each.kind, state: each.state, infra: Boolean(each.infra),
+      id: each.id, suite: each.suite, kind: each.kind, state: each.state, infra: Boolean(each.infra), started: each.started ?? null,
       scope: runScope(each), seconds: runSeconds(each), tests: each.tests ?? null, passed: each.passed ?? null,
       failed: each.failed ?? null, reason: each.reason ?? null,
       failure: wanted ? await firstFailure(db, config, each.id, { env }) : null,
@@ -180,6 +212,7 @@ export async function taskView(roadmap, task, { signals, pins }, { db, config, e
     roadmap: roadmapId(roadmap.path),
     roadmapTitle: roadmap.title,
     project: roadmap.project,
+    scope: task.file ? sectionOf(markdownOf(task.file), /^scope\b/i) : null,
     sessions: shown.sessions.map((s) => ({ ...s, id: sessionId(s) })),
     pulls: (task.pulls ?? []).map(publicPull),
     prKnown: Boolean(task.prKnown),
