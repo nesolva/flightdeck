@@ -24,6 +24,7 @@
   "files": [
     "bin",
     "src",
+    "vendor/darwin",
     "skill",
     "CHANGELOG.md"
   ],
@@ -35,7 +36,8 @@
   },
   "scripts": {
     "test": "node --test --test-reporter=dot \"test/*.test.mjs\"",
-    "test:ui": "playwright test test/ui.spec.mjs"
+    "test:ui": "playwright test test/ui.spec.mjs",
+    "build:menubar": "native/menubar/build.sh"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1"

@@ -10,6 +10,7 @@ import { logLine, sessionsDir } from '../hooks/session-files.mjs';
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex, transaction } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
+import { desktopDir, RECORD } from '../index/desktop.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
 import { createApi } from '../server/api.mjs';
@@ -17,20 +18,31 @@ import { lastPort, privateDir, rememberPort, removeServerFile, writeServerFile }
 import { startServer } from '../server/server.mjs';
 import { createSettings, versionOf } from '../server/settings.mjs';
 import { ownAgentLoaded, startDaemon } from '../cli/app.mjs';
+import { createProbe, recordChanged } from './freshness.mjs';
 import { LABEL, launchctl } from './launchd.mjs';
+import { startMenuBar } from './menubar.mjs';
 import { dueNotifications } from './notify.mjs';
 import { sendNotification } from './osascript.mjs';
 import { batcher, changesIndex, indexedFiles, watch } from './watch.mjs';
 
 export const TICK_MS = 30_000;
 const FULL_SCAN_MS = 30 * 60 * 1000;
-// A scan of the roots takes about a second, so changes are gathered and scans are spaced out.
-const SCAN_DELAY_MS = 2000;
-const SCAN_GAP_MS = 10_000;
+// A scan of the roots takes about a second, so changes are gathered and scans are spaced out. The delay, the gap and
+// the scan together stay under 5 s: that is how long the menu bar may take to show a roadmap edit.
+const SCAN_DELAY_MS = 1000;
+const SCAN_GAP_MS = 3000;
 const SESSION_DELAY_MS = 500;
+// How often the daemon looks for changes that raise no file event (freshness.mjs).
+const PROBE_MS = 1000;
+const RECORD_DELAY_MS = 300;
+const RECORD_GAP_MS = 1000;
 
 // `restart`: how this process starts again when the app asks (runDaemon's); without it, the app cannot restart it.
-export function createDaemon({ env = process.env, now = Date.now, notify = sendNotification, pid = process.pid, restart = null } = {}) {
+// `menuBar`: starts the menu-bar helper once the app's server listens and returns { stop() }. Only runDaemon passes
+// one, so that a daemon made by a test never puts an item in the menu bar.
+export function createDaemon({
+  env = process.env, now = Date.now, notify = sendNotification, pid = process.pid, restart = null, menuBar = null,
+} = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
   const lastLogged = new Map();
@@ -120,7 +132,8 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
   async function tick() {
     const current = config();
     const at = now();
-    const signals = await collectSignals(db, current, loadRoadmaps(db, current, { now: at }), { env, home, now: at });
+    const load = () => loadRoadmaps(db, current, { now: at });
+    const signals = await collectSignals(db, current, load(), { env, home, now: at, reload: load });
     logChange('collect', signals.warnings.join('; '));
     for (const due of dueNotifications(db, signals, { config: current, now: at })) {
       try {
@@ -206,8 +219,18 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
       ];
       closers.push(() => timers.forEach(clearInterval));
 
-      const scans = batcher((roots) => enqueue('scan', () => scan(roots)).then(() => this.tick()),
-        { delayMs: SCAN_DELAY_MS, gapMs: SCAN_GAP_MS });
+      // A changed roadmap is scanned at once, not queued behind a tick that may be waiting on gh. `scan` is
+      // synchronous, so it cannot land in the middle of another write.
+      const scans = batcher((roots) => {
+        try {
+          scan(roots);
+          logChange('scan', '');
+        } catch (error) {
+          logChange('scan', `failed (${error.code ?? error.name})`);
+        }
+        changed();
+        this.tick();
+      }, { delayMs: SCAN_DELAY_MS, gapMs: SCAN_GAP_MS });
       // Re-armed whenever `roots` or `exclude` change (reconfigure), with no restart.
       const rootWatchers = [];
       rearm = (settings) => {
@@ -238,6 +261,35 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
         sessions.add('sessions');
       }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
       closers.push(() => [scans, sessions].forEach((each) => each.stop()));
+
+      const probe = createProbe({ db, now });
+      const look = () => {
+        try {
+          if (probe()) changed();
+          logChange('probe', '');
+        } catch (error) {
+          logChange('probe', `failed (${error.code ?? error.name})`);
+        }
+      };
+      look();
+      const probing = setInterval(look, PROBE_MS);
+      closers.push(() => clearInterval(probing));
+
+      const records = desktopDir(env);
+      // Without the desktop app there is no folder, and nothing to watch.
+      if (fs.existsSync(records)) {
+        const touched = batcher((files) => {
+          try {
+            if (files.some((file) => recordChanged(db, file))) changed();
+          } catch (error) {
+            logChange('records', `failed (${error.code ?? error.name})`);
+          }
+        }, { delayMs: RECORD_DELAY_MS, gapMs: RECORD_GAP_MS });
+        closers.push(watch(records, { recursive: true }, (name) => {
+          if (name && RECORD.test(path.basename(name))) touched.add(path.join(records, name));
+        }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
+        closers.push(() => touched.stop());
+      }
       log(`started, pid ${pid}`);
     },
 
@@ -268,6 +320,9 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
       writeServerFile(home, { port: server.port, token: server.token, pid });
       // The port only: the token is never logged.
       log(`server: listening on 127.0.0.1:${server.port}`);
+      // After server.json: the first thing the helper does is read it.
+      const helper = menuBar?.({ env, home, log });
+      if (helper) closers.push(() => helper.stop());
       return server;
     },
 
@@ -304,7 +359,7 @@ export async function runDaemon({ env, print, exit = (code) => process.exit(code
     again = true;
     ask();
   };
-  const daemon = createDaemon({ env, restart });
+  const daemon = createDaemon({ env, restart, menuBar: startMenuBar });
   const claim = await daemon.open();
   if (claim.invalid) {
     print(`config.json invalid: ${claim.reason}`);

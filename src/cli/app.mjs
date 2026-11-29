@@ -115,10 +115,17 @@ export async function ensureServer(env, { start = startDaemon, waitMs = START_MS
     : `the daemon did not start the app: see daemon.err.log and flightdeck.log in ${home}`);
 }
 
+// The app's address, at a task or a roadmap when one is named. The app routes by the fragment (ui/app.js), which
+// never reaches the server. The token is never part of it: the page carries its own.
+export function appUrl(port, { task, roadmap } = {}) {
+  const route = task ? `#/t/${encodeURIComponent(task)}` : roadmap ? `#/r/${encodeURIComponent(roadmap)}` : '';
+  return `http://127.0.0.1:${port}/${route}`;
+}
+
 export default {
   summary: 'open the app in its own window, starting the daemon if needed',
-  usage: 'fdeck app [--no-open] [--json]',
-  options: { 'no-open': { type: 'boolean' } },
+  usage: 'fdeck app [--task <id> | --roadmap <id>] [--no-open] [--json]',
+  options: { 'no-open': { type: 'boolean' }, task: { type: 'string' }, roadmap: { type: 'string' } },
   details: [
     'Opens an app-mode window in Chrome, else Edge, else a tab of the default browser. Install it from the browser',
     '("Install app"; in Safari, File > Add to Dock) for a window and Dock icon of its own.',
@@ -126,13 +133,15 @@ export default {
     'It runs inside the daemon: without a LaunchAgent (fdeck daemon install), fdeck app leaves a daemon running in',
     'the background until you log out or end that process.',
     '--no-open starts the server and prints its address.',
+    '--task opens one task, by T-nn or the id in the app\'s address; --roadmap one roadmap, by that id.',
     '--json fields: type "app", url, started, window ("chrome", "edge", "default", or null with --no-open)',
   ],
   async run(ctx) {
     if (process.platform !== 'darwin') throw new CliError('the app needs macOS in this version');
+    const { task, roadmap } = ctx.values;
+    if (task && roadmap) throw new CliError('app takes --task or --roadmap, not both', 2);
     const { port, started } = await ensureServer(ctx.env);
-    // The token is never part of the address: the page carries its own.
-    const url = `http://127.0.0.1:${port}/`;
+    const url = appUrl(port, { task, roadmap });
     const window = ctx.values['no-open'] ? null : await openWindow(url);
     if (ctx.values.json) ctx.json({ type: 'app', url, started, window });
     else {

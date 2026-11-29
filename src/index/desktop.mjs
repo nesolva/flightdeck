@@ -7,7 +7,7 @@ import { repoResolver } from './claude-projects.mjs';
 import { expandHome } from './config.mjs';
 import { transaction } from './db.mjs';
 
-const RECORD = /^local_[\w-]+\.json$/;
+export const RECORD = /^local_[\w-]+\.json$/;
 
 export const desktopDir = (env) =>
   path.resolve(

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { main } from '../src/cli/_main.mjs';
-import { ensureServer, startDaemon } from '../src/cli/app.mjs';
+import { appUrl, ensureServer, startDaemon } from '../src/cli/app.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { listPins, listSnoozes } from '../src/index/snoozes.mjs';
@@ -404,6 +404,12 @@ test('fdeck app trusts a server.json only when that process answers on that port
   let starts = 0;
   await assert.rejects(ensureServer(empty.env, { start: () => (starts += 1), waitMs: 100, pollMs: 20 }), /did not start/);
   assert.equal(starts, 1);
+});
+
+test('fdeck app puts a task or a roadmap in the fragment, and nothing of it in the path', () => {
+  assert.equal(appUrl(4000), 'http://127.0.0.1:4000/');
+  assert.equal(appUrl(4000, { task: 'ab12.T-02' }), 'http://127.0.0.1:4000/#/t/ab12.T-02');
+  assert.equal(appUrl(4000, { roadmap: 'a/../b?x#y' }), 'http://127.0.0.1:4000/#/r/a%2F..%2Fb%3Fx%23y');
 });
 
 test('the daemon is started through its LaunchAgent only when that agent serves this data dir', async () => {

@@ -16,4 +16,6 @@ First release.
   a right-click menu, settings and optional animated colour.
 - Closing a finished task from the app or with `fdeck close`, with a dry run and guards over worktrees, branches and
   build output, and `fdeck closed`.
+- A menu-bar counter on macOS: how many things wait on you, the first five with a one-hour snooze, and a click that
+  opens the app at the first one (`fdeck app --task`, `--roadmap`).
 - An agent skill file (`skill/SKILL.md`).

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { daemonBeat, writeBeat } from '../src/collect/keeper.mjs';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon, runDaemon } from '../src/daemon/daemon.mjs';
 import { LABEL, agentStatus, installAgent, plistPath, plistText, uninstallAgent } from '../src/daemon/launchd.mjs';
+import { startMenuBar } from '../src/daemon/menubar.mjs';
 import { notificationArgs } from '../src/daemon/osascript.mjs';
 import { changesIndex } from '../src/daemon/watch.mjs';
 import { openIndex } from '../src/index/db.mjs';
@@ -449,4 +452,123 @@ test('a notify.states that is not a list falls back to the default states', asyn
   ws.session('worker', { cwd: ws.repo, title: 'T-02 Work', since: new Date(daemon.start).toISOString() });
   assert.deepEqual(await daemon.at(5), ['Asked you something: T-02 Work']);
   await daemon.stop();
+});
+
+// An event stream as the menu bar holds it: `next()` resolves on the next `board` event.
+async function boardEvents(url) {
+  const abort = new AbortController();
+  const response = await fetch(new URL('api/events', url), { signal: abort.signal });
+  const reader = response.body.getReader();
+  let waiting = null;
+  (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      if (Buffer.from(value).toString().includes('event: board')) waiting?.();
+    }
+  })().catch(() => {});
+  return { next: () => new Promise((resolve) => (waiting = resolve)), close: () => abort.abort() };
+}
+
+test('the app\'s count follows the CLI within 5 s of a change that no session file announces, while gh hangs', { timeout: 60_000 }, async () => {
+  const gh = stubGh();
+  const ws = await workspace([['T-01', 'blocked'], ['T-02', 'todo']], { gh });
+  // Something cached, as on any install that has run before.
+  await ws.waiting();
+  fs.mkdirSync(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, { recursive: true });
+  const transcript = path.join(ws.base, 'transcript.jsonl');
+  const since = new Date(Date.now() - 60_000).toISOString();
+  ws.session('approval', { state: 'permission', reason: null, pending: true, since, transcriptPath: transcript });
+  ws.session('question', { since });
+  let helperStopped = false;
+  const daemon = createDaemon({
+    env: ws.env, notify: async () => {},
+    // The helper reads server.json first thing, so it is started once that is written.
+    menuBar: ({ home }) => {
+      assert.ok(fs.existsSync(path.join(home, 'server.json')));
+      return { stop: () => (helperStopped = true) };
+    },
+  });
+  assert.equal((await daemon.open()).ok, true);
+  daemon.run();
+  const server = await daemon.serve({ isOwnPeer: async () => true });
+  const stream = await boardEvents(server.url);
+  const count = async () => (await (await fetch(new URL('api/board', server.url))).json()).needsYou.length;
+  try {
+    assert.equal(await count(), 3);
+    // Reads the board each time the stream says it moved, as the menu bar does, until it counts what is expected.
+    const follows = async (what, expected, change) => {
+      let told = stream.next();
+      const started = Date.now();
+      await change();
+      for (;;) {
+        let timer;
+        const late = new Promise((_, reject) => (timer = setTimeout(
+          () => reject(new Error(`${what}: no board with ${expected} told within 5 s`)), started + 5000 - Date.now())));
+        await Promise.race([told, late]).finally(() => clearTimeout(timer));
+        told = stream.next();
+        if ((await count()) === expected) break;
+      }
+      assert.equal((await ws.waiting()).length, expected, `${what}: fdeck waiting`);
+      // The command above writes to the index: let the daemon see that now, so it cannot stand in for the next change.
+      await sleep(1500);
+    };
+    // The same for the commands that set the test up.
+    await sleep(1500);
+    await follows('CLI snooze', 2, () => ws.fdeck('snooze', 'T-01', '1h'));
+    await follows('snooze reaching its time', 3, async () => {
+      const db = await ws.database();
+      // Past the look that sees this write, so that only the time passing can tell.
+      db.prepare('UPDATE snoozes SET until = ?').run(Date.now() + 2500);
+      db.close();
+    });
+    await follows('approval seen only in the transcript', 2, () => fs.writeFileSync(transcript, 'x'));
+    await follows('session archived in the desktop app', 1, () => write(
+      path.join(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, 'a', 'local_0a.json'),
+      { cliSessionId: 'question', title: 'Question', isArchived: true },
+    ));
+    // Last, with a tick stuck on gh for what the cache no longer covers: the scan must not wait behind it.
+    fs.writeFileSync(path.join(gh.PATH, 'gh'), '#!/bin/sh\nexec /bin/sleep 8\n');
+    (await ws.database()).exec("UPDATE cache SET fetched_at = 1 WHERE key NOT LIKE 'daemon:%'");
+    daemon.tick();
+    await sleep(1500);
+    await follows('roadmap edit while gh hangs', 2, () => ws.setRows([['T-01', 'blocked'], ['T-02', 'blocked']]));
+  } finally {
+    stream.close();
+    await daemon.stop();
+  }
+  assert.equal(helperStopped, true);
+});
+
+test('a menu-bar helper that keeps dying is started again a few times, and never after stop', async () => {
+  const children = [];
+  const logged = [];
+  const launch = () => {
+    const child = new EventEmitter();
+    child.killed = false;
+    child.kill = () => (child.killed = true);
+    children.push(child);
+    return child;
+  };
+  const options = { env: {}, home: '/tmp/h', log: (line) => logged.push(line), platform: 'darwin', binary: process.execPath, launch, restartMs: 1 };
+  const helper = startMenuBar(options);
+  for (let i = 0; i < 6; i += 1) {
+    // A failed start can say both: it counts once.
+    children.at(-1)?.emit('error', Object.assign(new Error(), { code: 'EACCES' }));
+    children.at(-1)?.emit('exit', 1, null);
+    await sleep(15);
+  }
+  assert.equal(children.length, 4, 'the first start and three more');
+  assert.match(logged.at(-1), /not starting it again/);
+  helper.stop();
+
+  const stopped = startMenuBar(options);
+  stopped.stop();
+  assert.equal(children.at(-1).killed, true);
+  children.at(-1).emit('exit', null, 'SIGTERM');
+  await sleep(15);
+  assert.equal(children.length, 5);
+
+  startMenuBar({ ...options, binary: '/nonexistent/helper' }).stop();
+  assert.equal(children.length, 5, 'an install without the helper starts nothing');
 });

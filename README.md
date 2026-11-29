@@ -97,6 +97,20 @@ In **Ajustes** you can choose what notifies (a question, an approval, a task rea
 stuck roadmap), after how many minutes, and whether it plays a sound. The same settings are `notify` in `config.json`.
 `fdeck help daemon` lists every state you can put there. If nothing appears, check System Settings > Notifications.
 
+## Menu bar
+
+On macOS 13 or later the daemon puts the Flightdeck mark in the menu bar, with the number of things waiting on you. It
+shows what `fdeck waiting` lists.
+
+- Click it to open the app at the first item. A loose session has no screen of its own, so it opens the board.
+- Right-click or Control-click it for the first five items. Each one has **Abrir** and **Posponer 1 hora**.
+- A change normally shows within a few seconds.
+
+It is a small Swift program in the package (`vendor/darwin/fdeck-menubar`, for Apple silicon and Intel), built from
+[`native/menubar/main.swift`](native/menubar/main.swift) in the repository. It is ad hoc signed and not notarized. As
+installed by npm it carries no quarantine mark; a copy that has one, such as a browser download, is blocked by macOS.
+It leaves when the daemon stops, and talks only to the daemon's server on your Mac.
+
 ## Close a finished task
 
 Closing removes what a finished task left behind: its worktrees, the build output in them, its local and `origin`
@@ -219,6 +233,9 @@ settings, the copied skill file and an app you added to the Dock are yours to re
 
 `npm test` runs the unit tests. For the app's smoke test, run `npm ci` and `npx playwright install chromium`, then
 `npm run test:ui`. `node test/ui/fixtures.mjs` serves a board with sample data.
+
+After changing `native/menubar/main.swift`, run `native/menubar/build.sh` (needs Xcode or its Command Line Tools) and
+commit the binary it writes with the source.
 
 ## License
 
