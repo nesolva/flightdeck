@@ -1,0 +1,11 @@
+/* Animated glass (IDENTITY.md, Motion; drift.js). The blob layer moves on the compositor: no blur filter and no
+   backdrop-filter on an animated surface, and its frost is a plain, slightly lighter gradient. */
+/* Moving colour under lighter frost: secondary text at full ink, in both looks (the dark frost at 68 % read 3.05:1). */
+.glass.anim { --ink-glass: var(--ink); }
+.glass.anim::before { content: none; filter: none; }
+.glass.anim::after { background: linear-gradient(180deg, var(--frost-anim-top), var(--frost-anim-bottom));
+  backdrop-filter: none; -webkit-backdrop-filter: none; }
+.drift { position: absolute; inset: 0; z-index: -2; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.drift .blob { position: absolute; left: 0; top: 0; }
+.drift .blob > div { border-radius: 50%; }
+.drift.on .blob { will-change: transform, opacity; }

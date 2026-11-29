@@ -8,15 +8,18 @@ import { shortId } from './_sessions.mjs';
 // With `--root`, a loose session counts only when it runs under one of them. The collectors keep them all, since a
 // live session guards its branch wherever its worktree is.
 // `pins` is the focus filter: with it, only what a pin covers is listed.
-export function needsList(roadmaps, sessions, roots = [], pins = null) {
+// `annotate` adds what a caller needs from an item's roadmap (null for a loose session): two roadmaps can share a ref.
+export function needsList(roadmaps, sessions, roots = [], pins = null, annotate = (item) => item) {
   const wanted = (item, path) => !pins || isPinned(pins, item, path);
   const linked = roadmaps.flatMap((roadmap) =>
-    needsYou(roadmap).filter((item) => wanted(item, roadmap.path)).map((item) => ({ ...item, updated: roadmap.updated })));
+    needsYou(roadmap)
+      .filter((item) => wanted(item, roadmap.path))
+      .map((item) => ({ ...annotate(item, roadmap), updated: roadmap.updated })));
   const loose = sessions
     .filter((session) => !session.roadmap && !session.snoozed && (!roots.length || roots.some((r) => session.cwd && isWithin(r, session.cwd))))
     .flatMap((session) => sessionItem(session) ?? [])
     .filter((item) => wanted(item, null))
-    .map((item) => ({ ...item, updated: 0 }));
+    .map((item) => ({ ...annotate(item, null), updated: 0 }));
   const rank = (item) => item.priority + (item.status === 'asked' ? 0.5 : 0);
   return [...linked, ...loose].sort((a, b) => rank(a) - rank(b) || b.updated - a.updated).map(({ updated, ...item }) => item);
 }

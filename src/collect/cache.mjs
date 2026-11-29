@@ -26,7 +26,13 @@ export function put(db, key, { value = null, error = null }, fetchedAt = Date.no
 // a failure is kept as long as a value, so a broken tool is not retried by every command. While another process
 // fetches, callers take the previous result, or wait when there is none. The write lock is never held during a fetch.
 // `graceMs` is for callers that need not fetch because the daemon will: an entry that old past its window will do.
-export async function cached(db, key, { ttlMs, errorTtlMs = ttlMs, leaseMs = 30_000, graceMs = 0, fetch }) {
+export async function cached(db, key, { ttlMs, errorTtlMs = ttlMs, leaseMs = 30_000, graceMs = 0, cacheOnly = false, fetch }) {
+  // For a reader that must never wait on a tool: whatever is there, however old. Nothing there is an error, so that
+  // it reads as unknown, never as "no pull requests".
+  if (cacheOnly) {
+    const found = peek(db, key);
+    return found ?? { value: null, error: 'not read yet', fetchedAt: null };
+  }
   for (;;) {
     const claim = transaction(db, () => {
       const row = db.prepare('SELECT * FROM cache WHERE key = ?').get(key);

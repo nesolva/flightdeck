@@ -1,0 +1,133 @@
+/*
+ * Flightdeck design tokens. Source of truth for colour, type, spacing, radii and elevation.
+ * IDENTITY.md explains each one; keep both in step.
+ *
+ * Theme: follows the OS by default. Settings › Apariencia can force one look by setting
+ * <html data-theme="light|dark">. Colours are written once with light-dark(), so there is no second dark block to
+ * drift. Code that needs the resolved theme in JS (the glass generator) reads it as IDENTITY.md › Project glass says.
+ *
+ * Variable names match the approved mockups, so UI code ports without renaming.
+ */
+
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+:root {
+  /* ---- surfaces: one neutral family; in dark, depth comes from a lighter surface ---- */
+  --bg:      light-dark(#f5f5f7, #1c1c1e);   /* window ground */
+  --surface: light-dark(#ffffff, #262628);   /* panels, cards, settings groups */
+  --raised:  light-dark(#ffffff, #2c2c2e);   /* popovers, menus, dialogs, the pressed segment */
+
+  /* ---- inks (text) ---- */
+  --ink:  light-dark(#1d1d1f, #f5f5f7);      /* primary text, headings, values */
+  --ink2: light-dark(#6e6e73, #a1a1a6);      /* secondary: meta lines, counts, quiet rows, labels */
+  --ink3: light-dark(#8e8e93, #7c7c80);      /* hints only: kbd, chevrons, menu shortcuts. Under 4.5:1, never for content */
+  --ink-glass: color-mix(in srgb, var(--ink) 68%, transparent);  /* secondary text on project glass */
+  --on-accent: #ffffff;                      /* text on an accent or red fill */
+
+  /* ---- lines and hover ---- */
+  --line:  light-dark(rgba(0,0,0,.08), rgba(255,255,255,.08));  /* separators, quiet fills (button, seg, search) */
+  --line2: light-dark(rgba(0,0,0,.14), rgba(255,255,255,.14));  /* hover of quiet fills, control outlines, overlay rings */
+  --hover: light-dark(rgba(0,0,0,.04), rgba(255,255,255,.05));  /* row hover */
+
+  /* ---- the one accent ---- */
+  --accent:      light-dark(#0071e3, #0a84ff);                         /* fills: primary button, checked box, focus ring */
+  --accent-ink:  light-dark(#0066cc, #4da3ff);                         /* accent as text: links, back, "asking", "working" */
+  --accent-soft: light-dark(rgba(0,113,227,.10), rgba(10,132,255,.16)); /* selection, chips, selected row, sidebar item */
+
+  /* ---- status: colour means status, nothing else ---- */
+  --green:  light-dark(#1d7a35, #30d158);   /* ready, connected, switch on */
+  --amber:  light-dark(#a35200, #ffb340);   /* changes requested, stuck, blocked segment */
+  --orange: light-dark(#c43c00, #ff9f0a);   /* asks for permission */
+  --red:    light-dark(#c4241c, #ff6961);   /* failure, destructive */
+
+  /* ---- progress segments ---- */
+  --seg-done: light-dark(#1d1d1f, #e5e5ea); /* drawn at opacity .55 */
+  --seg-todo: light-dark(rgba(0,0,0,.12), rgba(255,255,255,.14));
+
+  /* ---- elevation: shadows in light, a 1px line in dark ---- */
+  --shadow:       0 1px 2px light-dark(rgba(0,0,0,.06), transparent), 0 8px 28px light-dark(rgba(0,0,0,.08), transparent);
+  --shadow-hover: 0 1px 2px light-dark(rgba(0,0,0,.08), transparent), 0 12px 32px light-dark(rgba(0,0,0,.12), transparent);
+  --panel-edge:   light-dark(transparent, var(--line));               /* border of panels and settings groups */
+  --card-edge:    light-dark(transparent, rgba(255,255,255,.10));     /* border of glass cards */
+  --shadow-seg:   0 1px 2px rgba(0,0,0,.12);                          /* pressed segment */
+  --shadow-menu:  0 0 0 .5px var(--line2), 0 10px 32px rgba(0,0,0,.22);
+  --shadow-pop:   0 0 0 .5px var(--line2), 0 12px 40px rgba(0,0,0,.18);
+  --shadow-dialog: 0 0 0 .5px var(--line2), 0 30px 80px rgba(0,0,0,.28), 0 6px 18px rgba(0,0,0,.12);
+  --scrim:        color-mix(in srgb, var(--bg) 35%, transparent);    /* with backdrop-filter: blur(8px) saturate(1.2) */
+
+  /* ---- type ---- */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --text: 13px;         /* body, rows, buttons; line-height 1.4 */
+  --text-meta: 12px;    /* meta lines under a title, legends, settings descriptions */
+  --text-mono: 12px;    /* branches, commands, paths; 11.5px inside 12px meta lines */
+  --text-kbd: 11px;
+  --text-h3: 13px;      /* weight 600 */
+  --text-h2: 15px;      /* weight 600; card titles too */
+  --text-h1: 22px;      /* weight 600, line-height 1.25, letter-spacing -.01em */
+  --text-dialog: 20px;  /* dialog title, weight 600 */
+  --text-focal: 40px;   /* the one big number in a dialog, weight 600, letter-spacing -.02em */
+  --text-unit: 17px;    /* the unit beside the focal number, weight 600 */
+
+  /* ---- spacing ---- */
+  --page-max: 1152px;   /* content column */
+  --page-pad: 28px 32px 32px;
+  --section-gap: 28px;
+  --grid-gap: 16px;     /* between cards, panels and row columns */
+  --cols-gap: 32px;     /* main column to side column */
+  --side: 300px;        /* side column */
+  --row-pad: 12px 16px;
+  --action-w: 104px;    /* the shared action column */
+
+  /* ---- heights ---- */
+  --titlebar: 52px;
+  --control: 28px;      /* buttons, search, filter button */
+  --chip: 24px;
+  --row-needs: 60px;    /* needs-you rows */
+  --row-list: 56px;     /* repo and branch rows */
+  --row-task: 52px;     /* task rows */
+  --row-setting: 44px;  /* settings rows */
+  --row-menu: 24px;     /* menu items */
+  --slide: 46px;        /* slide-to-confirm track */
+
+  /* ---- radii ---- */
+  --r-window: 12px;
+  --r-panel: 12px;
+  --r-group: 10px;      /* settings groups */
+  --r-dialog: 16px;
+  --r-pop: 12px;        /* popovers and the snoozed list */
+  --r-menu: 10px;
+  --r-menu-item: 5px;
+  --r-control: 8px;     /* segmented control, search, filter button */
+  --r-button: 7px;
+  --r-seg-inner: 6px;
+  --r-row-fill: 6px;    /* hover fill inside popovers and the sidebar */
+  --r-check: 5px;       /* checklist box; 4px in popovers */
+  --r-bar: 2px;         /* progress segments; 3px in the breakdown bar */
+
+  /* ---- project glass (IDENTITY.md › Project glass) ---- */
+  --glass-blur: 14px;          /* blur of the blob layer */
+  --glass-bleed: -40px;        /* blob layer inset, so the blur has no soft edge */
+  --glass-frost-blur: blur(20px) saturate(1.5);
+  --frost-top:    light-dark(rgba(255,255,255,.58), rgba(38,38,40,.52));  /* --surface at 58% / 52% */
+  --frost-bottom: light-dark(rgba(255,255,255,.72), rgba(38,38,40,.70));  /* --surface at 72% / 70% */
+  --frost-edge:   inset 0 1px 0 light-dark(rgba(255,255,255,.75), rgba(255,255,255,.14)),
+                  inset 0 0 0 .5px light-dark(rgba(255,255,255,.45), rgba(255,255,255,.08));
+  /* animated bands drop backdrop-filter and use a lighter frost */
+  --frost-anim-top:    light-dark(rgba(255,255,255,.50), rgba(38,38,40,.46));
+  --frost-anim-bottom: light-dark(rgba(255,255,255,.66), rgba(38,38,40,.64));
+}
+
+/* Base element rules every screen relies on. */
+html { background: var(--bg); }
+body {
+  margin: 0; font: var(--text)/1.4 var(--font); color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;   /* every number in the app lines up */
+}
+::selection { background: var(--accent-soft); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

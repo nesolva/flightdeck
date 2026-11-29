@@ -248,7 +248,7 @@ export function reindex(db, config, roots, { prune = false } = {}) {
       unparsed: count('duplicate_of IS NULL AND error IS NOT NULL'),
       duplicates: count('duplicate_of IS NOT NULL'),
       repos: allRepos.length,
-      suggestions: suggestPrefixGroups(allRepos),
+      suggestions: suggestPrefixGroups(allRepos, config.projectsIgnored),
     };
   });
 }

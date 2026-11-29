@@ -15,6 +15,10 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test --test-reporter=dot test/"
+    "test": "node --test --test-reporter=dot test/",
+    "test:ui": "playwright test test/ui.spec.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1"
   }
 }

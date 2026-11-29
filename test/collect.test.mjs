@@ -6,6 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { attachPulls } from '../src/collect/gh.mjs';
 import { forgottenBranches, measureWorktree, readRepos } from '../src/collect/git.mjs';
 import { failingSuites, matchRuns } from '../src/collect/localci.mjs';
 import { collectSignals, repoRows } from '../src/collect/signals.mjs';
@@ -335,6 +336,15 @@ test('a pull request that is not listed is unknown', async () => {
   ws.db.exec('DELETE FROM cache');
   const elsewhere = await fdeck(ws, stubTools({ pulls: [pull(4, 'feat/other')] }), 'show', 'T-04');
   assert.ok(elsewhere.lines.includes('PR #4 unknown'), elsewhere.lines.join('\n'));
+});
+
+test('a task with no PR column finds its pull request by the branch its Result says the worker used', () => {
+  const repo = { identity: 'acme-api', name: 'acme-api', slug: 'acme/acme-api' };
+  const task = { prs: [], detail: { branch: 'feat/planned', result: '**Branch to integrate:** `claude/worker-1a2b3c` · no remote' } };
+  const pulls = [{ ...pull(8, 'claude/worker-1a2b3c'), state: 'MERGED' }, pull(9, 'claude/other-4d5e6f')];
+  attachPulls({ identity: repo.identity, tasks: [task], releases: [] }, new Map([[repo.identity, repo]]),
+    new Map([[repo.identity, { pulls }]]));
+  assert.deepEqual(task.pulls.map((p) => p.number), [8]);
 });
 
 test('without gh or localci, one warning each and the roadmap items still show', async () => {

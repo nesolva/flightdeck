@@ -97,7 +97,8 @@ const real = (dir) => {
 };
 
 // Folders a session added show what it needed once, so they only suggest a project (conventions.md, Projects).
-export function desktopSuggestions(db) {
+// `added` is the folder the session added; one in `ignored` (config `projectsIgnored`) is not suggested again.
+export function desktopSuggestions(db, ignored = []) {
   const repos = db.prepare('SELECT * FROM repos').all();
   const resolve = repoResolver(repos);
   const pairs = new Map();
@@ -106,9 +107,9 @@ export function desktopSuggestions(db) {
     if (!own) continue;
     for (const added of JSON.parse(record.added)) {
       const other = resolve.added(own, path.resolve(record.cwd, expandHome(added)));
-      if (!other || other.project === own.project) continue;
+      if (!other || other.project === own.project || ignored.includes(other.name)) continue;
       const names = [own.name, other.name].sort();
-      pairs.set(names.join('\0'), { source: 'desktop', repos: names });
+      pairs.set(names.join('\0'), { source: 'desktop', repos: names, added: other.name });
     }
   }
   return [...pairs.values()].sort((a, b) => a.repos.join().localeCompare(b.repos.join()));

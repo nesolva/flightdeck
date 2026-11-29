@@ -450,3 +450,30 @@ test('a notify.states that is not a list falls back to the default states', asyn
   assert.deepEqual(await daemon.at(5), ['Asked you something: T-02 Work']);
   await daemon.stop();
 });
+
+test('an app server that fails to start leaves the daemon running without the app, and says so in one line', async () => {
+  const ws = await workspace();
+  // A directory where server.json belongs makes serve fail after it has begun listening.
+  fs.mkdirSync(path.join(ws.home, 'server.json'), { recursive: true });
+  const codes = [];
+  const done = runDaemon({ env: ws.env, print: () => {}, exit: (code) => codes.push(code) });
+  const deadline = Date.now() + 10000;
+  while (!/app server failed to start/.test(readLog(ws)) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  assert.match(readLog(ws), /daemon: app server failed to start \(\w+\)\n/);
+  assert.doesNotMatch(readLog(ws), /daemon: failed to start/);
+  assert.deepEqual(codes, []);
+  assert.notEqual(daemonBeat(await ws.database()), null);
+  process.emit('SIGTERM');
+  await done;
+  assert.deepEqual(codes, [0]);
+});
+
+test('a glob with many ** segments matches what one would, without backtracking', () => {
+  const path30 = Array.from({ length: 30 }, (_, i) => `d${i}`).join('/');
+  const started = Date.now();
+  assert.equal(globMatcher(['**/'.repeat(15) + 'x'])(`${path30}/y`), false);
+  assert.ok(Date.now() - started < 100);
+  const many = globMatcher(['**/'.repeat(15) + 'x']);
+  const one = globMatcher(['**/x']);
+  for (const value of ['x', 'a/x', 'a/b/c/x', '.hidden/x', 'a/xx', 'ax', 'a/x/b']) assert.equal(many(value), one(value), value);
+});

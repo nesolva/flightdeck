@@ -1,0 +1,126 @@
+// What the routes do. Reads come from the index and the caches; the writes are snoozes, pins and closing a task.
+import { find } from '../cli/_find.mjs';
+import { planClose } from '../cleanup/plan.mjs';
+import { closeTarget } from '../cleanup/run.mjs';
+import { collectSignals } from '../collect/signals.mjs';
+import { loadRoadmaps } from '../index/query.mjs';
+import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
+import { HttpError } from './server.mjs';
+import { repoView } from './repo-view.mjs';
+import { createSnapshot } from './snapshot.mjs';
+import { boardView, publicSession, resolveId, roadmapView, sessionId, targetId, taskView } from './views.mjs';
+
+export function createApi({ db, config, env, home, now = Date.now, publish, watching, log }) {
+  async function build() {
+    const current = config();
+    const at = now();
+    const signals = await collectSignals(db, current, loadRoadmaps(db, current, { now: at }),
+      { env, home, now: at, cacheOnly: true });
+    const data = { signals, pins: listPins(db), snoozes: listSnoozes(db) };
+    const board = boardView(data, { config: current, now: at });
+    // What the board does not show but a roadmap or task does.
+    const details = signals.roadmaps.map((r) => [r.path, r.mtime, r.goal, r.releases, r.tasks, r.releasePulls]);
+    const runs = signals.localci.runs?.map((r) => [r.id, r.state]) ?? null;
+    return {
+      data: { ...data, board },
+      stamp: JSON.stringify([board, details, runs]),
+      sessions: new Map(signals.sessions.map((s) => [sessionId(s), publicSession(s)])),
+    };
+  }
+
+  const snapshot = createSnapshot({ build, publish, watching, log });
+  const read = async (options) => (await snapshot.read(options)).data;
+
+  function found(id, data, kind) {
+    const result = resolveId(id, data.signals);
+    if (!result || (kind === 'task' && !result.task) || (kind === 'roadmap' && (!result.roadmap || result.task))) {
+      throw new HttpError(404, 'not found');
+    }
+    return result;
+  }
+
+  // A deep link may name a task as people write it: `T-02` or `<ref>:T-02`. A bare id in several roadmaps gives the
+  // first in board order, which is the one that needs you most; the answer carries the full id.
+  function taskNamed(id, data) {
+    if (resolveId(id, data.signals)?.task) return found(id, data, 'task');
+    const named = /^[\w./-]+(:[A-Z][A-Z0-9]{0,5}-\d+[a-z]?)?$/.test(id) ? find(data.signals.roadmaps, id, '/') : null;
+    const match = named?.kind === 'task' ? named.matches[0] : null;
+    if (!match) throw new HttpError(404, 'not found');
+    return match;
+  }
+
+  // A stored snooze or pin is matched first, so that one whose target is gone can still be removed.
+  async function change(body, { list, remove }, add) {
+    if (typeof body.id !== 'string') throw new HttpError(400, 'id is required');
+    // Fresh: a snooze that waits for a change takes its baseline from what is true now.
+    const data = await read({ fresh: true });
+    if (add === null) {
+      const stored = list(db).filter((entry) => targetId(entry.target) === body.id);
+      stored.forEach((entry) => remove(db, entry.key));
+      // Nothing stored under a known id is already done; an unknown id is a 404.
+      if (!stored.length) found(body.id, data);
+    } else {
+      const { target, label } = found(body.id, data);
+      if (!target) throw new HttpError(400, 'this row has no unique task id');
+      add({ target, label, key: targetKey(target) }, data);
+    }
+    snapshot.invalidate();
+  }
+
+  return {
+    ready: () => snapshot.read(),
+    invalidate: () => snapshot.invalidate(),
+    stop: () => snapshot.stop(),
+
+    async board() {
+      const { version, data } = await snapshot.read();
+      return { version, ...data.board };
+    },
+    async roadmap(id) {
+      const data = await read();
+      return roadmapView(found(id, data, 'roadmap').roadmap, data);
+    },
+    async repo(name) {
+      const data = await read();
+      return repoView(name, { db, config: config(), env, now: now(), signals: data.signals });
+    },
+    async task(id) {
+      const data = await read();
+      const { roadmap, task } = taskNamed(id, data);
+      return taskView(roadmap, task, data, { db, config: config(), env, now: now() });
+    },
+
+    // { id, mode }: mode null wakes it.
+    async snooze(body) {
+      if (body.mode !== null && !MODES.includes(body.mode)) throw new HttpError(400, `mode is one of ${MODES.join(', ')}, or null`);
+      let until = null;
+      await change(body, { list: listSnoozes, remove: removeSnooze }, body.mode === null ? null : ({ target, label }, data) => {
+        const mark = body.mode === 'change' ? fingerprint(target, data.signals) : null;
+        until = addSnooze(db, { target, label, mode: body.mode, fingerprint: mark }, now());
+      });
+      return { ok: true, id: body.id, mode: body.mode, until };
+    },
+    // { id, dryRun, plan }: a dry run returns the plan; a run needs that plan's fingerprint, and when the plan worked
+    // out now differs it runs nothing and returns `changed` with the new plan, for the user to look at again.
+    async close(body) {
+      if (typeof body.id !== 'string') throw new HttpError(400, 'id is required');
+      if (typeof body.dryRun !== 'boolean') throw new HttpError(400, 'dryRun is true or false');
+      if (!body.dryRun && typeof body.plan !== 'string') throw new HttpError(400, 'plan is the fingerprint of the dry run');
+      const data = await read({ fresh: true });
+      const { roadmap, task } = taskNamed(body.id, data);
+      const target = { label: `${roadmap.ref}:${task.tid}`, roadmap, task };
+      const context = { db, config: config(), signals: data.signals, env, now: now(), log };
+      if (body.dryRun) return { dryRun: true, changed: false, plan: await planClose(target, context) };
+      const outcome = await closeTarget(target, context, { expect: body.plan });
+      if (!outcome.changed) snapshot.invalidate();
+      return { dryRun: false, ...outcome };
+    },
+    // { id, pinned }
+    async pin(body) {
+      if (typeof body.pinned !== 'boolean') throw new HttpError(400, 'pinned is true or false');
+      await change(body, { list: listPins, remove: removePin },
+        body.pinned ? (target) => addPin(db, target, now()) : null);
+      return { ok: true, id: body.id, pinned: body.pinned };
+    },
+  };
+}

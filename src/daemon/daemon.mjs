@@ -1,6 +1,8 @@
 // The background process: keeps the index and the caches fresh and sends the notifications. The log gets ids, states
 // and error codes, never titles or file contents.
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { clearBeat, daemonBeat, isAlive, writeBeat } from '../collect/keeper.mjs';
 import { collectSignals } from '../collect/signals.mjs';
@@ -10,6 +12,12 @@ import { openIndex, transaction } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
+import { createApi } from '../server/api.mjs';
+import { lastPort, privateDir, rememberPort, removeServerFile, writeServerFile } from '../server/server-file.mjs';
+import { startServer } from '../server/server.mjs';
+import { createSettings, versionOf } from '../server/settings.mjs';
+import { ownAgentLoaded, startDaemon } from '../cli/app.mjs';
+import { LABEL, launchctl } from './launchd.mjs';
 import { dueNotifications } from './notify.mjs';
 import { sendNotification } from './osascript.mjs';
 import { batcher, changesIndex, indexedFiles, watch } from './watch.mjs';
@@ -21,7 +29,8 @@ const SCAN_DELAY_MS = 2000;
 const SCAN_GAP_MS = 10_000;
 const SESSION_DELAY_MS = 500;
 
-export function createDaemon({ env = process.env, now = Date.now, notify = sendNotification, pid = process.pid } = {}) {
+// `restart`: how this process starts again when the app asks (runDaemon's); without it, the app cannot restart it.
+export function createDaemon({ env = process.env, now = Date.now, notify = sendNotification, pid = process.pid, restart = null } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
   const lastLogged = new Map();
@@ -31,6 +40,11 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
   let indexed = { files: new Set(), dirs: new Set() };
   let queue = Promise.resolve();
   let stopped = false;
+  // The app's server and what it answers from, once `serve` ran.
+  let server = null;
+  let api = null;
+  // Marks what the app shows as out of date. Without a listener it is rebuilt on the next request.
+  const changed = () => api?.invalidate();
 
   const log = (message) => logLine(home, `daemon: ${message}`);
   // The same trouble every 30 seconds is logged once, until it changes or goes away.
@@ -50,6 +64,8 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
       } catch (error) {
         logChange(topic, `failed (${error.code ?? error.name})`);
       }
+      // A scan or a tick may have moved something, one that failed halfway too.
+      changed();
       // Only there with `--expose-gc`, as the LaunchAgent starts it.
       globalThis.gc?.();
     });
@@ -108,7 +124,7 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
     logChange('collect', signals.warnings.join('; '));
     for (const due of dueNotifications(db, signals, { config: current, now: at })) {
       try {
-        await notify(due.note);
+        await notify({ ...due.note, sound: current.notify.sound === true });
         log(`notified ${due.state} ${due.key.startsWith('session:') ? due.key : 'roadmap item'}`);
       } catch (error) {
         log(`notification failed (${error.code ?? error.name})`);
@@ -116,6 +132,41 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
     }
     refreshedAt = new Date(now()).toISOString();
     beat();
+  }
+
+  // ---- config changes, from the app or a hand edit of config.json ----
+
+  const configFile = path.join(home, 'config.json');
+  const fileVersion = () => {
+    try {
+      return versionOf(fs.readFileSync(configFile, 'utf8'));
+    } catch {
+      return 'none';
+    }
+  };
+  let configVersion = null;
+  let applied = null; // the config the watchers and the index were last set up for
+  let rearm = null; // set by run(): re-watches the roots
+  const SCANNED = ['roots', 'exclude', 'projects', 'projectsIgnored'];
+  // Re-reads the config once per new version: re-arms the roots watchers and rescans when what is scanned changed,
+  // and tells every open page. The rescan goes straight to the queue, so a new root shows within seconds.
+  function reconfigure(version = fileVersion()) {
+    if (version === configVersion) return;
+    configVersion = version;
+    const before = applied;
+    let current;
+    try {
+      current = config();
+    } catch {
+      return;
+    }
+    applied = current;
+    if (before && SCANNED.some((key) => JSON.stringify(before[key]) !== JSON.stringify(current[key]))) {
+      rearm?.(current);
+      enqueue('scan', () => scan()).then(() => queueTick());
+    }
+    changed();
+    server?.broadcast('settings', { version });
   }
 
   return {
@@ -157,37 +208,103 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
 
       const scans = batcher((roots) => enqueue('scan', () => scan(roots)).then(() => this.tick()),
         { delayMs: SCAN_DELAY_MS, gapMs: SCAN_GAP_MS });
-      const excluded = globMatcher(current.exclude);
-      // Roots are read once: a changed `roots` setting takes a restart.
-      for (const root of current.roots.map((value) => resolveRoot(value, home)).filter(Boolean)) {
-        closers.push(watch(root, { recursive: true }, (name) => {
-          if (changesIndex(root, name, { excluded, index: indexed })) scans.add(root);
-        }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
-      }
+      // Re-armed whenever `roots` or `exclude` change (reconfigure), with no restart.
+      const rootWatchers = [];
+      rearm = (settings) => {
+        rootWatchers.splice(0).forEach((close) => close());
+        const excluded = globMatcher(settings.exclude);
+        for (const root of settings.roots.map((value) => resolveRoot(value, home)).filter(Boolean)) {
+          rootWatchers.push(watch(root, { recursive: true }, (name) => {
+            if (changesIndex(root, name, { excluded, index: indexed })) scans.add(root);
+          }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
+        }
+      };
+      rearm(current);
+      applied ??= current;
+      closers.push(() => rootWatchers.splice(0).forEach((close) => close()));
+      configVersion ??= fileVersion();
+      // The folder, not the file: a save by rename gives the file a new inode.
+      const edits = batcher(() => reconfigure(), { delayMs: 200 });
+      closers.push(watch(home, {}, (name) => {
+        if (name === 'config.json') edits.add('config');
+      }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
+      closers.push(() => edits.stop());
 
       const sessions = batcher(() => this.tick(), { delayMs: SESSION_DELAY_MS, gapMs: 2000 });
       closers.push(watch(sessionsDir(home), {}, (name) => {
-        if (name?.endsWith('.json')) sessions.add('sessions');
+        if (!name?.endsWith('.json')) return;
+        // The app is told at once: not through the queue, where a slow gh call would hold the event back.
+        changed();
+        sessions.add('sessions');
       }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
       closers.push(() => [scans, sessions].forEach((each) => each.stop()));
       log(`started, pid ${pid}`);
     },
 
+    // The app's server, in this process, and server.json once it listens. `options` are for tests.
+    async serve(options = {}) {
+      // Who is asking is told apart with lsof as macOS prints it. Elsewhere there is no app rather than an open one.
+      if (process.platform !== 'darwin' && !options.isOwnPeer) {
+        log('server: not started, the app needs macOS');
+        return null;
+      }
+      privateDir(home);
+      api = createApi({
+        db, config, env, home, now, log,
+        publish: (name, data) => server?.broadcast(name, data),
+        watching: () => server?.watching() ?? false,
+      });
+      configVersion ??= fileVersion();
+      applied ??= config();
+      const { homeFolder = env.HOME || os.homedir(), restart: restartHere = restart, ...serverOptions } = options;
+      const settings = createSettings({
+        db, home, config, homeFolder, restart: restartHere,
+        daemon: () => ({ pid, startedAt }),
+        onWrite: (version) => reconfigure(version),
+      });
+      closers.push(() => settings.close());
+      server = await startServer({ api, settings, preferredPort: lastPort(db), pid, log, ...serverOptions });
+      rememberPort(db, server.port);
+      writeServerFile(home, { port: server.port, token: server.token, pid });
+      // The port only: the token is never logged.
+      log(`server: listening on 127.0.0.1:${server.port}`);
+      return server;
+    },
+
     async stop() {
       closers.splice(0).forEach((close) => close());
+      // The app goes first: nothing may write through it once the index starts to close.
+      if (server) {
+        await server.close();
+        removeServerFile(home, pid);
+        server = null;
+      }
+      await api?.stop();
       await Promise.race([queue, sleep(3000, null, { ref: false })]);
       stopped = true;
       if (!db) return;
       if (daemonBeat(db)?.pid === pid) clearBeat(db);
       db.close();
+      db = null;
     },
   };
 }
 
 // Runs until a signal asks it to stop. Any failure leaves a non-zero exit, so that launchd starts it again.
 export async function runDaemon({ env, print, exit = (code) => process.exit(code) }) {
-  const daemon = createDaemon({ env });
   const home = homeDir(env);
+  let again = false;
+  // The app's Reiniciar: launchd restarts its own agent; otherwise this process stops, then starts a new one.
+  const restart = async () => {
+    logLine(home, 'daemon: restart asked by the app');
+    if (await ownAgentLoaded(env)) {
+      const result = await launchctl(['kickstart', '-k', `gui/${process.getuid()}/${LABEL}`]);
+      if (result.code === 0) return;
+    }
+    again = true;
+    ask();
+  };
+  const daemon = createDaemon({ env, restart });
   const claim = await daemon.open();
   if (claim.invalid) {
     print(`config.json invalid: ${claim.reason}`);
@@ -209,10 +326,19 @@ export async function runDaemon({ env, print, exit = (code) => process.exit(code
     await daemon.stop();
     return exit(1);
   }
+  // The notifications do not depend on the app: a server that cannot start must not take the daemon down with it,
+  // or launchd would restart it in a loop. `fdeck app` says what to do about a daemon with no server.
+  try {
+    await daemon.serve();
+  } catch (error) {
+    logLine(home, `daemon: app server failed to start (${error.code ?? error.name})`);
+  }
   print(`fdeck daemon running, pid ${claim.pid}. Ctrl-C stops it.`);
   await asked;
   await daemon.stop();
   logLine(home, 'daemon: stopped');
+  // After stop, which clears the heartbeat: the new daemon would otherwise see this one and leave.
+  if (again) await startDaemon(env).catch((error) => logLine(home, `daemon: restart failed (${error.code ?? error.name})`));
   // A fetch still running must not keep launchd waiting: `uninstall` expects the process to leave.
   exit(0);
 }

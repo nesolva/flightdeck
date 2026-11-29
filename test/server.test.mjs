@@ -1,0 +1,451 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { after, test } from 'node:test';
+import { main } from '../src/cli/_main.mjs';
+import { ensureServer, startDaemon } from '../src/cli/app.mjs';
+import { createDaemon } from '../src/daemon/daemon.mjs';
+import { openIndex } from '../src/index/db.mjs';
+import { listPins, listSnoozes } from '../src/index/snoozes.mjs';
+import { plistPath, plistText } from '../src/daemon/launchd.mjs';
+import { openWindow } from '../src/server/browser.mjs';
+import { createPeerCheck } from '../src/server/peer.mjs';
+
+const mac = process.platform === 'darwin';
+const temps = [];
+const daemons = [];
+after(async () => {
+  await Promise.all(daemons.map((daemon) => daemon.stop()));
+  temps.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true }));
+});
+
+function tempDir() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-')));
+  temps.push(dir);
+  return dir;
+}
+
+const write = (file, content) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
+};
+
+// One repo, `acme-api`, with one roadmap whose T-01 is blocked, indexed. `gh` is only there when a script is given.
+async function workspace({ gh } = {}) {
+  const base = tempDir();
+  const root = path.join(base, 'projects');
+  const repo = path.join(root, 'acme-api');
+  write(path.join(repo, '.git', 'config'), '[remote "origin"]\n\turl = https://github.com/acme/acme-api.git\n');
+  write(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'),
+    '# Checkout: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n' +
+    '| [T-01](tasks/T-01.md) Work | acme-api | blocked | |\n');
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), { roots: [root] });
+  const bin = tempDir();
+  if (gh) {
+    write(path.join(bin, 'gh'), gh);
+    fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  }
+  const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: bin };
+  assert.equal(await main(['reindex'], { env, cwd: root, stdout: { write() {} }, stderr: { write() {} } }), 0);
+  return { base, home, env };
+}
+
+// A real daemon serving, not ticking. On macOS the real same-user check runs, so every 200 here passed it.
+async function serving(ws, options = mac ? {} : { isOwnPeer: async () => true }) {
+  const daemon = createDaemon({ env: ws.env, notify: async () => {} });
+  daemons.push(daemon);
+  assert.equal((await daemon.open()).ok, true);
+  const server = await daemon.serve(options);
+  return { daemon, server };
+}
+
+// `node:http`, not `fetch`: Host and Origin have to be forged, and the path sent as written.
+function request(port, { method = 'GET', target = '/', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port, method, path: target, agent: false,
+      headers: { host: `127.0.0.1:${port}`, ...headers },
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (text += chunk));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on('error', reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+const good = ({ port, token }) => ({
+  origin: `http://127.0.0.1:${port}`, 'x-flightdeck-token': token, 'content-type': 'application/json',
+});
+
+const taskId = async (server) => JSON.parse((await request(server.port, { target: '/api/board' })).text).needsYou[0].task;
+
+const stored = async (ws) => {
+  const db = await openIndex(ws.home);
+  const found = { snoozes: listSnoozes(db).length, pins: listPins(db).length };
+  db.close();
+  return found;
+};
+
+test('a request that names another host is refused and learns nothing, whatever else it carries', async () => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  const { port, token } = server;
+  const id = await taskId(server);
+  const hosts = ['evil.example', `evil.example:${port}`, `127.0.0.1:${port}.evil.example`, '127.0.0.1', 'localhost',
+    `127.0.0.1:${port + 1}`, `[::1]:${port}`];
+  for (const host of hosts) {
+    for (const target of ['/', '/api/board', '/api/events']) {
+      const answer = await request(port, { target, headers: { host } });
+      assert.equal(answer.status, 403, `${host} ${target}`);
+      assert.ok(!answer.text.includes(token) && !answer.text.includes('Checkout'), `${host} ${target}`);
+    }
+    // A rebound name with a matching Origin and the right token still gets nowhere.
+    const post = await request(port, {
+      method: 'POST', target: '/api/snooze', body: { id, mode: '1h' },
+      headers: { ...good(server), host, origin: `http://${host}` },
+    });
+    assert.equal(post.status, 403, host);
+  }
+  const absolute = await request(port, { target: 'http://evil.example/' });
+  assert.equal(absolute.status, 403);
+  assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
+  assert.equal((await request(port, { headers: { host: `localhost:${port}` } })).status, 200);
+});
+
+test('a write needs this origin and the token from the header, and writes nothing without both', async () => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  const { port, token } = server;
+  const id = await taskId(server);
+  const wrong = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
+  const without = (name) => Object.fromEntries(Object.entries(good(server)).filter(([key]) => key !== name));
+  const cases = {
+    'no token': { headers: without('x-flightdeck-token') },
+    'wrong token': { headers: { ...good(server), 'x-flightdeck-token': wrong } },
+    'part of the token': { headers: { ...good(server), 'x-flightdeck-token': token.slice(0, 10) } },
+    'token in the query only': { headers: without('x-flightdeck-token'), query: `?token=${token}` },
+    'no origin': { headers: without('origin') },
+    'foreign origin': { headers: { ...good(server), origin: 'https://evil.example' } },
+    'opaque origin': { headers: { ...good(server), origin: 'null' } },
+    'another localhost port': { headers: { ...good(server), origin: `http://127.0.0.1:${port + 1}` } },
+    'origin that starts like ours': { headers: { ...good(server), origin: `http://127.0.0.1:${port}.evil.example` } },
+    'origin that is not the host asked': { headers: { ...good(server), origin: `http://localhost:${port}` } },
+    'another site, says the browser': { headers: { ...good(server), 'sec-fetch-site': 'cross-site' } },
+  };
+  for (const [name, { headers, query = '' }] of Object.entries(cases)) {
+    // A close, even a dry run, is refused like any other write (T-08).
+    for (const [target, body] of [['/api/snooze', { id, mode: '1h' }], ['/api/pin', { id, pinned: true }],
+      ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }]]) {
+      const answer = await request(port, { method: 'POST', target: `${target}${query}`, headers, body });
+      assert.equal(answer.status, 403, `${name} ${target}`);
+    }
+  }
+  for (const method of ['PUT', 'DELETE', 'PATCH', 'OPTIONS']) {
+    assert.equal((await request(port, { method, target: '/api/snooze' })).status, 403, method);
+  }
+  assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
+  // A GET never writes, with every credential or none.
+  assert.equal((await request(port, { target: '/api/snooze', headers: good(server) })).status, 404);
+
+  const snoozed = await request(port, { method: 'POST', target: '/api/snooze', headers: good(server), body: { id, mode: '1h' } });
+  const pinned = await request(port, { method: 'POST', target: '/api/pin', headers: good(server), body: { id, pinned: true } });
+  assert.deepEqual([snoozed.status, pinned.status], [200, 200]);
+  assert.deepEqual(await stored(ws), { snoozes: 1, pins: 1 });
+});
+
+test('no answer carries a CORS header, and every one forbids framing', async () => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  const headers = { origin: 'https://evil.example' };
+  const stream = new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port: server.port, path: '/api/events', headers, agent: false }, (res) => {
+      resolve({ status: res.statusCode, headers: res.headers });
+      req.destroy();
+    });
+    req.on('error', reject);
+  });
+  const answers = await Promise.all([
+    stream,
+    request(server.port, { headers }),
+    request(server.port, { target: '/api/board', headers }),
+    request(server.port, { target: '/api/health', headers }),
+    request(server.port, { target: '/sw.js', headers }),
+    request(server.port, { target: '/nope', headers }),
+    request(server.port, { method: 'OPTIONS', target: '/api/pin', headers }),
+    request(server.port, { method: 'POST', target: '/api/pin', headers: { ...good(server), ...headers } }),
+    request(server.port, { headers: { ...headers, host: 'evil.example' } }),
+  ]);
+  assert.deepEqual(answers.map((a) => a.status), [200, 200, 200, 200, 200, 404, 403, 403, 403]);
+  for (const answer of answers) {
+    assert.deepEqual(Object.keys(answer.headers).filter((name) => name.startsWith('access-control-')), []);
+    assert.equal(answer.headers['x-frame-options'], 'DENY');
+    assert.match(answer.headers['content-security-policy'], /frame-ancestors 'none'/);
+  }
+});
+
+test('a connection that is not this user\'s gets neither the page nor a write, even with the right token', async () => {
+  const ws = await workspace();
+  let listing = () => '';
+  const isOwnPeer = createPeerCheck({ run: async () => listing(), uid: 501 });
+  const { server } = await serving(ws, { isOwnPeer: (ends) => {
+    last = ends;
+    return isOwnPeer(ends);
+  } });
+  let last;
+  const line = (from, to) => `p42\nf7\nn127.0.0.1:${from}->127.0.0.1:${to}\n`;
+  const strangers = {
+    'nothing listed': () => '',
+    // What lsof shows for another user's client: only the daemon's own end of the connection.
+    'only the server\'s end': () => line(last.localPort, last.remotePort),
+    'another client of ours': () => line(last.remotePort + 1, last.localPort),
+    'lsof failed': () => {
+      throw new Error('exit 1');
+    },
+  };
+  for (const [name, answer] of Object.entries(strangers)) {
+    listing = answer;
+    const page = await request(server.port);
+    assert.equal(page.status, 403, name);
+    assert.ok(!page.text.includes(server.token), name);
+    assert.equal((await request(server.port, { target: '/api/board' })).status, 403, name);
+    const pin = await request(server.port, {
+      method: 'POST', target: '/api/pin', headers: good(server), body: { id: 'x', pinned: true },
+    });
+    assert.equal(pin.status, 403, name);
+  }
+  listing = () => line(last.remotePort, last.localPort);
+  const page = await request(server.port);
+  assert.equal(page.status, 200);
+  assert.ok(page.text.includes(server.token));
+});
+
+test('the real lookup finds a socket of this user and none under another uid', { skip: !mac }, async (t) => {
+  const accepted = [];
+  const server = net.createServer((socket) => accepted.push(socket));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const client = net.connect(server.address().port, '127.0.0.1');
+  // Closed even when an assertion fails: an open socket would hang the run instead of failing it.
+  t.after(() => {
+    client.destroy();
+    accepted.forEach((each) => each.destroy());
+    server.close();
+  });
+  await new Promise((resolve) => server.once('connection', resolve));
+  const [socket] = accepted;
+  const ends = { remotePort: socket.remotePort, localPort: socket.localPort };
+  assert.equal(await createPeerCheck()(ends), true);
+  assert.equal(await createPeerCheck({ uid: process.getuid() + 1 })(ends), false);
+});
+
+const connects = (host, port) =>
+  new Promise((resolve) => {
+    const socket = net.connect({ host, port, timeout: 1000 });
+    const done = (value) => {
+      socket.destroy();
+      resolve(value);
+    };
+    socket.on('connect', () => done(true));
+    socket.on('error', () => done(false));
+    socket.on('timeout', () => done(false));
+  });
+
+test('only 127.0.0.1 is listened on', async () => {
+  const { server } = await serving(await workspace());
+  assert.equal(server.address().address, '127.0.0.1');
+  assert.equal(await connects('127.0.0.1', server.port), true);
+  const others = Object.values(os.networkInterfaces()).flat()
+    .filter((each) => !each.internal && each.family === 'IPv4').map((each) => each.address);
+  for (const host of [...others, '::1']) assert.equal(await connects(host, server.port), false, host);
+});
+
+const mode = (file) => fs.statSync(file).mode & 0o777;
+
+test('server.json and the data dir end up the owner\'s alone, and the token goes nowhere else', async () => {
+  const ws = await workspace();
+  const file = path.join(ws.home, 'server.json');
+  // A loose data dir, an old server.json and a leftover temp file, all readable by anyone.
+  fs.chmodSync(ws.home, 0o755);
+  for (const each of [file, `${file}.${process.pid}.tmp`]) {
+    write(each, {});
+    fs.chmodSync(each, 0o644);
+  }
+  const umask = process.umask(0);
+  let daemon;
+  let server;
+  try {
+    ({ daemon, server } = await serving(ws));
+  } finally {
+    process.umask(umask);
+  }
+  assert.equal(mode(ws.home), 0o700);
+  assert.equal(mode(file), 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { port: server.port, token: server.token, pid: process.pid });
+  await taskId(server);
+  for (const name of fs.readdirSync(ws.home, { recursive: true })) {
+    const each = path.join(ws.home, name);
+    if (name !== 'server.json' && fs.statSync(each).isFile()) {
+      assert.ok(!fs.readFileSync(each).includes(server.token), name);
+    }
+  }
+  await daemon.stop();
+  assert.equal(fs.existsSync(file), false);
+});
+
+test('the last port is used again, so an installed app keeps its origin, and another when it is taken', async (t) => {
+  const ws = await workspace();
+  const first = await serving(ws);
+  await first.daemon.stop();
+  const second = await serving(ws);
+  assert.equal(second.server.port, first.server.port);
+  await second.daemon.stop();
+
+  const squatter = net.createServer();
+  t.after(() => squatter.listening && squatter.close());
+  await new Promise((resolve) => squatter.listen(first.server.port, '127.0.0.1', resolve));
+  const third = await serving(ws);
+  assert.notEqual(third.server.port, first.server.port);
+  await third.daemon.stop();
+  await new Promise((resolve) => squatter.close(resolve));
+  // The new one is what is remembered, so the next start does not go back to a port someone else held.
+  assert.equal((await serving(ws)).server.port, third.server.port);
+});
+
+test('only the app\'s own files are served, and the page never with its placeholders', async () => {
+  const { server } = await serving(await workspace());
+  for (const target of ['/../server.json', '/%2e%2e/%2e%2e/etc/hosts', '/icons/..%2fapp.js', '/icons/../../server/guard.mjs',
+    '/server.json', '/../server/guard.mjs', '//etc/hosts', '/etc/hosts']) {
+    const { status } = await request(server.port, { target });
+    assert.ok(status === 404 || status === 403, `${target} ${status}`);
+  }
+  for (const target of ['/', '/index.html']) {
+    const page = await request(server.port, { target });
+    assert.ok(page.text.includes(`content="${server.token}"`) && !page.text.includes('__TOKEN__'), target);
+  }
+});
+
+test('the page names only files that are served, the manifest and its icons included', async () => {
+  const { server } = await serving(await workspace());
+  const page = (await request(server.port)).text;
+  const manifest = JSON.parse((await request(server.port, { target: '/manifest.webmanifest' })).text);
+  const links = [...page.matchAll(/(?:href|src)="(\/[^"]*)"/g)].map((match) => match[1]);
+  const icons = manifest.icons.map((icon) => icon.src);
+  assert.ok(links.length >= 4 && icons.length >= 4);
+  for (const target of [...links, ...icons, '/sw.js', '/offline.html', '/offline.js']) {
+    assert.equal((await request(server.port, { target })).status, 200, target);
+  }
+});
+
+// Reads the stream until an event of this name arrives.
+function eventStream(port) {
+  let text = '';
+  const waiting = [];
+  const check = () => waiting.forEach(({ pattern, resolve }) => pattern.test(text) && resolve(text));
+  const req = http.get({ host: '127.0.0.1', port, path: '/api/events', agent: false }, (res) => {
+    res.setEncoding('utf8');
+    res.on('data', (chunk) => {
+      text += chunk;
+      check();
+    });
+  });
+  req.on('error', () => {});
+  const until = (pattern, ms) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`no ${pattern} within ${ms} ms`)), ms);
+      waiting.push({ pattern, resolve: (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      } });
+      check();
+    });
+  return { until, close: () => req.destroy() };
+}
+
+test('a session file the hook writes reaches /api/events within 2 s, while gh is still being asked', async (t) => {
+  // A gh that takes longer than the limit holds the daemon's queue.
+  const ws = await workspace({ gh: '#!/bin/sh\n/bin/sleep 4\necho "[]"\n' });
+  const { daemon, server } = await serving(ws);
+  daemon.run();
+  const stream = eventStream(server.port);
+  t.after(stream.close);
+  await stream.until(/event: hello/, 3000);
+  const since = new Date().toISOString();
+  write(path.join(ws.home, 'sessions', 'claude-abc.json'), {
+    tool: 'claude', sessionId: 'abc', state: 'waiting', reason: 'asked', pending: false, since, lastEvent: since,
+    cwd: ws.base, title: null,
+  });
+  const text = await stream.until(/event: session\ndata: .*claude:abc.*\n/, 2000);
+  assert.match(text, /event: session\ndata: \{.*"state":"waiting"/);
+});
+
+test('fdeck app trusts a server.json only when that process answers on that port', { skip: !mac }, async () => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  assert.deepEqual(await ensureServer(ws.env, { start: () => assert.fail('it was running') }),
+    { port: server.port, started: false });
+
+  // Left by a crash: the port is now held by something else, or the pid is gone.
+  const stale = [{ port: server.port, pid: process.ppid }, { port: server.port, pid: 2 ** 22 + 1 }, { port: 1, pid: process.pid }];
+  for (const record of stale) {
+    fs.writeFileSync(path.join(ws.home, 'server.json'), JSON.stringify(record));
+    let starts = 0;
+    await assert.rejects(ensureServer(ws.env, { start: () => (starts += 1), waitMs: 100, pollMs: 20 }), /app does not answer/);
+    assert.equal(starts, 0, 'a beating daemon is not started twice');
+  }
+
+  const empty = await workspace();
+  let starts = 0;
+  await assert.rejects(ensureServer(empty.env, { start: () => (starts += 1), waitMs: 100, pollMs: 20 }), /did not start/);
+  assert.equal(starts, 1);
+});
+
+test('the daemon is started through its LaunchAgent only when that agent serves this data dir', async () => {
+  const ws = await workspace();
+  const env = { ...ws.env, FLIGHTDECK_LAUNCH_AGENTS: path.join(ws.base, 'agents') };
+  const calls = [];
+  const spawned = [];
+  const options = {
+    uid: 501,
+    runner: async (args) => {
+      calls.push(args[0]);
+      return { code: 0, stdout: '' };
+    },
+    launch: (command, args) => {
+      spawned.push(args.at(-1));
+      return { unref() {} };
+    },
+  };
+  write(plistPath(env), plistText({ env: { ...env, FLIGHTDECK_HOME: path.join(ws.base, 'other') } }));
+  assert.equal(await startDaemon(env, options), 'process');
+  assert.deepEqual([calls, spawned], [[], ['daemon']]);
+  write(plistPath(env), plistText({ env }));
+  assert.equal(await startDaemon(env, options), 'launchd');
+  assert.deepEqual([calls.at(-1), spawned.length], ['kickstart', 1]);
+});
+
+test('the window is an app-mode window when Chrome or Edge is there, else the default browser', async () => {
+  const url = 'http://127.0.0.1:4321/';
+  const opened = async (installed) => {
+    let args;
+    const window = await openWindow(url, {
+      folders: ['/apps'], exists: (file) => installed.includes(file),
+      runner: async (given) => {
+        args = given;
+        return { code: 0 };
+      },
+    });
+    return [window, args];
+  };
+  const chrome = '/apps/Google Chrome.app';
+  const edge = '/apps/Microsoft Edge.app';
+  assert.deepEqual(await opened([edge, chrome]), ['chrome', ['-na', chrome, '--args', `--app=${url}`]]);
+  assert.deepEqual(await opened([edge]), ['edge', ['-na', edge, '--args', `--app=${url}`]]);
+  assert.deepEqual(await opened([]), ['default', [url]]);
+});

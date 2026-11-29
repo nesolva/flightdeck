@@ -31,7 +31,7 @@ export default {
       const key = `disk:${worktree.path}`;
       let known = ctx.values.refresh ? null : peek(db, key);
       if (!known) {
-        const value = await measureWorktree(worktree.path, { buildDirs: config.buildDirs, worktrees: paths, env: ctx.env });
+        const { build, ...value } = await measureWorktree(worktree.path, { buildDirs: config.buildDirs, worktrees: paths, env: ctx.env });
         known = { value, fetchedAt: Date.now() };
         put(db, key, known, known.fetchedAt);
       }

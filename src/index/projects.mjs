@@ -66,12 +66,14 @@ export function assignProjects(repos, config, links = []) {
   return new Map(repos.map((repo) => [repo.path, claude.get(repo.identity) ?? place(repo)]));
 }
 
-// Sibling repos sharing a prefix. Only suggested: nothing is grouped until the user writes it to config.json.
-export function suggestPrefixGroups(repos) {
+// Sibling repos sharing a prefix. Only suggested: nothing is grouped until the user writes it to config.json, and a
+// prefix in `ignored` (config `projectsIgnored`) is never suggested again.
+export function suggestPrefixGroups(repos, ignored = []) {
   const groups = new Map();
+  const skip = new Set(ignored);
   for (const repo of repos) {
     const prefix = /^([^-_]+)[-_]./.exec(repo.name)?.[1];
-    if (!prefix || !repo.main || repo.source !== 'self') continue;
+    if (!prefix || skip.has(prefix) || !repo.main || repo.source !== 'self') continue;
     const key = `${path.dirname(repo.path)}\0${prefix}`;
     if (!groups.has(key)) groups.set(key, { prefix, repos: new Map() });
     if (!groups.get(key).repos.has(repo.identity)) groups.get(key).repos.set(repo.identity, repo.name);

@@ -1,0 +1,501 @@
+// The app: a hash router over three zoom levels (board, roadmap, task) plus the project and repo screens, kept
+// fresh by the event stream. Deep links: #/r/<id>, #/r/<id>/plan, #/t/<id> (or #/t/T-02), #/p/<project>, #/repo/<repo>.
+import { el, getJson, loadingWave, postJson, theme } from './dom.js';
+import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
+import { repaintAll } from './glass.js';
+import { closeOpen, openClose } from './close.js';
+import { closeMenu, menuOpen, openMenu } from './menu.js';
+import {
+  boardScreen, cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
+} from './screens.js';
+import { initSettings, isSettings, settingsScreen, settingsStamp } from './settings.js';
+
+const boot = document.querySelector('meta[name="flightdeck-boot"]').content;
+const root = document.getElementById('app');
+const FOCUS_KEY = 'fdeck.focus';
+const SNOOZE = [['1h', '1 hora'], ['tomorrow', 'Mañana a las 9:00'], ['monday', 'El lunes a las 9:00'], ['change', 'Hasta que cambie']];
+const TOOL_NAMES = { claude: 'Claude Code', cursor: 'Cursor' };
+
+const state = {
+  board: null,
+  boardError: null,
+  detail: null, // { key, data, error }
+  filters: loadFilters(),
+  focus: localStorage.getItem(FOCUS_KEY) === '1',
+  // Ids snoozed from here, hidden until the next board says so.
+  hidden: new Set(),
+  search: '',
+  shown: null,
+  allNeeds: false,
+};
+
+// ---- the parts that live across renders: the title bar and its controls ----
+
+const announce = el('div.sr', { role: 'status', 'aria-live': 'polite' });
+const searchInput = el('input.search', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', spellcheck: 'false', autocomplete: 'off' });
+const searchBox = el('label.searchbox', searchInput, el('kbd', { 'aria-hidden': 'true' }, '⌘K'));
+const filterButton = el('button.fbtn', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
+const snoozedButton = el('button.textbtn', { type: 'button', 'aria-haspopup': 'dialog' });
+const titleLeft = el('div.tb-left');
+const titleCenter = el('div.tb-center');
+const titleRight = el('div.tb-right');
+const titlebar = el('header.titlebar', titleLeft, titleCenter, titleRight);
+const content = el('main', { id: 'main', tabindex: '-1' });
+const gearLink = el('a.textbtn.gear', { href: '#/ajustes/general', 'aria-label': 'Ajustes', title: 'Ajustes (⌘,)' });
+gearLink.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.6 1.5h2.8l.4 2.3c.5.2 1 .5 1.4.8l2.2-.8 1.4 2.4-1.8 1.5a6 6 0 0 1 0 1.6l1.8 1.5-1.4 2.4-2.2-.8c-.4.3-.9.6-1.4.8l-.4 2.3H8.6l-.4-2.3c-.5-.2-1-.5-1.4-.8l-2.2.8-1.4-2.4 1.8-1.5a6 6 0 0 1 0-1.6L3.2 6.2l1.4-2.4 2.2.8c.4-.3.9-.6 1.4-.8zM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>';
+root.replaceChildren(titlebar, content, announce);
+
+const say = (words) => {
+  announce.textContent = '';
+  requestAnimationFrame(() => (announce.textContent = words));
+};
+
+// ---- routes ----
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  const [kind, id, extra] = parts;
+  if (kind === 'r' && id) return { kind: 'roadmap', id, plan: extra === 'plan', key: `r:${id}`, api: `/api/roadmaps/${encodeURIComponent(id)}` };
+  if (kind === 't' && id) return { kind: 'task', id, key: `t:${id}`, api: `/api/tasks/${encodeURIComponent(id)}` };
+  if (kind === 'p' && id) return { kind: 'project', id, key: `p:${id}` };
+  if (kind === 'repo' && id) return { kind: 'repo', id, key: `repo:${id}`, api: `/api/repos/${encodeURIComponent(id)}` };
+  if (kind === 'ajustes') return { kind: 'settings', id: id || 'general', key: `settings:${id || 'general'}` };
+  return { kind: 'board', key: 'board' };
+}
+
+const boardLike = (r) => ['board', 'project', 'repo'].includes(r.kind);
+
+// ---- data ----
+
+async function loadBoard() {
+  try {
+    state.board = await getJson('/api/board');
+    state.boardError = null;
+    state.hidden.clear();
+  } catch (error) {
+    state.boardError = error;
+  }
+}
+
+async function loadDetail(r) {
+  if (!r.api) return;
+  try {
+    const data = await getJson(r.api);
+    if (route().key !== r.key) return;
+    // A task named the way people write it (T-02) gets its full id, so reloading keeps the same task.
+    if (r.kind === 'task' && data.id !== r.id) history.replaceState(null, '', hrefs.task(data.id));
+    state.detail = { key: route().key, data };
+  } catch (error) {
+    if (route().key === r.key) state.detail = { key: r.key, error };
+  }
+}
+
+let refreshing = null;
+let again = false;
+// One refresh at a time; a change during it asks once more.
+async function refresh() {
+  if (refreshing) {
+    again = true;
+    return refreshing;
+  }
+  refreshing = (async () => {
+    const r = route();
+    await Promise.all([loadBoard(), state.detail?.key === r.key || !r.api ? loadDetail(r) : null]);
+    render();
+  })().finally(() => {
+    refreshing = null;
+    if (again) {
+      again = false;
+      refresh();
+    }
+  });
+  return refreshing;
+}
+
+// ---- writes ----
+
+async function snooze(target, mode, label) {
+  if (!target.id) return;
+  state.hidden.add(target.id);
+  render();
+  try {
+    await postJson('/api/snooze', { id: target.id, mode });
+    say(`Pospuesto: ${label.toLowerCase()}`);
+  } catch {
+    state.hidden.delete(target.id);
+    render();
+    say('No se pudo posponer');
+  }
+}
+
+async function wake(id) {
+  try {
+    await postJson('/api/snooze', { id, mode: null });
+    say('Despertado');
+  } catch {
+    say('No se pudo despertar');
+  }
+}
+
+async function pin(target) {
+  try {
+    await postJson('/api/pin', { id: target.id, pinned: !target.pinned });
+    say(target.pinned ? 'Quitado de foco' : 'Fijado en foco');
+  } catch {
+    say('No se pudo cambiar el foco');
+  }
+}
+
+// `task`: { id, tid, where, group, seed } (screens.js `closeInfo`).
+function closeTask(task) {
+  closeMenu({ restore: false });
+  openClose(task, { say, onClosed: () => refresh() });
+}
+
+function copy(text) {
+  navigator.clipboard.writeText(text).then(() => say(`Copiado: ${text}`), () => say('No se pudo copiar'));
+}
+
+// ---- menus ----
+
+const snoozeItems = (target) => SNOOZE.map(([mode, label]) => ({ label, action: () => snooze(target, mode, label) }));
+
+function menuItems(target) {
+  const r = route();
+  const items = [
+    target.task && !(r.kind === 'task' && r.id === target.task) ? { label: 'Ver tarea', action: () => go(hrefs.task(target.task)) } : null,
+    target.roadmap && !(r.kind === 'roadmap' && r.id === target.roadmap) ? { label: 'Ver roadmap', action: () => go(hrefs.roadmap(target.roadmap)) } : null,
+    'sep',
+    target.id ? { label: 'Posponer', submenu: snoozeItems(target) } : null,
+    target.id ? { label: target.pinned ? 'Quitar de foco' : 'Fijar en foco', action: () => pin(target) } : null,
+    'sep',
+    target.prUrl ? { label: 'Abrir PR', action: () => window.open(target.prUrl, '_blank', 'noopener') } : null,
+    target.copy ? { label: 'Copiar', mono: target.copy, action: () => copy(target.copy) } : null,
+    'sep',
+    target.close ? { label: 'Cerrar tarea…', danger: true, action: () => closeTask(target.close) } : null,
+  ].filter(Boolean);
+  // No separator at either end, nor two in a row.
+  const out = [];
+  for (const item of items) if (item !== 'sep' || (out.length && out.at(-1) !== 'sep')) out.push(item);
+  while (out.at(-1) === 'sep') out.pop();
+  return out;
+}
+
+function menuFor(node, at) {
+  let target = null;
+  for (let n = node; n && n !== document.body; n = n.parentElement) {
+    if (n.menuTarget) {
+      target = n;
+      break;
+    }
+  }
+  if (!target) return false;
+  const items = menuItems(target.menuTarget);
+  if (!items.length) return false;
+  const box = at ?? target.getBoundingClientRect();
+  openMenu({ x: at ? at.x : box.left + 24, y: at ? at.y : box.top + Math.min(box.height, 40), items, returnTo: document.activeElement, byKeyboard: !at });
+  return true;
+}
+
+document.addEventListener('contextmenu', (event) => {
+  if (!content.contains(event.target) || event.target.closest('input')) return;
+  if (menuFor(event.target, { x: event.clientX, y: event.clientY })) event.preventDefault();
+});
+
+function snoozedList() {
+  const list = state.board?.snoozed ?? [];
+  const when = (s) => (s.mode === 'change' ? 'hasta que cambie'
+    : new Date(s.until).toLocaleString('es', { weekday: 'short', hour: '2-digit', minute: '2-digit' }));
+  const node = el('div.plist', { role: 'dialog', 'aria-label': 'Pospuestos' },
+    el('div.phead', el('span', 'Pospuestos'), el('span.muted.light', 'vuelven solos')),
+    list.map((s) => el('div.prow', el('div.what', el('div.t', s.label), el('div.m', { 'data-kind': s.kind }, { task: 'tarea', roadmap: 'roadmap', session: 'sesión' }[s.kind] ?? s.kind)),
+      el('span.muted', when(s)),
+      el('button.btn.wake', { type: 'button', onclick: () => { wake(s.id); toggleSnoozed(); } }, 'Despertar'))));
+  return node;
+}
+
+let snoozedPop = null;
+function toggleSnoozed() {
+  if (snoozedPop) {
+    snoozedPop.remove();
+    snoozedPop = null;
+    snoozedButton.removeAttribute('data-open');
+    return;
+  }
+  snoozedPop = snoozedList();
+  document.body.append(snoozedPop);
+  const box = snoozedButton.getBoundingClientRect();
+  snoozedPop.style.top = `${box.bottom + 8}px`;
+  snoozedPop.style.left = `${Math.max(8, Math.min(box.left, innerWidth - snoozedPop.offsetWidth - 8))}px`;
+  snoozedButton.setAttribute('data-open', '');
+  snoozedPop.querySelector('button')?.focus();
+  const outside = (event) => {
+    if (snoozedPop && !snoozedPop.contains(event.target) && event.target !== snoozedButton) toggleSnoozed();
+    if (!snoozedPop) document.removeEventListener('pointerdown', outside, true);
+  };
+  document.addEventListener('pointerdown', outside, true);
+}
+snoozedButton.addEventListener('click', toggleSnoozed);
+
+// ---- rendering ----
+
+function facetsOfBoard() {
+  const b = state.board;
+  return [...b.needsYou.map((i) => needsFacets(i, b)), ...b.cards.map(cardFacets), ...b.loose.map(sessionFacets)];
+}
+
+filterButton.addEventListener('click', () => {
+  if (!state.board) return;
+  openFilters(filterButton, facetsOfBoard(), state.filters, () => {
+    saveFilters(state.filters);
+    render();
+  });
+});
+
+searchInput.addEventListener('input', () => {
+  state.search = searchInput.value;
+  render();
+});
+
+const view = () => ({
+  filters: state.filters,
+  search: parseSearch(state.search),
+  focus: state.focus,
+  hidden: state.hidden,
+  now: Date.now(),
+  showAll: () => setFocus(false),
+  allNeeds: state.allNeeds,
+  showAllNeeds: () => {
+    state.allNeeds = true;
+    render();
+  },
+  clearFilters: () => {
+    Object.values(state.filters).forEach((s) => s.clear());
+    saveFilters(state.filters);
+    searchInput.value = state.search = '';
+    render();
+  },
+  loading: loadingWave,
+  closeTask,
+  snoozeMenu: (button, target) => {
+    const box = button.getBoundingClientRect();
+    openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: 'Posponer' });
+  },
+});
+
+function setFocus(on) {
+  state.focus = on;
+  localStorage.setItem(FOCUS_KEY, on ? '1' : '0');
+  render();
+}
+
+function chips() {
+  const groups = [
+    ['tools', (v) => TOOL_NAMES[v] ?? v, 'agente'],
+    ['projects', (v) => v, 'proyectos'],
+    ['repos', (v) => v, 'repos'],
+    ['states', (v) => STATES[v] ?? v, 'estados'],
+  ];
+  return el('div.chips', groups.filter(([key]) => state.filters[key].size).map(([key, name, what]) =>
+    el('span.chip', [...state.filters[key]].map(name).join(', '),
+      el('button', {
+        type: 'button', 'aria-label': `Quitar filtro de ${what}`,
+        onclick: () => { state.filters[key].clear(); saveFilters(state.filters); render(); },
+      }, '×'))));
+}
+
+function titleBar(r, screen) {
+  const back = screen.back ? el('a.back', { href: screen.back.href }, el('b', { 'aria-hidden': 'true' }, '‹'), ` ${screen.back.label}`) : null;
+  titleLeft.replaceChildren(...[back ?? el('span.tb-title', 'Flightdeck'), boardLike(r) && activeCount(state.filters) ? chips() : null].filter(Boolean));
+  titleCenter.replaceChildren(screen.center ?? (boardLike(r) ? el('div.seg', { role: 'group', 'aria-label': 'Mostrar' },
+    el('button', { type: 'button', 'aria-pressed': String(!state.focus), onclick: () => setFocus(false) }, 'Todo'),
+    el('button', { type: 'button', 'aria-pressed': String(state.focus), onclick: () => setFocus(true) }, 'Foco')) : ''));
+  const snoozed = state.board?.snoozed.length ?? 0;
+  snoozedButton.textContent = `${snoozed} ${snoozed === 1 ? 'pospuesto' : 'pospuestos'}`;
+  const count = activeCount(state.filters);
+  filterButton.replaceChildren(...['Filtrar', count ? el('span.c', { 'aria-label': `${count} activos` }, String(count)) : null].filter(Boolean));
+  titleRight.replaceChildren(...(r.kind === 'settings' ? []
+    : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, gearLink].filter(Boolean)));
+}
+
+function screenFor(r) {
+  const v = view();
+  const board = state.board;
+  const detail = state.detail?.key === r.key ? state.detail : null;
+  if (r.kind === 'board') return boardScreen(board, v);
+  if (r.kind === 'settings') return settingsScreen(r.id);
+  if (r.kind === 'project') return projectScreen(board, v, r.id);
+  if (r.kind === 'repo') return repoScreen(board, v, r.id, detail?.error ? { branches: [] } : detail?.data ?? null);
+  const what = r.kind === 'task' ? 'la tarea' : 'el roadmap';
+  if (detail?.error) {
+    return {
+      back: { label: 'Tablero', href: hrefs.board },
+      title: 'No encontrado',
+      body: [el('div.empty', el('h1', detail.error.status === 404 ? `No encontré ${what}` : `No se pudo leer ${what}`),
+        el('p.muted', detail.error.status === 404 ? 'Puede que se haya movido o que el índice no lo tenga todavía.' : 'Se vuelve a intentar con el próximo cambio.'))],
+    };
+  }
+  if (!detail) return { back: { label: 'Tablero', href: hrefs.board }, title: 'Flightdeck', body: [loadingWave(r.kind === 'task' ? 'Leyendo la tarea' : 'Leyendo el roadmap')] };
+  return r.kind === 'task' ? taskScreen(board, v, detail.data) : roadmapScreen(board, v, detail.data, r.plan);
+}
+
+let lastSignature = null;
+
+function render() {
+  if (!state.board) {
+    if (state.boardError) {
+      content.replaceChildren(el('div.empty', el('h1', 'No se pudo leer el tablero'),
+        el('p.muted', 'Abrí Flightdeck de nuevo con fdeck app. Se vuelve a intentar con el próximo cambio.')));
+    }
+    return;
+  }
+  const r = route();
+  // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
+  // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
+  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? settingsStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
+    [...state.hidden], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
+  if (signature === lastSignature) return;
+  lastSignature = signature;
+  const started = performance.now();
+  const focused = document.activeElement?.dataset?.key;
+  const screen = screenFor(r);
+  titleBar(r, screen);
+  document.title = screen.title && screen.title !== 'Flightdeck' ? `${screen.title} · Flightdeck` : 'Flightdeck';
+  content.replaceChildren(...[screen.band ?? null, el('div.wrap', { 'aria-busy': state.detail?.key !== r.key && r.api ? 'true' : null }, screen.body.flat().filter(Boolean))].filter(Boolean));
+  content.menuTarget = screen.menu ?? null;
+  if (focused) content.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  // How long a screen takes to build and lay out, for the render budget (50 ms with 40 roadmaps).
+  content.offsetHeight;
+  const ms = performance.now() - started;
+  performance.measure(`fdeck:render:${r.kind}`, { start: started, duration: ms });
+  window.fdeckLastRender = { screen: r.kind, ms };
+  if (state.shown !== r.key) {
+    state.shown = r.key;
+    if (!focused) content.focus({ preventScroll: true });
+  }
+}
+
+// ---- navigation ----
+
+function go(href) {
+  if (href.startsWith('#')) location.hash = href;
+  else window.open(href, '_blank', 'noopener');
+}
+
+function zoomOut() {
+  const back = titleLeft.querySelector('a.back');
+  if (back) go(back.getAttribute('href'));
+}
+
+window.addEventListener('hashchange', () => {
+  closeMenu({ restore: false });
+  closeFilters();
+  const r = route();
+  window.scrollTo(0, 0);
+  if (r.api && state.detail?.key !== r.key) {
+    state.detail = null;
+    render();
+    loadDetail(r).then(render);
+  } else render();
+});
+
+// A click anywhere on a row follows its link, unless it was on a control of its own.
+content.addEventListener('click', (event) => {
+  if (closeOpen()) return;
+  if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, [role="menu"]')) return;
+  const row = event.target.closest('[data-href]');
+  if (row) go(row.dataset.href);
+});
+
+const navigable = () => [...content.querySelectorAll('[data-nav]')].filter((n) => n.offsetParent !== null);
+
+document.addEventListener('keydown', (event) => {
+  // The close dialog handles its own keys.
+  if (closeOpen()) return;
+  const typing = event.target.closest?.('input, textarea');
+  if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+    event.preventDefault();
+    if (!isSettings(location.hash)) go('#/ajustes/general');
+    return;
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    searchInput.focus();
+    searchInput.select();
+    return;
+  }
+  if (event.key === 'Escape') {
+    if (menuOpen()) return closeMenu();
+    if (filtersOpen()) return closeFilters();
+    if (snoozedPop) return toggleSnoozed();
+    if (typing && searchInput.value) {
+      searchInput.value = state.search = '';
+      render();
+      return;
+    }
+    if (typing) return searchInput.blur();
+    return zoomOut();
+  }
+  if (typing || menuOpen() || filtersOpen() || snoozedPop || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+    event.preventDefault();
+    menuFor(document.activeElement === content ? content : document.activeElement);
+    return;
+  }
+  if (event.key === '/') {
+    event.preventDefault();
+    searchInput.focus();
+    return;
+  }
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+  if (!step || event.target.closest('.seg, .chips, .tb-right')) return;
+  const items = navigable();
+  if (!items.length) return;
+  event.preventDefault();
+  const at = items.indexOf(document.activeElement);
+  const next = at === -1 ? (step > 0 ? 0 : items.length - 1) : Math.max(0, Math.min(items.length - 1, at + step));
+  items[next].focus();
+  items[next].scrollIntoView({ block: 'nearest' });
+});
+
+// ---- launch, live updates ----
+
+const launch = el('div.launch', { 'aria-hidden': 'true' },
+  el('fd-flap', { mode: 'intro', size: 168, theme: theme() === 'dark' ? 'oscuro' : 'claro', label: '' }),
+  el('p', 'Flightdeck está abriendo'));
+document.body.append(launch);
+
+function landed() {
+  const flap = launch.querySelector('fd-flap');
+  flap.land?.();
+  launch.classList.add('gone');
+  setTimeout(() => launch.remove(), 250);
+}
+
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  lastSignature = null;
+  render();
+  repaintAll();
+});
+
+const events = new EventSource('/api/events');
+// A new start has a new token: only a new page has it.
+events.addEventListener('hello', (event) => (JSON.parse(event.data).boot === boot ? refresh() : location.reload()));
+events.addEventListener('board', () => refresh());
+initSettings({ events, render: () => render(), repaint: repaintAll, say });
+// Ages move on by themselves.
+setInterval(render, 60_000);
+
+navigator.serviceWorker?.register('/sw.js').catch(() => {});
+
+const first = route();
+Promise.all([loadBoard(), loadDetail(first)]).then(() => {
+  render();
+  landed();
+});

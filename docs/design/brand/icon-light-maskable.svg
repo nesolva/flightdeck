@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Flightdeck</title>
+  <!-- Full bleed for manifest "purpose": "maskable": the OS cuts the shape. The arrow stays inside the 80% safe circle. -->
+  <defs>
+    <linearGradient id="flm-top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#f0f0f3"/></linearGradient>
+    <linearGradient id="flm-bot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e9e9ee"/><stop offset="1" stop-color="#dedee4"/></linearGradient>
+  </defs>
+  <g transform="translate(-124.27 -124.27) scale(1.2427)">
+    <rect x="100" y="100" width="824" height="400" fill="url(#flm-top)"/>
+    <rect x="100" y="524" width="824" height="400" fill="url(#flm-bot)"/>
+    <rect x="100" y="500" width="824" height="24" fill="#b8b8be"/>
+    <path d="M270 437 H600 V292 L779.6 500 H270 Z" fill="#0071e3"/>
+    <path d="M270 524 H779.6 L600 732 V587 H270 Z" fill="#0066cc"/>
+    <rect x="100" y="524" width="824" height="26" fill="#000" fill-opacity=".07"/>
+  </g>
+</svg>

@@ -5,13 +5,15 @@ import path from 'node:path';
 export const DEFAULTS = {
   roots: ['~/projects'],
   exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**', '**/test/fixtures/**'],
-  notify: { states: ['permission', 'asked'], afterMinutes: 5 },
+  notify: { states: ['permission', 'asked'], afterMinutes: 5, sound: false },
+  projectsIgnored: [],
   staleDays: 3,
   silentMinutes: 20,
   appearance: { theme: 'system', animateHeaders: true, animateCards: false },
   doneHiddenDays: 7,
   buildDirs: ['target', 'node_modules', 'dist', '.next', 'build'],
   cache: { ghSeconds: 180, localciSeconds: 120 },
+  cleanup: { deleteRemoteBranch: true, hideSession: true },
 };
 
 export function expandHome(value) {
@@ -43,12 +45,18 @@ export function loadConfig(home = homeDir(), { warn = () => {} } = {}) {
       throw invalid(`cannot read ${file}: ${error.message}`, error instanceof SyntaxError ? 'not valid JSON' : `cannot be read (${error.code ?? error.name})`);
     }
   }
+  return configFrom(user, { file, warn });
+}
+
+// The effective config for the file's own object: what `loadConfig` returns, and what a settings write checks its
+// result with before writing it.
+export function configFrom(user, { file = 'config.json', warn = () => {} } = {}) {
   if (!isObject(user)) throw invalid(`${file}: expected a JSON object`, 'expected a JSON object');
   const config = { ...DEFAULTS, ...user };
   for (const [key, value] of Object.entries(DEFAULTS)) {
     if (isObject(value)) config[key] = { ...value, ...user[key] };
   }
-  for (const key of ['roots', 'exclude']) {
+  for (const key of ['roots', 'exclude', 'projectsIgnored', 'buildDirs']) {
     if (!isStringList(config[key])) throw invalid(`${file}: "${key}" must be a list of strings`, `"${key}" must be a list of strings`);
   }
   const projects = config.projects ?? {};
@@ -64,5 +72,73 @@ export function loadConfig(home = homeDir(), { warn = () => {} } = {}) {
     warn('notify.states must be a list of states: using the default');
     config.notify.states = [...DEFAULTS.notify.states];
   }
+  for (const key of ['deleteRemoteBranch', 'hideSession']) {
+    if (typeof config.cleanup[key] !== 'boolean') {
+      warn(`cleanup.${key} must be true or false: using ${DEFAULTS.cleanup[key]}`);
+      config.cleanup[key] = DEFAULTS.cleanup[key];
+    }
+  }
   return config;
+}
+
+// ---- the keys the app may change (conventions.md, Settings API) ----
+
+export const NOTIFY_STATES = ['asked', 'permission', 'done', 'changes asked', 'stuck'];
+export const THEMES = ['system', 'light', 'dark'];
+export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240] };
+const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession'];
+export const SETTING_KEYS = [
+  'roots', 'exclude', 'projects', 'projectsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme',
+  'buildDirs', ...BOOLEANS,
+];
+
+// A build folder is a plain folder name: cleanup deletes it inside a worktree, so it can never reach outside one.
+export const plainFolderName = (name) =>
+  typeof name === 'string' && name.length > 0 && name.length <= 100 && !/[/\\*?[\]{}!\0]/.test(name) &&
+  name !== '.' && name !== '..' && name !== '.git';
+
+// Each ** can make a match search many ways: a few are plenty for a folder pattern.
+const MAX_STARS = 4;
+const fewStars = (globs) => globs.every((glob) => (glob.match(/\*\*/g) ?? []).length <= MAX_STARS);
+
+const textList = (value, max = 200) =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string' && item.trim() && item.length <= max);
+
+// What is wrong with one setting's new value, as { error, message } (English for the API, Spanish for the app), or
+// null. `roots` are checked against the disk by the settings write; here only their shape.
+export function settingError(key, value) {
+  const bad = (error, message) => ({ error, message });
+  if (BOOLEANS.includes(key)) return typeof value === 'boolean' ? null : bad(`${key} is true or false`, 'Tiene que ser sí o no.');
+  if (RANGES[key]) {
+    const [min, max] = RANGES[key];
+    return Number.isInteger(value) && value >= min && value <= max ? null
+      : bad(`${key} is a whole number from ${min} to ${max}`, `Tiene que ser un número entero entre ${min} y ${max}.`);
+  }
+  switch (key) {
+    case 'appearance.theme':
+      return THEMES.includes(value) ? null : bad(`appearance.theme is one of ${THEMES.join(', ')}`, 'Elegí Sistema, Claro u Oscuro.');
+    case 'notify.states':
+      return Array.isArray(value) && value.every((state) => NOTIFY_STATES.includes(state)) && new Set(value).size === value.length ? null
+        : bad(`notify.states holds only ${NOTIFY_STATES.join(', ')}`, 'Ese aviso no existe.');
+    case 'roots':
+      if (!textList(value, 1000)) return bad('roots is a list of folder paths', 'Escribí la ruta de una carpeta.');
+      return value.length ? null : bad('at least one root stays', 'Tiene que quedar al menos una carpeta.');
+    case 'exclude':
+      if (!textList(value)) return bad('exclude is a list of globs', 'Cada línea es un patrón, sin líneas vacías.');
+      return fewStars(value) ? null : bad(`an exclude glob has at most ${MAX_STARS} **`, `Un patrón puede tener como mucho ${MAX_STARS} **.`);
+    case 'projectsIgnored':
+      return textList(value, 100) ? null : bad('projectsIgnored is a list of names', 'Cada entrada es un nombre.');
+    case 'buildDirs':
+      return Array.isArray(value) && value.every(plainFolderName) ? null
+        : bad('buildDirs holds plain folder names (no /, .., glob characters or .git)',
+          'Cada línea es el nombre de una carpeta: sin /, sin .., sin comodines y nunca .git.');
+    case 'projects':
+      if (!isObject(value) || !Object.entries(value).every(([name, globs]) => name.trim() && name.length <= 80 && textList(globs, 100) && globs.length)) {
+        return bad('projects maps a name to a list of repo globs', 'Un proyecto tiene nombre y al menos un repo.');
+      }
+      return Object.values(value).every(fewStars) ? null
+        : bad(`a project glob has at most ${MAX_STARS} **`, `Un patrón puede tener como mucho ${MAX_STARS} **.`);
+    default:
+      return bad(`${key} cannot be changed from the app`, 'Ese ajuste no se cambia desde la app.');
+  }
 }
