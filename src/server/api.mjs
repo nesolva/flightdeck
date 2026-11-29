@@ -1,5 +1,7 @@
-// What the routes do. Reads come from the index and the caches; the two writes are snoozes and pins.
+// What the routes do. Reads come from the index and the caches; the writes are snoozes, pins and closing a task.
 import { find } from '../cli/_find.mjs';
+import { planClose } from '../cleanup/plan.mjs';
+import { closeTarget } from '../cleanup/run.mjs';
 import { collectSignals } from '../collect/signals.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
@@ -97,6 +99,21 @@ export function createApi({ db, config, env, home, now = Date.now, publish, watc
         until = addSnooze(db, { target, label, mode: body.mode, fingerprint: mark }, now());
       });
       return { ok: true, id: body.id, mode: body.mode, until };
+    },
+    // { id, dryRun, plan }: a dry run returns the plan; a run needs that plan's fingerprint, and when the plan worked
+    // out now differs it runs nothing and returns `changed` with the new plan, for the user to look at again.
+    async close(body) {
+      if (typeof body.id !== 'string') throw new HttpError(400, 'id is required');
+      if (typeof body.dryRun !== 'boolean') throw new HttpError(400, 'dryRun is true or false');
+      if (!body.dryRun && typeof body.plan !== 'string') throw new HttpError(400, 'plan is the fingerprint of the dry run');
+      const data = await read({ fresh: true });
+      const { roadmap, task } = taskNamed(body.id, data);
+      const target = { label: `${roadmap.ref}:${task.tid}`, roadmap, task };
+      const context = { db, config: config(), signals: data.signals, env, now: now(), log };
+      if (body.dryRun) return { dryRun: true, changed: false, plan: await planClose(target, context) };
+      const outcome = await closeTarget(target, context, { expect: body.plan });
+      if (!outcome.changed) snapshot.invalidate();
+      return { dryRun: false, ...outcome };
     },
     // { id, pinned }
     async pin(body) {

@@ -3,6 +3,7 @@
 import { el, getJson, loadingWave, postJson, theme } from './dom.js';
 import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
 import { repaintAll } from './glass.js';
+import { closeOpen, openClose } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
 import {
   boardScreen, cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
@@ -147,6 +148,12 @@ async function pin(target) {
   }
 }
 
+// `task`: { id, tid, where, group, seed } (screens.js `closeInfo`).
+function closeTask(task) {
+  closeMenu({ restore: false });
+  openClose(task, { say, onClosed: () => refresh() });
+}
+
 function copy(text) {
   navigator.clipboard.writeText(text).then(() => say(`Copiado: ${text}`), () => say('No se pudo copiar'));
 }
@@ -166,6 +173,8 @@ function menuItems(target) {
     'sep',
     target.prUrl ? { label: 'Abrir PR', action: () => window.open(target.prUrl, '_blank', 'noopener') } : null,
     target.copy ? { label: 'Copiar', mono: target.copy, action: () => copy(target.copy) } : null,
+    'sep',
+    target.close ? { label: 'Cerrar tarea…', danger: true, action: () => closeTask(target.close) } : null,
   ].filter(Boolean);
   // No separator at either end, nor two in a row.
   const out = [];
@@ -269,6 +278,7 @@ const view = () => ({
     render();
   },
   loading: loadingWave,
+  closeTask,
   snoozeMenu: (button, target) => {
     const box = button.getBoundingClientRect();
     openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: 'Posponer' });
@@ -390,6 +400,7 @@ window.addEventListener('hashchange', () => {
 
 // A click anywhere on a row follows its link, unless it was on a control of its own.
 content.addEventListener('click', (event) => {
+  if (closeOpen()) return;
   if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, [role="menu"]')) return;
   const row = event.target.closest('[data-href]');
   if (row) go(row.dataset.href);
@@ -398,6 +409,8 @@ content.addEventListener('click', (event) => {
 const navigable = () => [...content.querySelectorAll('[data-nav]')].filter((n) => n.offsetParent !== null);
 
 document.addEventListener('keydown', (event) => {
+  // The close dialog handles its own keys.
+  if (closeOpen()) return;
   const typing = event.target.closest?.('input, textarea');
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();

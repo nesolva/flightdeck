@@ -141,7 +141,9 @@ test('a write needs this origin and the token from the header, and writes nothin
     'another site, says the browser': { headers: { ...good(server), 'sec-fetch-site': 'cross-site' } },
   };
   for (const [name, { headers, query = '' }] of Object.entries(cases)) {
-    for (const [target, body] of [['/api/snooze', { id, mode: '1h' }], ['/api/pin', { id, pinned: true }]]) {
+    // A close, even a dry run, is refused like any other write (T-08).
+    for (const [target, body] of [['/api/snooze', { id, mode: '1h' }], ['/api/pin', { id, pinned: true }],
+      ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }]]) {
       const answer = await request(port, { method: 'POST', target: `${target}${query}`, headers, body });
       assert.equal(answer.status, 403, `${name} ${target}`);
     }

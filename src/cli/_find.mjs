@@ -4,7 +4,7 @@ import { readCheckout } from '../index/git.mjs';
 import { roadmapLine } from './_format.mjs';
 import { capped, truncate } from './_output.mjs';
 
-function cwdIdentity(cwd) {
+export function cwdIdentity(cwd) {
   for (let dir = cwd; ; dir = path.dirname(dir)) {
     const checkout = readCheckout(dir);
     if (checkout) return checkout.identity;

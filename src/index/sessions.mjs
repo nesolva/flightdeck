@@ -10,6 +10,7 @@ import { desktopDir, syncDesktopRecords } from './desktop.mjs';
 import { repoResolver } from './claude-projects.mjs';
 import { readCheckout } from './git.mjs';
 import { cachedOpenPulls } from '../collect/gh.mjs';
+import { closedLookup } from '../cleanup/closed.mjs';
 import { hasOpenPr, isShipStep, linkSession, openPull } from './link.mjs';
 import { configProject } from './projects.mjs';
 import { loadRoadmaps } from './query.mjs';
@@ -77,7 +78,7 @@ function place(row, resolve) {
   };
 }
 
-// Archived sessions are left out. Ended ones are returned, for the caller to hide.
+// Archived sessions and those of a closed task are left out. Ended ones are returned, for the caller to hide.
 export function loadSessions(db, config, { home, env, now = Date.now() }) {
   foldSessions(db, home);
   const rows = db.prepare('SELECT * FROM sessions').all();
@@ -88,6 +89,7 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
     syncDesktopRecords(db, desktopDir(env), { modifiedAfter: oldest - DAY });
   }
   const recordOf = db.prepare('SELECT * FROM desktop_records WHERE cli_id = ? ORDER BY mtime DESC LIMIT 1');
+  const closed = closedLookup(db);
   const repos = db.prepare('SELECT * FROM repos').all();
   const resolve = repoResolver(repos);
   const roadmaps = loadRoadmaps(db, config, { now });
@@ -101,7 +103,8 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
   return rows
     .flatMap((row) => {
       const record = row.tool === 'claude' ? recordOf.get(row.session_id) : undefined;
-      if (record?.archived) return [];
+      // Archived in the app, or hidden by closing its task (T-08).
+      if (record?.archived || closed(row)) return [];
       const title = record?.title ?? row.title;
       const where = place(row, resolve);
       let { state, reason } = currentState(row, record, { now, silentMinutes: config.silentMinutes });

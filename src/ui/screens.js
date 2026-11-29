@@ -317,6 +317,12 @@ function branchRows(branches, now) {
 
 // ---- roadmap (zoom 2) ----
 
+// What the close dialog needs to show a task (close.js). Only a row with its own task id can be closed.
+export const closeInfo = (task, { roadmapTitle, project, repo }) =>
+  task.tid && !task.id.includes('.row-')
+    ? { id: task.id, tid: task.tid, where: joinDot(roadmapTitle, repo), group: project ?? '', seed: project === repo ? '' : repo ?? '' }
+    : null;
+
 function taskRow(task, roadmap, now) {
   const session = task.sessions[0];
   const words = sessionWords(session);
@@ -333,6 +339,8 @@ function taskRow(task, roadmap, now) {
   row.menuTarget = {
     id: task.id.includes('.row-') ? null : task.id, pinned: task.pinned, prUrl: pull?.url ?? null, task: task.id,
     copy: task.tid ? `fdeck show ${roadmap.ref}:${task.tid}` : null,
+    // Finished rows only (T-08): an open task is closed from its own screen.
+    close: DONE.has(task.status) ? closeInfo(task, { roadmapTitle: roadmap.title, project: roadmap.project, repo: roadmap.repo }) : null,
   };
   row.dataset.href = hrefs.task(task.id);
   return row;
@@ -465,7 +473,9 @@ export function taskScreen(board, view, task) {
   const planned = plannedChecks(task.criteria);
   const card = cardOf(board, task.roadmap);
   const phase = task.phase ? task.phase.replace(/^Phase\s+(\S+?):?\s.*$/i, 'Fase $1') : null;
-  const target = { id: task.id.includes('.row-') ? null : task.id, pinned: task.pinned, prUrl: pull?.url ?? null, copy: `fdeck show ${task.ref}:${task.tid}` };
+  const close = closeInfo(task, { roadmapTitle: task.roadmapTitle, project: task.project, repo: card?.repo ?? task.repo });
+  const target = { id: task.id.includes('.row-') ? null : task.id, pinned: task.pinned, prUrl: pull?.url ?? null, copy: `fdeck show ${task.ref}:${task.tid}`, close };
+  const finished = DONE.has(task.status) || task.pulls.some((p) => p.state === 'MERGED');
   const sessionPanel = el('div.panel.session',
     el('div',
       el('div.big', session ? [el('span', { class: tone }, `${TOOLS[session.tool]} ${sentence}`), ' ', el('span.muted.light', ago(session.since, view.now))]
@@ -474,6 +484,7 @@ export function taskScreen(board, view, task) {
         task.criteria.length ? el('span', `${checked} de ${task.criteria.length} criterios`) : null)),
     el('div.acts',
       target.id ? el('button.btn', { type: 'button', onclick: (e) => view.snoozeMenu(e.currentTarget, target) }, 'Posponer') : null,
+      close && finished ? el('button.btn.w', { type: 'button', onclick: () => view.closeTask(close) }, 'Cerrar tarea…') : null,
       pull?.url ? el('a.btn.primary', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, 'Ver PR') : null));
   sessionPanel.menuTarget = target;
   const criteria = task.criteria.map((c) => {

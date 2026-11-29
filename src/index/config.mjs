@@ -12,6 +12,7 @@ export const DEFAULTS = {
   doneHiddenDays: 7,
   buildDirs: ['target', 'node_modules', 'dist', '.next', 'build'],
   cache: { ghSeconds: 180, localciSeconds: 120 },
+  cleanup: { deleteRemoteBranch: true, hideSession: true },
 };
 
 export function expandHome(value) {
@@ -63,6 +64,12 @@ export function loadConfig(home = homeDir(), { warn = () => {} } = {}) {
   if (!isStringList(states)) {
     warn('notify.states must be a list of states: using the default');
     config.notify.states = [...DEFAULTS.notify.states];
+  }
+  for (const key of ['deleteRemoteBranch', 'hideSession']) {
+    if (typeof config.cleanup[key] !== 'boolean') {
+      warn(`cleanup.${key} must be true or false: using ${DEFAULTS.cleanup[key]}`);
+      config.cleanup[key] = DEFAULTS.cleanup[key];
+    }
   }
   return config;
 }

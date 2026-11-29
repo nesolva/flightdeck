@@ -9,8 +9,8 @@ const PARALLEL = 8;
 const DAY = 24 * 60 * 60 * 1000;
 const NEVER_FORGOTTEN = new Set(['main', 'master']);
 
-export async function git(cwd, args, { env = process.env, input } = {}) {
-  const result = await run('git', args, { cwd, input, env: { ...env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0' } });
+export async function git(cwd, args, { env = process.env, input, timeout } = {}) {
+  const result = await run('git', args, { cwd, input, timeout, env: { ...env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0' } });
   return { ok: result.code === 0, out: result.stdout };
 }
 
@@ -25,6 +25,7 @@ export function parseWorktrees(text) {
       head: fields.get('HEAD') ?? null,
       branch: fields.get('branch')?.replace(/^refs\/heads\//, '') ?? null,
       prunable: fields.has('prunable'),
+      locked: fields.has('locked'),
     }];
   });
 }
@@ -214,7 +215,7 @@ function namedFolders(worktree, buildDirs, others) {
 }
 
 // Bytes on disk of each folder. `du` prints what it can even when some file cannot be read.
-async function folderSizes(folders, env) {
+export async function folderSizes(folders, env) {
   if (!folders.length) return new Map();
   const { stdout } = await run('du', ['-sk', ...folders], { env, timeout: 600_000 });
   return new Map(
@@ -225,24 +226,39 @@ async function folderSizes(folders, env) {
   );
 }
 
+// The folders named in `buildDirs` under a worktree, by what git says of them: `ignored` is build output; `tracked`
+// holds committed files, so it is source with a build-like name; `unignored` is neither (conventions.md, Cleanup
+// guards). Paths are absolute.
+export async function buildFolders(worktree, { buildDirs, worktrees, env = process.env }) {
+  const nested = new Set(worktrees.filter((other) => other !== worktree && isWithin(worktree, other)));
+  const named = namedFolders(worktree, new Set(buildDirs), nested).map((dir) => path.relative(worktree, dir));
+  if (!named.length) return { ignored: [], tracked: [], unignored: [] };
+  const result = await git(worktree, ['check-ignore', '-z', '--stdin'], { env, input: named.map((n) => `${n}/\0`).join('') });
+  const ignored = new Set(result.out.split('\0').filter(Boolean).map((dir) => dir.replace(/\/$/, '')));
+  const rest = named.filter((dir) => !ignored.has(dir));
+  const tracked = [];
+  for (const dir of rest) {
+    if ((await git(worktree, ['ls-files', '-z', '--', `${dir}/`], { env })).out) tracked.push(dir);
+  }
+  const abs = (list) => list.map((dir) => path.join(worktree, dir));
+  return { ignored: abs([...ignored]), tracked: abs(tracked), unignored: abs(rest.filter((dir) => !tracked.includes(dir))) };
+}
+
 // The size of one worktree, without the worktrees nested in it, and of its build output: folders named in
-// `buildDirs` that git ignores (conventions.md, Cleanup guards).
+// `buildDirs` that git ignores (conventions.md, Cleanup guards). `build` has each folder's size.
 export async function measureWorktree(worktree, { buildDirs, worktrees, env = process.env }) {
   const nested = worktrees.filter((other) => other !== worktree && isWithin(worktree, other));
   // Only the outermost: its size already holds the ones nested further down.
   const direct = nested.filter((one) => !nested.some((other) => other !== one && isWithin(other, one)));
-  const named = namedFolders(worktree, new Set(buildDirs), new Set(nested)).map((dir) => path.relative(worktree, dir));
-  let ignored = [];
-  if (named.length) {
-    const result = await git(worktree, ['check-ignore', '-z', '--stdin'], { env, input: named.map((n) => `${n}/\0`).join('') });
-    ignored = result.out.split('\0').filter(Boolean).map((dir) => path.join(worktree, dir.replace(/\/$/, '')));
-  }
+  const { ignored } = await buildFolders(worktree, { buildDirs, worktrees, env });
   const whole = (await folderSizes([worktree], env)).get(worktree) ?? 0;
   const inner = [...(await folderSizes(direct, env)).values()].reduce((a, b) => a + b, 0);
   const output = await folderSizes(ignored, env);
+  const build = ignored.map((dir) => ({ path: dir, bytes: output.get(dir) ?? 0 }));
   return {
     bytes: Math.max(0, whole - inner),
-    buildBytes: [...output.values()].reduce((a, b) => a + b, 0),
+    buildBytes: build.reduce((a, b) => a + b.bytes, 0),
     buildDirs: ignored.map((dir) => path.relative(worktree, dir)),
+    build,
   };
 }
