@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { buildFolders, git, measureWorktree, readRepos } from '../collect/git.mjs';
 import { taskRepos } from '../collect/gh.mjs';
 import { repoRows } from '../collect/signals.mjs';
+import { resultBranch } from '../index/parse.mjs';
 import { isWithin } from '../index/paths.mjs';
 import { defaultRefs, holds, inDefault, insideRoots, isDirty, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
 
@@ -59,9 +60,11 @@ export async function planClose(target, { db, config, signals, env = process.env
     ? signals.sessions.filter((s) => s.roadmap?.path === roadmap.path && s.task?.ord === task.ord && !s.probably)
     : [];
   const bases = new Set(task ? [task.detail?.baseBranch, ...(task.pulls ?? []).map((p) => p.baseRefName)].filter(Boolean) : []);
-  // The branch the task names or its pull requests came from. A branch it merges into is never one of them.
-  const named = new Set((task ? [task.detail?.branch, ...(task.pulls ?? []).map((p) => p.headRefName)] : [target.branch])
-    .filter((name) => name && !bases.has(name)));
+  // The branch the task names, the one its Result says the worker used, or one its pull requests came from. A branch
+  // it merges into is never one of them.
+  const own = task ? [task.detail?.branch, resultBranch(task.detail?.result), ...(task.pulls ?? []).map((p) => p.headRefName)]
+    : [target.branch];
+  const named = new Set(own.filter((name) => name && !bases.has(name)));
   const identities = task
     ? new Set([...taskRepos(task, roadmap, signals.repos).map((r) => r.identity), ...linked.map((s) => s.identity)])
     : new Set([target.identity]);

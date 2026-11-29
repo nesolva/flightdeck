@@ -51,7 +51,13 @@ const TASKS = {
   'T-08': ['Squash merged here', 'feat/squash'],
   'T-09': ['Outside the roots', 'feat/outside'],
   'T-10': ['Remote already deleted', 'feat/gone'],
+  'T-11': ['Worker branch merged', 'feat/planned'],
+  'T-12': ['Worker branch not merged', 'feat/planned-too'],
 };
+
+// The host names a worker's branch itself, so it is not the one the task file planned: the Result says which it was.
+const WORKER = { 'T-11': 'claude/merged-1a2b3c', 'T-12': 'claude/pending-4d5e6f' };
+const result = (branch) => `\n## Result\n\n**Branch to integrate:** \`${branch}\` (worktree \`.claude/worktrees/${branch.split('/')[1]}\`) · **Head:** \`abc1234\`, supersedes \`feat/open\`.\n`;
 
 const pull = (number, branch, state, headRefOid) => ({
   number, headRefName: branch, headRefOid, baseRefName: 'main', title: `PR ${number}`, body: '', state, isDraft: false,
@@ -77,7 +83,7 @@ before(async () => {
   write(path.join(api, 'docs', 'plan', 'ROADMAP.md'), `# Checkout: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
   for (const [id, [title, branch]] of Object.entries(TASKS)) {
     const into = id === 'T-10' ? 'release/p1' : 'main';
-    write(path.join(api, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: ${title}\n\n- **Branch:** ${branch} · **Base branch:** ${into}\n`);
+    write(path.join(api, 'docs', 'plan', 'tasks', `${id}.md`), `# ${id}: ${title}\n\n- **Branch:** ${branch} · **Base branch:** ${into}\n${WORKER[id] ? result(WORKER[id]) : ''}`);
   }
   write(path.join(api, '.gitignore'), 'node_modules/\n.claude/\n');
   git(api, 'add', '.');
@@ -130,6 +136,10 @@ before(async () => {
   git(release, 'merge', '-q', '--no-ff', '-m', 'merge gone', 'feat/gone');
   git(api, 'merge', '-q', '--no-ff', '-m', 'release', 'release/p1');
   git(origin, 'update-ref', '-d', 'refs/heads/feat/gone');
+
+  worktree(WORKER['T-11']);
+  git(api, 'merge', '-q', '--no-ff', '-m', 'merge worker', WORKER['T-11']);
+  worktree(WORKER['T-12']);
 
   const web = path.join(root, 'acme-web');
   fs.mkdirSync(web, { recursive: true });
@@ -212,6 +222,14 @@ test('close refuses what the guards protect, says why, and touches nothing', asy
   assert.equal(git(ws.api, 'worktree', 'list', '--porcelain'), before);
   assert.equal(fs.readFileSync(path.join(ws.trees, 'dirty', 'dirty.txt'), 'utf8'), 'changed\n');
   assert.ok(fs.existsSync(path.join(ws.trees, 'build', 'dist', 'app.js')));
+});
+
+test('the branch the Result says the worker used belongs to the task, under the same guards', async () => {
+  const merged = await plan('T-11', '--dry-run');
+  assert.deepEqual([goes(merged, 'worktree'), goes(merged, 'branch')], [['merged-1a2b3c'], [WORKER['T-11']]]);
+  const pending = await plan('T-12', '--dry-run');
+  assert.deepEqual([why(pending, 'worktree'), why(pending, 'branch')], [['unpushed'], ['checked-out']]);
+  assert.equal(pending.summary.removing, 0);
 });
 
 const request = (port, token, body) => new Promise((resolve, reject) => {

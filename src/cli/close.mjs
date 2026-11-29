@@ -68,8 +68,9 @@ export default {
   usage: 'fdeck close <task-id|roadmap:task-id|branch> [--repo <name>] [--dry-run] [--all] [--json]  ·  fdeck close --merged [--yes]',
   options: { 'dry-run': { type: 'boolean' }, merged: { type: 'boolean' }, yes: { type: 'boolean' }, repo: { type: 'string' } },
   details: [
-    'Removes what belongs to the task: its worktrees, its local and origin branches (from its task file, its pull',
-    'requests and its linked sessions), the build output in those worktrees, and hides its sessions from the board.',
+    'Removes what belongs to the task: its worktrees, its local and origin branches (from its task file\'s Branch:',
+    'line and its Result\'s "Branch to integrate" line, its pull requests and its linked sessions), the build output',
+    'in those worktrees, and hides its sessions from the board.',
     'It follows the cleanup guards: only repos and worktrees under the roots in config.json (--root never widens',
     'them); never the main checkout, a worktree with changes, one whose commits are on no remote and not in the',
     'default branch, or one an agent is working in; a local branch only when merged into the default branch (a squash',

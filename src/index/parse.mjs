@@ -323,6 +323,16 @@ function headerFields(lines) {
   return fields;
 }
 
+// The branch the worker says it worked on, from its Result: hosts name it themselves, so it is often not the one
+// `Branch:` planned. Read from the stored Result, so an index built before this needs no reindex.
+export function resultBranch(result) {
+  for (const { text } of readLines(result ?? '').lines) {
+    const found = /^\*\*Branch to integrate:\*\*\s*`([^`\s]+)`/.exec(text);
+    if (found) return found[1];
+  }
+  return null;
+}
+
 export function parseTaskFile(text) {
   const { lines } = readLines(text);
   // Fenced blocks are kept in section bodies (a Result often quotes output) but never read as headings.
