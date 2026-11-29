@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { daemonBeat, writeBeat } from '../src/collect/keeper.mjs';
 import { main } from '../src/cli/_main.mjs';
-import { createDaemon } from '../src/daemon/daemon.mjs';
+import { createDaemon, runDaemon } from '../src/daemon/daemon.mjs';
 import { LABEL, agentStatus, installAgent, plistPath, plistText, uninstallAgent } from '../src/daemon/launchd.mjs';
 import { notificationArgs } from '../src/daemon/osascript.mjs';
 import { changesIndex } from '../src/daemon/watch.mjs';
@@ -384,4 +384,69 @@ test('install loads the agent and waits for it to run; uninstall stops it before
   assert.ok(!fs.existsSync(plistPath(env)));
   assert.partialDeepStrictEqual(await agentStatus(env, options), { installed: false, running: false });
   assert.equal(await uninstallAgent(env, options), false);
+});
+
+const readLog = (ws) => {
+  try {
+    return fs.readFileSync(path.join(ws.home, 'flightdeck.log'), 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+test('a config.json that does not parse stops the daemon before it claims anything, and says why without its contents', async () => {
+  const ws = await workspace();
+  write(path.join(ws.home, 'config.json'), `{"roots": ["${ws.root}"], "secret-note": "hunter2",}`);
+  const daemon = createDaemon({ env: ws.env, notify: async () => {} });
+  const claim = await daemon.open();
+  assert.equal(claim.ok, false);
+  assert.equal(claim.invalid, true);
+  assert.equal(daemonBeat(await ws.database()), null);
+  assert.match(readLog(ws), /daemon: config\.json invalid: /);
+  assert.doesNotMatch(readLog(ws), /hunter2/);
+});
+
+test('a daemon whose run throws exits non-zero with no heartbeat, so launchd restarts it', async () => {
+  const ws = await workspace();
+  // A file where the sessions folder belongs makes run fail after it has begun.
+  write(path.join(ws.home, 'sessions'), '');
+  const codes = [];
+  await runDaemon({ env: ws.env, print: () => {}, exit: (code) => codes.push(code) });
+  assert.deepEqual(codes, [1]);
+  assert.equal(daemonBeat(await ws.database()), null);
+  assert.match(readLog(ws), /daemon: .*failed/);
+  assert.equal(process.listenerCount('SIGTERM'), 0);
+});
+
+test('a config.json that breaks while the daemon runs keeps the last good one and logs once', async () => {
+  const ws = await workspace([['T-02', 'in progress']]);
+  const daemon = await daemonAt(ws);
+  ws.session('worker', { cwd: ws.repo, title: 'T-02 Work', since: new Date(daemon.start).toISOString() });
+  write(path.join(ws.home, 'config.json'), '{"roots": [');
+  assert.deepEqual(await daemon.at(4), []);
+  assert.deepEqual(await daemon.at(5), ['Asked you something: T-02 Work']);
+  await daemon.at(6);
+  assert.equal(readLog(ws).match(/config\.json invalid/g)?.length, 1);
+  await daemon.stop();
+});
+
+test('a notify.afterMinutes that is not a positive-or-zero number falls back to five minutes', async () => {
+  for (const bad of ['x', -3, null]) {
+    const ws = await workspace([['T-02', 'in progress']]);
+    write(path.join(ws.home, 'config.json'), { roots: [ws.root], notify: { afterMinutes: bad } });
+    const daemon = await daemonAt(ws);
+    ws.session('worker', { cwd: ws.repo, title: 'T-02 Work', since: new Date(daemon.start).toISOString() });
+    assert.deepEqual(await daemon.at(0), [], `afterMinutes ${bad}`);
+    assert.deepEqual(await daemon.at(5), ['Asked you something: T-02 Work']);
+    await daemon.stop();
+  }
+});
+
+test('a notify.states that is not a list falls back to the default states', async () => {
+  const ws = await workspace([['T-02', 'in progress']]);
+  write(path.join(ws.home, 'config.json'), { roots: [ws.root], notify: { states: 'asked' } });
+  const daemon = await daemonAt(ws);
+  ws.session('worker', { cwd: ws.repo, title: 'T-02 Work', since: new Date(daemon.start).toISOString() });
+  assert.deepEqual(await daemon.at(5), ['Asked you something: T-02 Work']);
+  await daemon.stop();
 });

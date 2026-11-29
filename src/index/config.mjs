@@ -26,26 +26,43 @@ export function homeDir(env = process.env) {
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isStringList = (value) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 
-// A missing file means defaults. Unknown keys are kept.
-export function loadConfig(home = homeDir()) {
+// What is wrong with the file, said without quoting it. `reason` is safe for a log.
+function invalid(message, reason) {
+  return Object.assign(new Error(message), { reason });
+}
+
+// A missing file means defaults. Unknown keys are kept. A bad `notify` value falls back to its default, and `warn`
+// hears about each one.
+export function loadConfig(home = homeDir(), { warn = () => {} } = {}) {
   const file = path.join(home, 'config.json');
   let user = {};
   try {
     user = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    if (error.code !== 'ENOENT') throw new Error(`cannot read ${file}: ${error.message}`);
+    if (error.code !== 'ENOENT') {
+      throw invalid(`cannot read ${file}: ${error.message}`, error instanceof SyntaxError ? 'not valid JSON' : `cannot be read (${error.code ?? error.name})`);
+    }
   }
-  if (!isObject(user)) throw new Error(`${file}: expected a JSON object`);
+  if (!isObject(user)) throw invalid(`${file}: expected a JSON object`, 'expected a JSON object');
   const config = { ...DEFAULTS, ...user };
   for (const [key, value] of Object.entries(DEFAULTS)) {
     if (isObject(value)) config[key] = { ...value, ...user[key] };
   }
   for (const key of ['roots', 'exclude']) {
-    if (!isStringList(config[key])) throw new Error(`${file}: "${key}" must be a list of strings`);
+    if (!isStringList(config[key])) throw invalid(`${file}: "${key}" must be a list of strings`, `"${key}" must be a list of strings`);
   }
   const projects = config.projects ?? {};
   if (!isObject(projects) || !Object.values(projects).every(isStringList)) {
-    throw new Error(`${file}: "projects" must map a name to a list of globs`);
+    throw invalid(`${file}: "projects" must map a name to a list of globs`, '"projects" must map a name to a list of globs');
+  }
+  const { afterMinutes, states } = config.notify;
+  if (typeof afterMinutes !== 'number' || !Number.isFinite(afterMinutes) || afterMinutes < 0) {
+    warn(`notify.afterMinutes must be a number of minutes, 0 or more: using ${DEFAULTS.notify.afterMinutes}`);
+    config.notify.afterMinutes = DEFAULTS.notify.afterMinutes;
+  }
+  if (!isStringList(states)) {
+    warn('notify.states must be a list of states: using the default');
+    config.notify.states = [...DEFAULTS.notify.states];
   }
   return config;
 }

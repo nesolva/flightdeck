@@ -56,6 +56,20 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
     return queue;
   }
 
+  // The config as of the last good read: one that breaks while the daemon runs is logged once and not obeyed.
+  let goodConfig = null;
+  function config() {
+    try {
+      const warnings = [];
+      goodConfig = loadConfig(home, { warn: (message) => warnings.push(message) });
+      logChange('config.json', warnings.join('; '));
+    } catch (error) {
+      if (!goodConfig) throw error;
+      logChange('config.json', `invalid: ${error.reason ?? error.code ?? error.name}; keeping the last good one`);
+    }
+    return goodConfig;
+  }
+
   const beat = () => writeBeat(db, { pid, startedAt, refreshedAt });
   // Outside the queue: a slow fetch must not read as a dead daemon.
   const pulse = () => {
@@ -76,20 +90,20 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
   // Scans the roots given, else every configured one. Roots are always scanned whole: a repo's place under its root
   // decides its project.
   function scan(only) {
-    const config = loadConfig(home);
-    const found = config.roots.map((value) => resolveRoot(value, home));
+    const current = config();
+    const found = current.roots.map((value) => resolveRoot(value, home));
     const roots = only ?? found.filter(Boolean);
     // With a root missing (an unplugged disk, say) its rows are left alone.
-    if (roots.length) reindex(db, config, roots, { prune: !only && found.every(Boolean) });
+    if (roots.length) reindex(db, current, roots, { prune: !only && found.every(Boolean) });
     indexed = indexedFiles(db);
   }
 
   async function tick() {
-    const config = loadConfig(home);
+    const current = config();
     const at = now();
-    const signals = await collectSignals(db, config, loadRoadmaps(db, config, { now: at }), { env, home, now: at });
+    const signals = await collectSignals(db, current, loadRoadmaps(db, current, { now: at }), { env, home, now: at });
     logChange('collect', signals.warnings.join('; '));
-    for (const due of dueNotifications(db, signals, { config, now: at })) {
+    for (const due of dueNotifications(db, signals, { config: current, now: at })) {
       try {
         await notify(due.note);
         log(`notified ${due.state} ${due.key.startsWith('session:') ? due.key : 'roadmap item'}`);
@@ -104,6 +118,13 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
   return {
     // Claims the heartbeat, so a second daemon on the same data dir stays out. Returns { ok, pid }.
     async open() {
+      // A config that cannot be read means no daemon: it would only sit there, beating and telling nothing.
+      try {
+        config();
+      } catch (error) {
+        log(`config.json invalid: ${error.reason ?? error.code ?? error.name}`);
+        return { ok: false, invalid: true, reason: error.reason ?? error.code ?? error.name };
+      }
       db = await openIndex(home);
       return transaction(db, () => {
         const other = daemonBeat(db);
@@ -117,6 +138,9 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
 
     // The timers and watchers.
     run() {
+      // Everything that can fail comes before the timers.
+      const current = config();
+      fs.mkdirSync(sessionsDir(home), { recursive: true, mode: 0o700 });
       this.scan();
       this.tick();
       const timers = [
@@ -130,17 +154,15 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
 
       const scans = batcher((roots) => enqueue('scan', () => scan(roots)).then(() => this.tick()),
         { delayMs: SCAN_DELAY_MS, gapMs: SCAN_GAP_MS });
-      const config = loadConfig(home);
-      const excluded = globMatcher(config.exclude);
+      const excluded = globMatcher(current.exclude);
       // Roots are read once: a changed `roots` setting takes a restart.
-      for (const root of config.roots.map((value) => resolveRoot(value, home)).filter(Boolean)) {
+      for (const root of current.roots.map((value) => resolveRoot(value, home)).filter(Boolean)) {
         closers.push(watch(root, { recursive: true }, (name) => {
           if (changesIndex(root, name, { excluded, index: indexed })) scans.add(root);
         }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
       }
 
       const sessions = batcher(() => this.tick(), { delayMs: SESSION_DELAY_MS, gapMs: 2000 });
-      fs.mkdirSync(sessionsDir(home), { recursive: true, mode: 0o700 });
       closers.push(watch(sessionsDir(home), {}, (name) => {
         if (name?.endsWith('.json')) sessions.add('sessions');
       }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
@@ -152,26 +174,42 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
       closers.splice(0).forEach((close) => close());
       await Promise.race([queue, sleep(3000, null, { ref: false })]);
       stopped = true;
+      if (!db) return;
       if (daemonBeat(db)?.pid === pid) clearBeat(db);
       db.close();
     },
   };
 }
 
-// Runs until a signal asks it to stop.
-export async function runDaemon({ env, print }) {
+// Runs until a signal asks it to stop. Any failure leaves a non-zero exit, so that launchd starts it again.
+export async function runDaemon({ env, print, exit = (code) => process.exit(code) }) {
   const daemon = createDaemon({ env });
+  const home = homeDir(env);
   const claim = await daemon.open();
+  if (claim.invalid) {
+    print(`config.json invalid: ${claim.reason}`);
+    return exit(1);
+  }
   if (!claim.ok) {
     print(`a daemon is already running (pid ${claim.pid})`);
     return;
   }
-  const asked = new Promise((resolve) => ['SIGINT', 'SIGTERM', 'SIGHUP'].forEach((signal) => process.once(signal, resolve)));
-  daemon.run();
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+  let ask;
+  const asked = new Promise((resolve) => (ask = resolve));
+  signals.forEach((signal) => process.once(signal, ask));
+  try {
+    daemon.run();
+  } catch (error) {
+    signals.forEach((signal) => process.off(signal, ask));
+    logLine(home, `daemon: failed to start (${error.code ?? error.name})`);
+    await daemon.stop();
+    return exit(1);
+  }
   print(`fdeck daemon running, pid ${claim.pid}. Ctrl-C stops it.`);
   await asked;
   await daemon.stop();
-  logLine(homeDir(env), 'daemon: stopped');
+  logLine(home, 'daemon: stopped');
   // A fetch still running must not keep launchd waiting: `uninstall` expects the process to leave.
-  process.exit(0);
+  exit(0);
 }
