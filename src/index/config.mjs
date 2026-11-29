@@ -97,6 +97,10 @@ export const plainFolderName = (name) =>
   typeof name === 'string' && name.length > 0 && name.length <= 100 && !/[/\\*?[\]{}!\0]/.test(name) &&
   name !== '.' && name !== '..' && name !== '.git';
 
+// Each ** can make a match search many ways: a few are plenty for a folder pattern.
+const MAX_STARS = 4;
+const fewStars = (globs) => globs.every((glob) => (glob.match(/\*\*/g) ?? []).length <= MAX_STARS);
+
 const textList = (value, max = 200) =>
   Array.isArray(value) && value.every((item) => typeof item === 'string' && item.trim() && item.length <= max);
 
@@ -120,7 +124,8 @@ export function settingError(key, value) {
       if (!textList(value, 1000)) return bad('roots is a list of folder paths', 'Escribí la ruta de una carpeta.');
       return value.length ? null : bad('at least one root stays', 'Tiene que quedar al menos una carpeta.');
     case 'exclude':
-      return textList(value) ? null : bad('exclude is a list of globs', 'Cada línea es un patrón, sin líneas vacías.');
+      if (!textList(value)) return bad('exclude is a list of globs', 'Cada línea es un patrón, sin líneas vacías.');
+      return fewStars(value) ? null : bad(`an exclude glob has at most ${MAX_STARS} **`, `Un patrón puede tener como mucho ${MAX_STARS} **.`);
     case 'projectsIgnored':
       return textList(value, 100) ? null : bad('projectsIgnored is a list of names', 'Cada entrada es un nombre.');
     case 'buildDirs':
@@ -128,8 +133,11 @@ export function settingError(key, value) {
         : bad('buildDirs holds plain folder names (no /, .., glob characters or .git)',
           'Cada línea es el nombre de una carpeta: sin /, sin .., sin comodines y nunca .git.');
     case 'projects':
-      return isObject(value) && Object.entries(value).every(([name, globs]) => name.trim() && name.length <= 80 && textList(globs, 100) && globs.length)
-        ? null : bad('projects maps a name to a list of repo globs', 'Un proyecto tiene nombre y al menos un repo.');
+      if (!isObject(value) || !Object.entries(value).every(([name, globs]) => name.trim() && name.length <= 80 && textList(globs, 100) && globs.length)) {
+        return bad('projects maps a name to a list of repo globs', 'Un proyecto tiene nombre y al menos un repo.');
+      }
+      return Object.values(value).every(fewStars) ? null
+        : bad(`a project glob has at most ${MAX_STARS} **`, `Un patrón puede tener como mucho ${MAX_STARS} **.`);
     default:
       return bad(`${key} cannot be changed from the app`, 'Ese ajuste no se cambia desde la app.');
   }

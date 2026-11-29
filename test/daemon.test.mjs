@@ -467,3 +467,13 @@ test('an app server that fails to start leaves the daemon running without the ap
   await done;
   assert.deepEqual(codes, [0]);
 });
+
+test('a glob with many ** segments matches what one would, without backtracking', () => {
+  const path30 = Array.from({ length: 30 }, (_, i) => `d${i}`).join('/');
+  const started = Date.now();
+  assert.equal(globMatcher(['**/'.repeat(15) + 'x'])(`${path30}/y`), false);
+  assert.ok(Date.now() - started < 100);
+  const many = globMatcher(['**/'.repeat(15) + 'x']);
+  const one = globMatcher(['**/x']);
+  for (const value of ['x', 'a/x', 'a/b/c/x', '.hidden/x', 'a/xx', 'ax', 'a/x/b']) assert.equal(many(value), one(value), value);
+});

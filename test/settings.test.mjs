@@ -153,6 +153,8 @@ test('keys outside the allowlist, unsafe roots and build folders, and values out
     [roots('relative/path'), 'roots'],
     [{ roots: [] }, 'roots'],
     ...['a/b', '..', 'tar*', '.git', ''].map((name) => [{ buildDirs: ['target', name] }, 'buildDirs']),
+    [{ exclude: ['**/'.repeat(5) + 'x'] }, 'exclude'],
+    [{ projects: { acme: ['**/'.repeat(5) + 'acme-*'] } }, 'projects'],
     [{ 'notify.states': ['asked', 'waiting'] }, 'notify.states'],
     [{ 'notify.afterMinutes': 121 }, 'notify.afterMinutes'],
     [{ staleDays: 0 }, 'staleDays'],
