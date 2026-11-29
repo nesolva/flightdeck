@@ -156,6 +156,8 @@ Headers, and cards when the user turns it on, can let their glass drift.
   slightly lighter (50% to 66%, 46% to 64% in dark). Frames are capped at 30 fps, which is plenty for drifting
   colour. The loop skips frames when the document is hidden, when the band is off screen (IntersectionObserver)
   and when Reduce Motion is on.
+- **Text on an animated surface.** Secondary text there uses full `--ink`, not `--ink-glass`, in both looks: under
+  the lighter moving frost, 68% ink falls below 4.5:1 (3.05:1 in dark). Static glass keeps `--ink-glass`.
 - Defaults: headers animate, cards do not. Settings › Apariencia has a switch for each, and says that nothing moves
   under Reduce Motion.
 - The static and animated generators use the same seed and palette but draw from the PRNG in a different order, so
