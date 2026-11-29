@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Flightdeck · Paleta animada</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div role="img" aria-label="{{label}}" style="position: relative; width: {{S}}px; height: {{S}}px; perspective: {{persp}}px; border-radius: {{R}}px; background: {{c.gap}}; box-shadow: {{c.ring}}; font-family: -apple-system, 'SF Pro Display', BlinkMacSystemFont, 'Helvetica Neue', sans-serif">
+<div style="position: absolute; left: 0; top: 0; width: {{S}}px; height: {{H}}px; overflow: hidden; border-radius: {{R}}px {{R}}px 0 0; background: {{c.top}}">
+<div style="position: absolute; left: 0; top: 0; width: {{S}}px; height: {{S}}px; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{next.letter}}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: {{fs}}px; font-weight: 700; line-height: 1; color: {{c.ink}}; transform: translateY({{dy}}px)">{{next.ch}}</span></sc-if>
+<sc-if value="{{next.arrow}}" hint-placeholder-val="{{ true }}"><svg width="{{S}}" height="{{S}}" viewBox="100 100 824 824" aria-hidden="true"><path d="M270 437 H600 V292 L790 512 L600 732 V587 H270 Z" style="fill: {{c.arrow}}"></path></svg></sc-if>
+</div>
+</div>
+<div style="position: absolute; left: 0; top: {{B}}px; width: {{S}}px; height: {{H}}px; overflow: hidden; border-radius: 0 0 {{R}}px {{R}}px; background: {{c.bot}}">
+<div style="position: absolute; left: 0; top: {{negB}}px; width: {{S}}px; height: {{S}}px; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{cur.letter}}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: {{fs}}px; font-weight: 700; line-height: 1; color: {{c.ink}}; transform: translateY({{dy}}px)">{{cur.ch}}</span></sc-if>
+<sc-if value="{{cur.arrow}}" hint-placeholder-val="{{ true }}"><svg width="{{S}}" height="{{S}}" viewBox="100 100 824 824" aria-hidden="true"><path d="M270 437 H600 V292 L790 512 L600 732 V587 H270 Z" style="fill: {{c.arrow}}"></path></svg></sc-if>
+</div>
+<div style="position: absolute; left: 0; top: 0; width: {{S}}px; height: {{band}}px; background: rgba(0,0,0,{{c.band}})"></div>
+</div>
+<div style="position: absolute; left: 0; top: 0; width: {{S}}px; height: {{H}}px; overflow: hidden; border-radius: {{R}}px {{R}}px 0 0; background: {{c.top}}; transform-origin: 50% 100%; transform: rotateX({{fallDeg}}deg); opacity: {{fallOp}}">
+<div style="position: absolute; left: 0; top: 0; width: {{S}}px; height: {{S}}px; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{cur.letter}}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: {{fs}}px; font-weight: 700; line-height: 1; color: {{c.ink}}; transform: translateY({{dy}}px)">{{cur.ch}}</span></sc-if>
+<sc-if value="{{cur.arrow}}" hint-placeholder-val="{{ false }}"><svg width="{{S}}" height="{{S}}" viewBox="100 100 824 824" aria-hidden="true"><path d="M270 437 H600 V292 L790 512 L600 732 V587 H270 Z" style="fill: {{c.arrow}}"></path></svg></sc-if>
+</div>
+<div style="position: absolute; inset: 0; background: #000000; opacity: {{fallShade}}"></div>
+</div>
+<div style="position: absolute; left: 0; top: {{B}}px; width: {{S}}px; height: {{H}}px; overflow: hidden; border-radius: 0 0 {{R}}px {{R}}px; background: {{c.bot}}; transform-origin: 50% 0; transform: rotateX({{riseDeg}}deg); opacity: {{riseOp}}">
+<div style="position: absolute; left: 0; top: {{negB}}px; width: {{S}}px; height: {{S}}px; display: flex; align-items: center; justify-content: center">
+<sc-if value="{{next.letter}}" hint-placeholder-val="{{ false }}"><span style="display: inline-block; font-size: {{fs}}px; font-weight: 700; line-height: 1; color: {{c.ink}}; transform: translateY({{dy}}px)">{{next.ch}}</span></sc-if>
+<sc-if value="{{next.arrow}}" hint-placeholder-val="{{ false }}"><svg width="{{S}}" height="{{S}}" viewBox="100 100 824 824" aria-hidden="true"><path d="M270 437 H600 V292 L790 512 L600 732 V587 H270 Z" style="fill: {{c.arrow}}"></path></svg></sc-if>
+</div>
+<div style="position: absolute; inset: 0; background: #000000; opacity: {{riseShade}}"></div>
+</div>
+<sc-if value="{{showPins}}" hint-placeholder-val="{{ true }}">
+<div style="position: absolute; left: {{pinL}}px; top: {{pinTop}}px; width: {{pinW}}px; height: {{pinH}}px; border-radius: {{pinR}}px; background: {{c.pin}}"></div>
+<div style="position: absolute; left: {{pinRight}}px; top: {{pinTop}}px; width: {{pinW}}px; height: {{pinH}}px; border-radius: {{pinR}}px; background: {{c.pin}}"></div>
+</sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"size":{"editor":"int","default":160,"min":12,"max":512},"theme":{"editor":"enum","options":["oscuro","claro"],"default":"oscuro"},"mode":{"editor":"enum","options":["intro","loop"],"default":"intro"},"repeat":{"editor":"boolean","default":true},"pins":{"editor":"boolean","default":true},"period":{"editor":"int","default":700,"min":300,"max":3000,"unit":"ms"},"delay":{"editor":"int","default":0,"min":0,"max":2000,"unit":"ms"},"label":{"editor":null,"default":"Flightdeck"},"$preview":{"width":160,"height":160}}'>
+class Component extends DCLogic {
+componentDidMount() {
+const reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+this.setState({ t: 0, reduced: reduced });
+if (reduced) return;
+this.t0 = performance.now();
+const tick = (now) => {
+this.setState({ t: now - this.t0 });
+this.raf = requestAnimationFrame(tick);
+};
+this.raf = requestAnimationFrame(tick);
+}
+componentWillUnmount() {
+if (this.raf) cancelAnimationFrame(this.raf);
+}
+renderVals() {
+const st = this.state || {};
+const t = st.t || 0;
+const S = Number(this.props.size ?? 160);
+const dark = (this.props.theme ?? 'oscuro') !== 'claro';
+const mode = this.props.mode ?? 'intro';
+const repeat = this.props.repeat ?? true;
+const pins = this.props.pins ?? true;
+const c = dark
+? { top: 'linear-gradient(#333336, #1f1f21)', bot: 'linear-gradient(#18181a, #0f0f10)', gap: '#050506', ink: '#f5f5f7', arrow: '#0a84ff', pin: '#8e8e93', ring: 'none', band: '.3' }
+: { top: 'linear-gradient(#ffffff, #f0f0f3)', bot: 'linear-gradient(#e9e9ee, #dedee4)', gap: '#b8b8be', ink: '#1d1d1f', arrow: '#0071e3', pin: '#8e8e93', ring: '0 0 0 1px rgba(0,0,0,.08)', band: '.07' };
+const R = S * 0.2245;
+const G = Math.max(1, S * 0.029);
+const H = (S - G) / 2;
+const B = H + G;
+const L = ['F', 'L', 'I', 'G', 'H', 'T', 'D', 'E', 'C', 'K'];
+const glyph = (ch) => ch === '>' ? { ch: '', letter: false, arrow: true } : (ch === '' ? { ch: '', letter: false, arrow: false } : { ch: ch, letter: true, arrow: false });
+let cur = mode === 'loop' ? '' : '>', next = cur, phase = -1;
+if (!st.reduced) {
+if (mode === 'loop') {
+const flip = 240, P = Number(this.props.period ?? 700);
+const tl = t - Number(this.props.delay ?? 0);
+cur = ''; next = '';
+if (tl >= 0) {
+const local = tl % P;
+if (local < flip) phase = local / flip;
+}
+} else {
+const seq = [''].concat(L, ['>']);
+const flip = 130, P = 190, lead = 500, hold = 1800;
+const total = lead + (seq.length - 1) * P + hold;
+const tt = (repeat ? t % total : t) - lead;
+if (tt < 0) { cur = ''; next = ''; }
+else {
+const k = Math.floor(tt / P);
+if (k >= seq.length - 1) { cur = '>'; next = '>'; }
+else {
+const local = tt - k * P;
+cur = seq[k]; next = seq[k + 1];
+if (local < flip) phase = local / flip; else cur = next;
+}
+}
+}
+}
+let fallDeg = 0, fallOp = 0, fallShade = 0, riseDeg = 0, riseOp = 0, riseShade = 0;
+if (phase >= 0) {
+let th;
+if (phase < 0.85) { const u = phase / 0.85; th = 180 * u * u; }
+else { th = 180 - 8 * Math.sin(Math.PI * (phase - 0.85) / 0.15); }
+if (th < 90) { fallDeg = -th; fallOp = 1; fallShade = (0.5 * th / 90).toFixed(3); }
+else { riseDeg = 180 - th; riseOp = 1; riseShade = (0.3 * (180 - th) / 90).toFixed(3); }
+}
+const pinW = S * 0.0485, pinH = S * 0.0437;
+return {
+S: S, R: R, H: H, B: B, negB: -B, persp: S * 4, band: Math.max(1, S * 0.03),
+c: c, cur: glyph(cur), next: glyph(next),
+fs: S * 0.58, dy: -S * 0.02,
+fallDeg: fallDeg, fallOp: fallOp, fallShade: fallShade,
+riseDeg: riseDeg, riseOp: riseOp, riseShade: riseShade,
+showPins: pins && S >= 48,
+pinW: pinW, pinH: pinH, pinR: pinH * 0.28, pinTop: S / 2 - pinH / 2,
+pinL: -S * 0.0243, pinRight: S - pinW + S * 0.0243,
+label: this.props.label ?? 'Flightdeck'
+};
+}
+}
+</script>
+</body>
+</html>

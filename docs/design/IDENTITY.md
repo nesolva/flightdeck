@@ -138,8 +138,7 @@ project, repo, roadmap and close-task screens.
 7. **Repaint** on resize and on theme change; blob count depends on width. The theme in JS is
    `document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')`,
    and a change of either triggers the repaint.
-8. **Small swatches** (the project dot in Settings, the app icon in a notification) use the blob layer alone: no
-   frost and no blur.
+8. **Small swatches** (the project dot in Settings) use the blob layer alone: no frost and no blur.
 
 The generator is about 25 lines and has no dependencies. It lives in the repo's UI code (T-07); the gutix `ui-craft`
 skill carries a copy in its assets.
@@ -163,6 +162,87 @@ Headers, and cards when the user turns it on, can let their glass drift.
   a project keeps its colours and the blob layout differs between them. That is expected.
 
 Everything else in the UI moves little: hover fills appear instantly, popovers and menus open without a bounce.
+
+## Logo, icon and motion
+
+The logo is one departures-board flap, split across the middle, with a blue arrow: Flightdeck's "Salidas" board
+reduced to a single flap. The whole icon is the flap; there is no wordmark beside it. The **dark flap** belongs to the
+dark theme and is the default app icon (Dock, manifest, notifications). The **light flap** belongs to the light
+theme. Both use the theme's accent for the arrow (`#0a84ff` dark, `#0071e3` light).
+
+### Brand files
+
+Everything lives in [`brand/`](brand/):
+
+| File | What it is | Where it goes |
+|---|---|---|
+| `icon-dark.svg`, `icon-light.svg` | The flap on the macOS icon grid, with a transparent margin | manifest `purpose: "any"` |
+| `icon-dark-maskable.svg`, `icon-light-maskable.svg` | The flap full bleed, no margin, no rounded corners | manifest `purpose: "maskable"` |
+| `favicon.svg` | Light flap in light mode, dark flap in dark mode (`prefers-color-scheme`), no pins | `<link rel="icon">` |
+| `mark.svg` | The flap in one colour, the arrow cut out of it | anywhere the icon must take a single colour |
+| `png/icon-{dark,light}-{16…1024}.png` | `icon-*.svg` rendered at 16, 32, 64, 128, 256, 512 and 1024 | manifest, `.icns`, docs |
+| `png/icon-{dark,light}-maskable-{192,512}.png` | `icon-*-maskable.svg` rendered | manifest |
+| `png/apple-touch-icon.png` | Dark maskable at 180px; iOS rounds it itself | `<link rel="apple-touch-icon">` |
+| `png/menubar-template.png`, `@2x` | The mark at 18 and 36px, black on transparent | macOS menu bar, as a template image |
+| `social-preview.html`, `.png` | The 1280 × 640 repo card | GitHub › Settings › Social preview (by hand, there is no API) |
+| `flap.js`, `flap-demo.html` | The animated flap as a custom element, and its demo | the app's launch and loading states |
+| `flap-reference.dc.html` | The canvas component the element was ported from | reference only |
+| `render.mjs` | Re-renders every PNG with headless Chrome | `node docs/design/brand/render.mjs docs/design/brand <tmp>` |
+
+Edit the SVGs, never the PNGs, and re-render. The pins on the flap's sides disappear below 48px, where they would
+read as noise.
+
+### Manifest icons
+
+A manifest icon is either drawn as it is (`any`) or cut into the platform's shape (`maskable`), so the two need
+different files. `any` keeps the macOS grid's margin and rounded corners and is what tabs, Windows and Linux show.
+`maskable` is full bleed; the platform cuts it: Chrome on macOS masks it into the Dock's squircle, Android into its
+own shape. Never list one file as `"any maskable"`: it would be either cropped or framed twice.
+
+```json
+"icons": [
+  { "src": "icons/icon-dark.svg",              "sizes": "any",     "type": "image/svg+xml", "purpose": "any" },
+  { "src": "icons/icon-dark-256.png",          "sizes": "256x256", "type": "image/png",     "purpose": "any" },
+  { "src": "icons/icon-dark-512.png",          "sizes": "512x512", "type": "image/png",     "purpose": "any" },
+  { "src": "icons/icon-dark-maskable-192.png", "sizes": "192x192", "type": "image/png",     "purpose": "maskable" },
+  { "src": "icons/icon-dark-maskable-512.png", "sizes": "512x512", "type": "image/png",     "purpose": "maskable" }
+]
+```
+
+The manifest has no light variant: an installed app has one icon, and it is the dark flap. The page head carries
+`<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">`, which follows the OS theme on its own, and
+`<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">`.
+
+### The animated flap
+
+`<fd-flap>` in [`brand/flap.js`](brand/flap.js) is the flap that moves, with no dependencies. It takes `mode`
+(`intro` or `loop`), `theme` (`oscuro` or `claro`, matching the app's theme), `size` in px, and for the loader
+`period` and `delay` in ms. Each flip is real: the top half falls, darkening as it goes, and the next glyph's bottom
+half rises with a small settle at the end. Per frame only `transform` and `opacity` change. The clock pauses while the
+window is hidden or the flap is off screen, and resumes where it stopped. Under Reduce Motion nothing moves: the
+launch shows the arrow and the loader a still, blank flap. [`brand/flap-demo.html`](brand/flap-demo.html) shows both
+modes in both themes, laid out as on the design canvas.
+
+There are two animations, and each has one job:
+
+- **Launch** (`mode="intro"`). The flap flips F-L-I-G-H-T-D-E-C-K and lands on the arrow: half a second blank, a
+  letter every 190ms (each flip 130ms), on the arrow at 2.6s. It is only for important moments, which today means
+  **opening the app**: 168px, centred in the empty window, with a soft drop shadow (`0 18px 36px` at 45% black in
+  dark, `0 14px 28px` at 14% in light) and the label "Flightdeck está abriendo". It fires `end` when it lands. When
+  the board is ready before that, call `land()`: the flap jumps to the arrow and the board takes over, so the launch
+  never delays the work. `repeat` replays it after a 1.8s hold; that is for demos only.
+- **Loading** (`mode="loop"`). Blank flaps, no letters, a 240ms flip every `period` (700ms by default). It replaces
+  spinners everywhere.
+  - A loading area whose shape is unknown (a first fetch, a panel that cannot draw a skeleton yet) gets **three 28px
+    flaps in a wave**, 6px apart, centred above one line of what is loading ("Leyendo tus roadmaps"), with `period`
+    1400 and `delay` 0, 160 and 320.
+  - An inline wait gets **one small flap** beside its words at the default period: 16px in a row or header
+    ("Actualizando"), 14px inside a button ("Cerrando tarea").
+  - Where the content's shape is known, a **skeleton** at that geometry is still the rule; the flap is for waits that
+    have no shape yet.
+  - Accessibility: the wave sits in a wrapper with `role="status"` and `aria-label="Cargando"`, and each flap takes
+    `label=""` so it is not announced three times. A flap beside words also takes `label=""`; the words say it. Put
+    `aria-busy="true"` on the region that is loading.
 
 ## Components
 
@@ -253,7 +333,7 @@ already done is quiet with its number filled. The empty screen is the setup guid
 **Menu bar and notification.** The menu bar shows only a count of what waits on you; its menu repeats the needs-you
 rows, then "Abrir Flightdeck ⌥⌘F" and "Posponer todo 1 hora". A notification is the state as its title ("Claude Code
 te preguntó algo"), the task and project as its line, and two actions: "Abrir sesión", "Posponer 1 hora". Its icon
-is the Flightdeck glass swatch.
+is the app icon, the dark flap; the menu bar uses the one-colour template mark (see Logo, icon and motion).
 
 ## The details that make it look designed
 

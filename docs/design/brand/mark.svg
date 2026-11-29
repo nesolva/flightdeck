@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824" width="824" height="824">
+  <title>Flightdeck</title>
+  <!-- One colour (currentColor): menu bar template image, Safari mask-icon, avatars, anywhere colour is not allowed. -->
+  <path fill="currentColor" fill-rule="evenodd" d="M285 100 H739 A185 185 0 0 1 924 285 V488 H100 V285 A185 185 0 0 1 285 100 Z M270 437 H600 V292 L768 488 H270 Z"/>
+  <path fill="currentColor" fill-rule="evenodd" d="M100 536 H924 V739 A185 185 0 0 1 739 924 H285 A185 185 0 0 1 100 739 Z M270 536 H768 L600 732 V587 H270 Z"/>
+</svg>
