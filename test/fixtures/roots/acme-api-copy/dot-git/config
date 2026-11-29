@@ -1,0 +1,5 @@
+[core]
+	bare = false
+[remote "origin"]
+	url = https://someone@git.example.com/Acme/acme-api.git
+	fetch = +refs/heads/*:refs/remotes/origin/*

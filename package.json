@@ -1,0 +1,20 @@
+{
+  "name": "@nesolva/flightdeck",
+  "version": "0.1.0",
+  "description": "One board for your gutix roadmaps and coding-agent sessions.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "fdeck": "bin/deck.mjs"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test --test-reporter=dot test/"
+  }
+}

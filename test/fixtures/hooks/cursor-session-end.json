@@ -1,0 +1,15 @@
+{
+  "conversation_id": "conv-0001",
+  "generation_id": "gen-1",
+  "model": "some-model",
+  "cursor_version": "3.0.0",
+  "workspace_roots": [
+    "/srv/work/acme-web"
+  ],
+  "user_email": "dev@example.com",
+  "transcript_path": null,
+  "hook_event_name": "sessionEnd",
+  "session_id": "conv-0001",
+  "reason": "user_close",
+  "duration_ms": 1200
+}
