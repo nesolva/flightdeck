@@ -17,7 +17,7 @@ export default {
   usage: 'fdeck reindex [--root <dir>]... [--all] [--json]',
   details: [
     '--root  scan only these folders (repeatable); what the index holds elsewhere is kept',
-    '--json fields: type, roadmaps, unparsed, duplicates, repos, parsed, unchanged, unreadable, ms, suggestions',
+    '--json fields: type, roadmaps, unparsed, duplicates, repos, parsed, unchanged, unreadable, unreadableRoots, ms, suggestions',
     '        (each { prefix, repos } or { source: "desktop", repos })',
   ],
   async run(ctx) {
