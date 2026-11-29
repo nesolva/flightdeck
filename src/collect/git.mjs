@@ -147,11 +147,13 @@ async function mergedByPull(repo, branch, pulls) {
 export async function forgottenBranches(repo, { data, sessions = [], now, staleDays }) {
   const found = [];
   for (const branch of repo.branches) {
-    if (NEVER_FORGOTTEN.has(branch.name)) continue;
+    // Whatever the default branch is guessed to be, the main checkout's branch is in use, and its folder is not a
+    // worktree to clean.
+    if (NEVER_FORGOTTEN.has(branch.name) || repo.worktrees.some((each) => each.main && each.branch === branch.name)) continue;
     const pulls = (data?.pulls ?? []).filter((pull) => pull.headRefName === branch.name);
     if (pulls.some((pull) => pull.state === 'OPEN')) continue;
     const mergedPull = await mergedByPull(repo, branch, pulls);
-    const worktree = repo.worktrees.find((each) => each.branch === branch.name) ?? null;
+    const worktree = repo.worktrees.find((each) => each.branch === branch.name && !each.main) ?? null;
     // A branch just made from an old commit is not forgotten yet, so its creation counts as activity too.
     const idle = now - Math.max(branch.committed, branch.created ?? 0);
     let why = null;

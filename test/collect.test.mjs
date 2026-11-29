@@ -431,3 +431,22 @@ test('a session reaches waiting: its question, and a pull request only gh knows 
   assert.equal((await json('waiting')).filter((item) => item.kind === 'session').length, 1);
   assert.equal((await json('waiting', '--root', ws.root)).filter((item) => item.kind === 'session').length, 0);
 });
+
+test('the branch checked out in the main checkout is never forgotten, whatever the default branch looks like', async () => {
+  const root = tempDir();
+  const repo = repository(path.join(root, 'acme-api'));
+  repo.commit(40);
+  // A repository made here, with no origin/HEAD: `main` is guessed as the default, but the work is on `develop`.
+  repo.git(40, 'checkout', '-q', '-b', 'develop');
+  repo.commit(30);
+  repo.branch('old-feature', 30);
+  repo.git(30, 'checkout', '-q', 'develop');
+  const linked = path.join(root, 'wt-linked');
+  repo.git(30, 'worktree', 'add', '-q', '-b', 'linked-old', linked, 'main');
+  const [read] = await readRepos([{ path: repo.dir, name: 'acme-api', identity: 'acme', project: 'Acme', main: 1 }]);
+  const found = await forgottenBranches(read, { now: Date.now(), staleDays: 3 });
+  assert.equal(found.some((item) => item.branch === 'develop'), false);
+  assert.equal(found.some((item) => item.worktree === repo.dir), false);
+  assert.equal(found.find((item) => item.branch === 'old-feature')?.worktree, null);
+  assert.equal(found.find((item) => item.branch === 'linked-old')?.worktree, linked);
+});
