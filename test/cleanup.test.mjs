@@ -435,3 +435,14 @@ test('a worktree that holds an ignored git repo stays, with the reason', async (
   assert.deepEqual(kept.map((l) => l.reason), ['ignored-repo']);
   assert.ok(fs.existsSync(path.join(nested, 'draft.txt')));
 });
+
+test('a worktree with no commits of its own stays, unless its commits were fast-forwarded into main', async () => {
+  const sc = await local({ 'T-42': { branch: 'feat/fresh' }, 'T-43': { branch: 'feat/forwarded', how: 'ff' } });
+  const { code, lines } = await sc.run('close', '--merged', '--yes', '--json');
+  assert.equal(code, 0);
+  const kept = lines.filter((l) => l.type === 'item' && l.action === 'keep' && l.kind === 'worktree');
+  assert.deepEqual(kept.map((l) => [path.basename(l.path), l.reason]), [['T-42', 'no-own-commits']]);
+  assert.ok(fs.existsSync(sc.where['T-42']));
+  assert.ok(hasRef(sc.repo, 'refs/heads/feat/fresh'));
+  assert.equal(fs.existsSync(sc.where['T-43']), false);
+});

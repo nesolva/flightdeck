@@ -45,6 +45,18 @@ export async function otherIgnored(worktree, buildDirs, env) {
   return [...names].filter((name) => !buildDirs.includes(name)).sort();
 }
 
+// Whether the branch has commits of its own: some that the default branch lacks, or a reflog that shows more than its
+// creation (a branch fast-forwarded into the default branch kept the commits it was given). A branch that was just
+// made at the default branch's tip has neither. A reflog that is missing or cannot be read counts as no commits.
+export async function hasOwnCommits(repoPath, branch, tip, defaults, env) {
+  for (const ref of defaults) {
+    const count = await git(repoPath, ['rev-list', '--count', `${ref}..${tip}`], { env, timeout: SLOW_MS });
+    if (!count.ok || count.out.trim() !== '0') return count.ok;
+  }
+  const log = await git(repoPath, ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`, '--'], { env, timeout: SLOW_MS });
+  return log.ok && log.out.split('\n').some((subject) => subject.trim() && !/^branch: Created from /.test(subject));
+}
+
 // Whether an ignored entry of the worktree holds a git repo of its own (a nested clone left in an ignored folder):
 // its history may exist nowhere else. Looks a few folders down, and never follows a link.
 const REPO_DEPTH = 3;

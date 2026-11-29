@@ -7,7 +7,7 @@ import { taskRepos } from '../collect/gh.mjs';
 import { repoRows } from '../collect/signals.mjs';
 import { taskBranches } from '../index/parse.mjs';
 import { isWithin } from '../index/paths.mjs';
-import { defaultRefs, holds, holdsRepo, inDefault, insideRoots, isDirty, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
+import { defaultRefs, hasOwnCommits, holds, holdsRepo, inDefault, insideRoots, isDirty, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
 
 // A session in one of these is busy: its folder and its listing stay.
 const BUSY = new Set(['working', 'permission']);
@@ -30,6 +30,7 @@ export const WHY = {
   unpushed: 'commits that are on no remote and not in the default branch',
   'not-ignored': 'git does not ignore it',
   'ignored-repo': 'it holds an ignored git repo',
+  'no-own-commits': 'it has no commits of its own yet',
   'checked-out': 'checked out in a worktree that stays',
   unmerged: 'not merged into the default branch, and no merged or closed pull request holds its tip',
   'pr-unknown': 'its pull requests are unknown: gh did not answer',
@@ -139,6 +140,8 @@ export async function planClose(target, { db, config, signals, env = process.env
           (pulls && (await pullHolding(repo.path, w.head, pulls.filter((p) => p.headRefName === w.branch), ['MERGED', 'CLOSED'], env)));
         if (!safe) reason = 'unpushed';
       }
+      // Everything on a branch just made at the default branch's tip is "merged": it still has no work to clean up after.
+      if (!reason && w.branch && w.head && !(await hasOwnCommits(repo.path, w.branch, w.head, defaults, env))) reason = 'no-own-commits';
       const ignored = reason ? [] : await otherIgnored(w.path, config.buildDirs, env);
       if (!reason && holdsRepo(w.path, ignored)) reason = 'ignored-repo';
       if (reason) {
