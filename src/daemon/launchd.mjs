@@ -11,7 +11,7 @@ import { expandHome, homeDir } from '../index/config.mjs';
 export const LABEL = 'com.nesolva.flightdeck';
 // For the idle memory limit. Each tick parses megabytes of cached pull requests: left to itself V8 let that grow past
 // 150 MB. With a small young generation, and `gc` for the daemon to call after each piece of work, it stays near 55.
-const NODE_FLAGS = ['--expose-gc', '--max-semi-space-size=1'];
+export const NODE_FLAGS = ['--expose-gc', '--max-semi-space-size=1'];
 const ATTEMPTS = 50;
 const PAUSE_MS = 200;
 // launchd starts agents with a bare PATH and none of the shell's variables.

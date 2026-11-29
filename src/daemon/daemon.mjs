@@ -10,6 +10,9 @@ import { openIndex, transaction } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
+import { createApi } from '../server/api.mjs';
+import { lastPort, privateDir, rememberPort, removeServerFile, writeServerFile } from '../server/server-file.mjs';
+import { startServer } from '../server/server.mjs';
 import { dueNotifications } from './notify.mjs';
 import { sendNotification } from './osascript.mjs';
 import { batcher, changesIndex, indexedFiles, watch } from './watch.mjs';
@@ -31,6 +34,11 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
   let indexed = { files: new Set(), dirs: new Set() };
   let queue = Promise.resolve();
   let stopped = false;
+  // The app's server and what it answers from, once `serve` ran.
+  let server = null;
+  let api = null;
+  // Marks what the app shows as out of date. Without a listener it is rebuilt on the next request.
+  const changed = () => api?.invalidate();
 
   const log = (message) => logLine(home, `daemon: ${message}`);
   // The same trouble every 30 seconds is logged once, until it changes or goes away.
@@ -50,6 +58,8 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
       } catch (error) {
         logChange(topic, `failed (${error.code ?? error.name})`);
       }
+      // A scan or a tick may have moved something, one that failed halfway too.
+      changed();
       // Only there with `--expose-gc`, as the LaunchAgent starts it.
       globalThis.gc?.();
     });
@@ -167,19 +177,51 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
 
       const sessions = batcher(() => this.tick(), { delayMs: SESSION_DELAY_MS, gapMs: 2000 });
       closers.push(watch(sessionsDir(home), {}, (name) => {
-        if (name?.endsWith('.json')) sessions.add('sessions');
+        if (!name?.endsWith('.json')) return;
+        // The app is told at once: not through the queue, where a slow gh call would hold the event back.
+        changed();
+        sessions.add('sessions');
       }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
       closers.push(() => [scans, sessions].forEach((each) => each.stop()));
       log(`started, pid ${pid}`);
     },
 
+    // The app's server, in this process, and server.json once it listens. `options` are for tests.
+    async serve(options = {}) {
+      // Who is asking is told apart with lsof as macOS prints it. Elsewhere there is no app rather than an open one.
+      if (process.platform !== 'darwin' && !options.isOwnPeer) {
+        log('server: not started, the app needs macOS');
+        return null;
+      }
+      privateDir(home);
+      api = createApi({
+        db, config, env, home, now, log,
+        publish: (name, data) => server?.broadcast(name, data),
+        watching: () => server?.watching() ?? false,
+      });
+      server = await startServer({ api, preferredPort: lastPort(db), pid, log, ...options });
+      rememberPort(db, server.port);
+      writeServerFile(home, { port: server.port, token: server.token, pid });
+      // The port only: the token is never logged.
+      log(`server: listening on 127.0.0.1:${server.port}`);
+      return server;
+    },
+
     async stop() {
       closers.splice(0).forEach((close) => close());
+      // The app goes first: nothing may write through it once the index starts to close.
+      if (server) {
+        await server.close();
+        removeServerFile(home, pid);
+        server = null;
+      }
+      await api?.stop();
       await Promise.race([queue, sleep(3000, null, { ref: false })]);
       stopped = true;
       if (!db) return;
       if (daemonBeat(db)?.pid === pid) clearBeat(db);
       db.close();
+      db = null;
     },
   };
 }
@@ -203,6 +245,7 @@ export async function runDaemon({ env, print, exit = (code) => process.exit(code
   signals.forEach((signal) => process.once(signal, ask));
   try {
     daemon.run();
+    await daemon.serve();
   } catch (error) {
     signals.forEach((signal) => process.off(signal, ask));
     logLine(home, `daemon: failed to start (${error.code ?? error.name})`);

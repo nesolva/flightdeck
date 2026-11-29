@@ -43,13 +43,14 @@ function ghKnown(roadmap, repos, pulls) {
   return involved.filter(Boolean).every((repo) => pulls.has(repo.identity) && !pulls.get(repo.identity).error);
 }
 
-// `keptWarm`: the daemon is refreshing the caches, so a command takes what is there.
-export async function collectSignals(db, config, roadmaps, { env, home, now, debug, keptWarm = false }) {
+// `keptWarm`: the daemon is refreshing the caches, so a command takes what is there. `cacheOnly`: never call gh or
+// localci, for the app server, which lives beside the daemon that does.
+export async function collectSignals(db, config, roadmaps, { env, home, now, debug, keptWarm = false, cacheOnly = false }) {
   const repos = reposByIdentity(repoRows(db));
   const targets = ghTargets(roadmaps, repos, { now, doneHiddenDays: config.doneHiddenDays });
   const [pulls, localci] = await Promise.all([
-    fetchPulls(db, config, targets, { env, debug, keptWarm }),
-    fetchRuns(db, config, { env, keptWarm }),
+    fetchPulls(db, config, targets, { env, debug, keptWarm, cacheOnly }),
+    fetchRuns(db, config, { env, keptWarm, cacheOnly }),
   ]);
   await markLocalFailures(pulls, localci.runs, env);
   // After the fetch: linking reads the pull requests from the cache, which is empty the first time.

@@ -92,13 +92,14 @@ async function listPulls(repo, env) {
 }
 
 // Returns a Map of identity to { repo, pulls, truncated, error }. `pulls: null` means unknown.
-export async function fetchPulls(db, config, targets, { env, debug = () => {}, keptWarm = false }) {
+export async function fetchPulls(db, config, targets, { env, debug = () => {}, keptWarm = false, cacheOnly = false }) {
   const results = await pool(targets, 6, async (repo) => {
     // Without a remote there is nothing to ask about.
     if (!repo.origin) return { repo, pulls: null, truncated: false, error: null };
     const { value, error } = await cached(db, `gh:${repo.identity}`, {
       ttlMs: config.cache.ghSeconds * 1000,
       graceMs: keptWarm ? WARM_GRACE_MS : 0,
+      cacheOnly,
       fetch: () => {
         debug(`gh pr list in ${repo.path}`);
         return listPulls(repo, env);

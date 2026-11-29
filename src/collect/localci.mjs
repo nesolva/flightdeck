@@ -24,10 +24,11 @@ function failureOf(result) {
 }
 
 // Returns { runs, error }. `runs: null` means unknown.
-export async function fetchRuns(db, config, { env, keptWarm = false }) {
+export async function fetchRuns(db, config, { env, keptWarm = false, cacheOnly = false }) {
   const { value, error } = await cached(db, 'localci', {
     ttlMs: config.cache.localciSeconds * 1000,
     graceMs: keptWarm ? WARM_GRACE_MS : 0,
+    cacheOnly,
     fetch: async () => {
       const result = await run('localci', ['runs', '--all', '--json'], { env });
       if (result.code !== 0) return { error: failureOf(result) };

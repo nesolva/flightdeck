@@ -1,0 +1,54 @@
+/* A subset of the identity tokens; the board brings the whole file. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f5f7, #1c1c1e);
+  --surface: light-dark(#ffffff, #262628);
+  --ink: light-dark(#1d1d1f, #f5f5f7);
+  --ink2: light-dark(#6e6e73, #a1a1a6);
+  --line: light-dark(rgba(0, 0, 0, .08), rgba(255, 255, 255, .08));
+  --accent: light-dark(#0066cc, #4da3ff);
+  --green: light-dark(#1d7a35, #30d158);
+  --amber: light-dark(#a35200, #ffb340);
+  --orange: light-dark(#c43c00, #ff9f0a);
+  --red: light-dark(#c4241c, #ff6961);
+  --shadow: 0 1px 2px light-dark(rgba(0, 0, 0, .06), transparent), 0 8px 28px light-dark(rgba(0, 0, 0, .08), transparent);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+main { max-width: 720px; margin: 0 auto; padding: 32px 20px 48px; }
+header { padding: 0 12px; }
+h1 { margin: 0 0 16px; font-size: 22px; letter-spacing: -.01em; }
+h2 { margin: 32px 0 4px; padding: 0 12px; color: var(--ink2); font-size: 12px; font-weight: 600; }
+ul { margin: 0; padding: 0; list-style: none; }
+.warning { margin: -8px 0 16px; color: var(--ink2); }
+
+.needs { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); }
+.row { display: flex; gap: 12px; padding: 10px 12px; }
+.row + .row { border-top: 1px solid var(--line); }
+.mark { flex: 0 0 92px; color: var(--ink2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.accent { color: var(--accent); }
+.green { color: var(--green); }
+.amber { color: var(--amber); }
+.orange { color: var(--orange); }
+.red { color: var(--red); }
+.text { display: grid; min-width: 0; gap: 2px; }
+.title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needs .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+.meta { overflow: hidden; color: var(--ink2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+.quiet .row { padding-block: 8px; }
+.quiet .mark:not(.accent, .orange) { color: var(--ink2); }
+.quiet .mark { font-weight: 500; }
+.more { margin: 8px 12px 0; white-space: normal; }
+
+@media (max-width: 480px) {
+  .row { flex-direction: column; gap: 2px; }
+  .mark { flex-basis: auto; }
+}
