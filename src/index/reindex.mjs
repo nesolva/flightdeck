@@ -37,7 +37,13 @@ function taskFile(row, dir, bounds) {
   if (!full.endsWith('.md')) return null;
   const stat = statFile(full);
   if (!stat || stat.size > MAX_BYTES) return null;
-  const actual = fs.realpathSync(full);
+  let actual;
+  try {
+    actual = fs.realpathSync(full);
+  } catch {
+    // Gone between the stat and here.
+    return null;
+  }
   return bounds.some((bound) => isWithin(bound, actual)) ? { path: actual, mtime: stat.mtimeMs } : null;
 }
 
@@ -167,28 +173,45 @@ export function reindex(db, config, roots, { prune = false } = {}) {
   const scans = roots.map((root) => scanRoot(root, config.exclude));
   const repos = new Map(scans.flatMap((s) => s.repos).map((repo) => [repo.path, repo]));
   const candidates = new Map(scans.flatMap((s) => s.roadmaps).map((found) => [found.path, found]));
-  const inScope = (value) => prune || roots.some((root) => isWithin(root, value));
+  // What lies under a folder that could not be read is unknown, not gone: its rows stay.
+  const unreadableDirs = scans.flatMap((s) => s.unreadableDirs);
+  const unreadableRoots = roots.filter((root) => unreadableDirs.includes(root));
+  const inScope = (value) =>
+    (prune || roots.some((root) => isWithin(root, value))) && !unreadableDirs.some((dir) => isWithin(dir, value));
 
   return transaction(db, () => {
-    const stats = { parsed: 0, unchanged: 0, unreadable: scans.reduce((n, s) => n + s.unreadable, 0) };
+    const stats = { parsed: 0, unchanged: 0, unreadable: scans.reduce((n, s) => n + s.unreadable, 0), unreadableRoots };
     const known = new Map(db.prepare('SELECT path, mtime, parser FROM roadmaps').all().map((r) => [r.path, r]));
     const kept = new Set();
     for (const [file, found] of candidates) {
       const stat = statFile(file);
-      if (!stat || stat.size > MAX_BYTES) continue;
+      if (!stat) continue;
       const before = known.get(file);
-      const fresh = !before || before.mtime !== stat.mtimeMs || before.parser !== PARSER_VERSION;
-      if (fresh) {
+      // A roadmap already indexed that cannot be used now stays, marked, and is read again on the next run.
+      const keep = (reason) => {
+        stats.unreadable += 1;
+        if (!before) return false;
+        db.prepare('UPDATE roadmaps SET error = ?, mtime = 0 WHERE path = ?').run(reason, file);
+        return true;
+      };
+      let fresh = !before || before.mtime !== stat.mtimeMs || before.parser !== PARSER_VERSION;
+      if (stat.size > MAX_BYTES) {
+        if (!keep('too large to read (over 2 MB)')) continue;
+        fresh = false;
+      } else if (fresh) {
         let text;
         try {
           text = fs.readFileSync(file, 'utf8');
         } catch {
-          stats.unreadable += 1;
-          continue;
+          if (!keep('cannot be read (permission denied or gone)')) continue;
+          text = null;
         }
-        const parsed = parseRoadmap(text);
-        if (!parsed) continue;
-        writeRoadmap(db, file, parsed, stat.mtimeMs);
+        if (text === null) fresh = false;
+        else {
+          const parsed = parseRoadmap(text);
+          if (!parsed) continue;
+          writeRoadmap(db, file, parsed, stat.mtimeMs);
+        }
       }
       kept.add(file);
       const place = placement(found, config);

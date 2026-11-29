@@ -8,13 +8,13 @@ export function scanRoot(root, exclude) {
   const excluded = globMatcher(exclude);
   const repos = [];
   const roadmaps = [];
-  let unreadable = 0;
+  const unreadableDirs = [];
   const walk = (dir, repo) => {
     let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
-      unreadable += 1;
+      unreadableDirs.push(dir);
       return;
     }
     if (entries.some((entry) => entry.name === '.git')) {
@@ -35,5 +35,5 @@ export function scanRoot(root, exclude) {
     }
   };
   walk(root, null);
-  return { repos, roadmaps, unreadable };
+  return { repos, roadmaps, unreadable: unreadableDirs.length, unreadableDirs };
 }

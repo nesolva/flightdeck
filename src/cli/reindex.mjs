@@ -36,6 +36,7 @@ export default {
     }
     const db = await openIndex(home);
     const result = reindex(db, config, roots, { prune });
+    result.unreadableRoots.forEach((root) => ctx.warn(`root ${root} could not be read: its roadmaps were kept as they were`));
     syncDesktopRecords(db, desktopDir(ctx.env));
     result.suggestions.push(...desktopSuggestions(db));
     const ms = Math.round(performance.now() - started);

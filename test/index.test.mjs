@@ -321,3 +321,57 @@ test('a long list stops at ten lines and counts what it left out', async () => {
   assert.equal(run.lines.length, 10);
   assert.equal(run.lines.at(-1), '… 3 more: fdeck roadmaps --all');
 });
+
+const canLockFiles = process.getuid?.() !== 0;
+
+test('a root or folder that cannot be read keeps its rows, and says so', { skip: !canLockFiles && 'root ignores permissions' }, async () => {
+  const index = await indexed();
+  const before = refs(index.load());
+  const lock = (dir) => fs.chmodSync(dir, 0o000);
+  const unlock = (dir) => fs.chmodSync(dir, 0o755);
+  try {
+    lock(index.file('acme-web'));
+    const partial = index.run();
+    assert.equal(partial.unreadable, 1);
+    assert.deepEqual(refs(index.load()), before);
+    unlock(index.file('acme-web'));
+
+    lock(index.root);
+    const whole = index.run();
+    assert.deepEqual(whole.unreadableRoots, [index.root]);
+    assert.deepEqual(refs(index.load()), before);
+  } finally {
+    unlock(index.root);
+    unlock(index.file('acme-web'));
+  }
+  assert.deepEqual(index.run().unreadableRoots, []);
+});
+
+test('a roadmap that cannot be read or is too big keeps its row, marked unparsed, until it can be', { skip: !canLockFiles && 'root ignores permissions' }, async () => {
+  const index = await indexed();
+  const file = index.file('acme-docs/docs/plan/ROADMAP.md');
+  const text = fs.readFileSync(file, 'utf8');
+  const touch = () => fs.utimesSync(file, new Date(), new Date(Date.now() + 5000 + Math.random() * 1000));
+  const row = () => index.get('acme-docs/plan');
+  assert.equal(row().error, null);
+
+  fs.chmodSync(file, 0o000);
+  touch();
+  try {
+    index.run();
+    assert.match(row().error, /cannot be read/);
+  } finally {
+    fs.chmodSync(file, 0o644);
+  }
+  index.run();
+  assert.equal(row().error, null, 'read again once it can be, though its mtime did not change');
+
+  fs.writeFileSync(file, `${text}\n${'<!-- pad -->\n'.repeat(200_000)}`);
+  touch();
+  index.run();
+  assert.match(row().error, /too large/);
+  fs.writeFileSync(file, text);
+  touch();
+  index.run();
+  assert.equal(row().error, null);
+});

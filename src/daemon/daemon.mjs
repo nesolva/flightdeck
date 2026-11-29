@@ -94,7 +94,10 @@ export function createDaemon({ env = process.env, now = Date.now, notify = sendN
     const found = current.roots.map((value) => resolveRoot(value, home));
     const roots = only ?? found.filter(Boolean);
     // With a root missing (an unplugged disk, say) its rows are left alone.
-    if (roots.length) reindex(db, current, roots, { prune: !only && found.every(Boolean) });
+    if (roots.length) {
+      const result = reindex(db, current, roots, { prune: !only && found.every(Boolean) });
+      logChange('roots', result.unreadableRoots.length ? `${result.unreadableRoots.length} root(s) could not be read, rows kept` : '');
+    }
     indexed = indexedFiles(db);
   }
 
