@@ -28,10 +28,14 @@ async function removeWorktree(item, env) {
 }
 
 async function deleteBranch(item, env) {
-  if ((await refSha(item.path, `refs/heads/${item.name}`, env)) !== item.sha) throw new Error('the branch moved after the plan');
-  // `branch -D` and not `update-ref -d`: git still refuses a branch that some worktree has checked out.
-  const deleted = await git(item.path, ['branch', '-D', item.name], { env });
-  if (!deleted.ok) throw new Error('git branch -D refused');
+  const ref = `refs/heads/${item.name}`;
+  if ((await refSha(item.path, ref, env)) !== item.sha) throw new Error('the branch moved after the plan');
+  // `update-ref -d` does not look at worktrees, as `branch -D` does: a branch some worktree has checked out stays.
+  const trees = await git(item.path, ['worktree', 'list', '--porcelain'], { env });
+  if (!trees.ok || trees.out.split('\n').includes(`branch ${ref}`)) throw new Error('the branch is checked out');
+  // Only while it still points where the plan saw it: a commit made since is not dropped.
+  const deleted = await git(item.path, ['update-ref', '-d', ref, item.sha], { env });
+  if (!deleted.ok) throw new Error('the branch moved after the plan');
 }
 
 async function deleteRemote(item, env) {
