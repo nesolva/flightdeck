@@ -1,7 +1,8 @@
 // What the collectors add to the indexed roadmaps: pull requests, localci failures and sessions.
 import { settle } from '../index/query.mjs';
+import { applySnoozes } from '../index/snoozes.mjs';
 import { currentSessions } from './sessions.mjs';
-import { attachPulls, fetchPulls, ghTargets, reposByIdentity } from './gh.mjs';
+import { addSessionPull, attachPulls, fetchPulls, ghTargets, reposByIdentity, taskRepos } from './gh.mjs';
 import { branchCommits } from './git.mjs';
 import { failingSuites, fetchRuns, matchRuns } from './localci.mjs';
 import { pool } from './run.mjs';
@@ -36,18 +37,33 @@ function warnings(pulls, localci) {
   return lines;
 }
 
-export async function collectSignals(db, config, roadmaps, { env, home, now, debug }) {
+// Whether gh answered for every repo this roadmap touches.
+function ghKnown(roadmap, repos, pulls) {
+  const involved = [repos.get(roadmap.identity), ...roadmap.tasks.flatMap((task) => taskRepos(task, roadmap, repos))];
+  return involved.filter(Boolean).every((repo) => pulls.has(repo.identity) && !pulls.get(repo.identity).error);
+}
+
+// `keptWarm`: the daemon is refreshing the caches, so a command takes what is there.
+export async function collectSignals(db, config, roadmaps, { env, home, now, debug, keptWarm = false }) {
   const repos = reposByIdentity(repoRows(db));
   const targets = ghTargets(roadmaps, repos, { now, doneHiddenDays: config.doneHiddenDays });
-  const [pulls, localci, sessions] = await Promise.all([
-    fetchPulls(db, config, targets, { env, debug }),
-    fetchRuns(db, config, { env }),
-    currentSessions(db, config, { env, home, now }),
+  const [pulls, localci] = await Promise.all([
+    fetchPulls(db, config, targets, { env, debug, keptWarm }),
+    fetchRuns(db, config, { env, keptWarm }),
   ]);
   await markLocalFailures(pulls, localci.runs, env);
+  // After the fetch: linking reads the pull requests from the cache, which is empty the first time.
+  const sessions = currentSessions(db, config, { env, home, now });
   for (const roadmap of roadmaps) {
     attachPulls(roadmap, repos, pulls);
     roadmap.sessions = sessions.filter((session) => session.roadmap?.path === roadmap.path);
+    for (const session of roadmap.sessions.filter((each) => each.pull)) {
+      const task = roadmap.tasks.find((each) => each.ord === session.task.ord);
+      if (task) addSessionPull(task, session, repos, pulls);
+    }
+    roadmap.ghKnown = ghKnown(roadmap, repos, pulls);
+    roadmap.localKnown = Boolean(localci.runs) && !localci.error;
   }
+  applySnoozes(db, { roadmaps, sessions }, now);
   return { roadmaps: settle(roadmaps, config, now), repos, pulls, localci, sessions, warnings: warnings(pulls, localci) };
 }

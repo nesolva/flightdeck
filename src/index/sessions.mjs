@@ -9,7 +9,8 @@ import { transaction } from './db.mjs';
 import { desktopDir, syncDesktopRecords } from './desktop.mjs';
 import { repoResolver } from './claude-projects.mjs';
 import { readCheckout } from './git.mjs';
-import { hasOpenPr, isShipStep, linkSession } from './link.mjs';
+import { cachedOpenPulls } from '../collect/gh.mjs';
+import { hasOpenPr, isShipStep, linkSession, openPull } from './link.mjs';
 import { configProject } from './projects.mjs';
 import { loadRoadmaps } from './query.mjs';
 
@@ -90,6 +91,12 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
   const repos = db.prepare('SELECT * FROM repos').all();
   const resolve = repoResolver(repos);
   const roadmaps = loadRoadmaps(db, config, { now });
+  // Each look-up parses a repo's whole pull request list.
+  const byRepo = new Map();
+  const pullsOf = (identity) => {
+    if (!byRepo.has(identity)) byRepo.set(identity, cachedOpenPulls(db, identity));
+    return byRepo.get(identity);
+  };
 
   return rows
     .flatMap((row) => {
@@ -98,9 +105,11 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
       const title = record?.title ?? row.title;
       const where = place(row, resolve);
       let { state, reason } = currentState(row, record, { now, silentMinutes: config.silentMinutes });
-      const link = linkSession({ ...where, title }, roadmaps);
+      const pulls = where.identity ? pullsOf(where.identity) : [];
+      const link = linkSession({ ...where, title }, roadmaps, { pulls });
+      const pull = openPull(link, where, pulls);
       if (state === 'waiting' && !reason) {
-        const ready = (link && !link.probably && hasOpenPr(link.task)) || isShipStep(title);
+        const ready = (link && !link.probably && hasOpenPr(link.task, pull)) || isShipStep(title);
         reason = ready ? 'done' : 'idle';
       }
       const known = repos.find((r) => r.identity === where.identity);
@@ -121,6 +130,8 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
         task: link?.task ?? null,
         link: link?.via ?? null,
         probably: link?.probably ?? false,
+        identity: where.identity,
+        pull,
       }];
     })
     .sort(

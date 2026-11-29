@@ -1,5 +1,6 @@
 // localci runs (recon Q4): one `localci runs --all --json`, cached, matched to a branch by what its heads say.
 import { cached } from './cache.mjs';
+import { WARM_GRACE_MS } from './keeper.mjs';
 import { firstLine, run } from './run.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -23,9 +24,10 @@ function failureOf(result) {
 }
 
 // Returns { runs, error }. `runs: null` means unknown.
-export async function fetchRuns(db, config, { env }) {
+export async function fetchRuns(db, config, { env, keptWarm = false }) {
   const { value, error } = await cached(db, 'localci', {
     ttlMs: config.cache.localciSeconds * 1000,
+    graceMs: keptWarm ? WARM_GRACE_MS : 0,
     fetch: async () => {
       const result = await run('localci', ['runs', '--all', '--json'], { env });
       if (result.code !== 0) return { error: failureOf(result) };

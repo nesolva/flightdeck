@@ -22,6 +22,7 @@ export function sessionItem(session) {
     id: session.task?.tid ?? null,
     status: need,
     tool: session.tool,
+    sessionId: session.sessionId,
     title: session.title || session.branch || session.repo || session.cwd || '',
   };
 }
@@ -31,20 +32,23 @@ const finished = (session) => session.state === 'ended' || (session.state === 'w
 const failingNames = (pull) => [...(pull.checks?.failing ?? []), ...(pull.localFailing ?? []).map((s) => `localci ${s}`)];
 
 export function needsYou(roadmap) {
-  if (roadmap.error) return [];
+  // `roadmap.snoozed` and `session.snoozed` come from `applySnoozes`.
+  if (roadmap.error || roadmap.snoozed?.all) return [];
   const { ref } = roadmap;
+  const awake = (task) => !roadmap.snoozed?.tasks.has(task.tid);
   const sessions = roadmap.sessions ?? [];
   // Permission before asked, as the rule lists them.
   const asking = sessions
+    .filter((session) => !session.snoozed)
     .map(sessionItem)
     .filter(Boolean)
     .sort((a, b) => (b.status === 'permission') - (a.status === 'permission'));
 
   const rows = roadmap.tasks
-    .filter((task) => ROW_STATUSES.has(task.status))
+    .filter((task) => ROW_STATUSES.has(task.status) && awake(task))
     .map((task) => ({ priority: 2, kind: 'task', ref, id: task.tid, status: task.status, title: task.title }));
 
-  const ready = roadmap.tasks.flatMap((task) => {
+  const ready = roadmap.tasks.filter(awake).flatMap((task) => {
     const open = (task.pulls ?? []).find((pull) => pull.state === 'OPEN');
     const mine = sessions.filter((s) => s.task && s.task.ord === task.ord);
     if (task.status !== 'in progress' || !open || !mine.length || !mine.every(finished)) return [];
@@ -57,7 +61,7 @@ export function needsYou(roadmap) {
     if (pull.state !== 'OPEN' || !failingNames(pull).length || failing.has(pull.url)) return;
     failing.set(pull.url, { priority: 4, kind: 'check', ref, id, status: 'failing', pr: pull.number, checks: failingNames(pull), title });
   };
-  openRows(roadmap).forEach((task) => (task.pulls ?? []).forEach((pull) => check(pull, task.tid, task.title)));
+  openRows(roadmap).filter(awake).forEach((task) => (task.pulls ?? []).forEach((pull) => check(pull, task.tid, task.title)));
   (roadmap.releasePulls ?? []).forEach((pull) => check(pull, null, pull.title));
 
   // A finished roadmap's questions are history: it can reach `done`.

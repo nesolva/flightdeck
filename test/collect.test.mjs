@@ -388,3 +388,31 @@ test('disk counts nested worktrees once, and only ignored build folders as build
   const inner = await measureWorktree(nested, options);
   assert.ok(inner.bytes >= 8_000_000 && inner.buildBytes >= 8_000_000, String(inner.bytes));
 });
+
+test('a session reaches waiting: its question, and a pull request only gh knows makes its task ready', async () => {
+  const ws = await workspace(['| [T-02](tasks/T-02.md) Pay endpoint | acme-api | in progress | |'], { questions: [] });
+  // A pull request whose head is the worker's own branch, not the one the task file names.
+  const tools = stubTools({ pulls: [pull(2, 'claude/pay-1a2b')] });
+  const env = { PATH: tools.PATH, FLIGHTDECK_DESKTOP_SESSIONS: path.join(ws.home, 'no-desktop') };
+  const checkout = path.join(tempDir(), 'pay-1a2b');
+  ws.repo.git(0, 'worktree', 'add', '-q', '-b', 'claude/pay-1a2b', checkout);
+  const session = (id, over) => write(path.join(ws.home, 'sessions', `claude-${id}.json`), JSON.stringify({
+    tool: 'claude', sessionId: id, state: 'waiting', reason: null, pending: false, askedFlag: false,
+    since: new Date().toISOString(), lastEvent: new Date().toISOString(), cwd: checkout, title: 'T-02 Pay endpoint', ...over,
+  }));
+  const json = async (...argv) => (await fdeck(ws, env, ...argv, '--json')).lines.map((line) => JSON.parse(line));
+
+  // The first command, with nothing cached yet.
+  session('worker', {});
+  assert.partialDeepStrictEqual(await json('waiting'), [{ kind: 'ready', id: 'T-02', pr: 2 }]);
+  assert.partialDeepStrictEqual(await json('sessions'), [{ state: 'waiting', reason: 'done', task: 'T-02', pr: 2 }]);
+  assert.ok((await json('sessions')).every((s) => !('identity' in s)));
+
+  session('worker', { reason: 'asked' });
+  assert.partialDeepStrictEqual(await json('waiting'), [{ kind: 'session', status: 'asked', id: 'T-02' }]);
+
+  // A loose session outside `--root` is not that root's business.
+  session('worker', { reason: 'asked', cwd: tempDir(), title: 'Elsewhere' });
+  assert.equal((await json('waiting')).filter((item) => item.kind === 'session').length, 1);
+  assert.equal((await json('waiting', '--root', ws.root)).filter((item) => item.kind === 'session').length, 0);
+});

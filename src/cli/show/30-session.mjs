@@ -1,11 +1,10 @@
 // The sessions working on a task now.
-import { loadSessions } from '../../index/sessions.mjs';
 import { sessionObject, stateAndAge } from '../_sessions.mjs';
 import { capped, truncate } from '../_output.mjs';
 
 export default {
-  task({ db, config, now, home, env, roadmap, task, all, more }) {
-    const linked = loadSessions(db, config, { home, env, now }).filter(
+  task({ sessions, now, roadmap, task, all, more }) {
+    const linked = sessions.filter(
       (s) => s.state !== 'ended' && s.roadmap?.path === roadmap.path && s.task?.ord === task.ord,
     );
     const lines = linked.map(

@@ -1,6 +1,7 @@
 // Pull requests, through `gh pr list` (recon Q5): one call per repo with a live roadmap, cached. Only the last 100
 // are listed, so a pull request that is not there is unknown, never "not merged".
 import { cached, peek } from './cache.mjs';
+import { WARM_GRACE_MS } from './keeper.mjs';
 import { firstLine, pool, run } from './run.mjs';
 
 export const PR_LIMIT = 100;
@@ -91,12 +92,13 @@ async function listPulls(repo, env) {
 }
 
 // Returns a Map of identity to { repo, pulls, truncated, error }. `pulls: null` means unknown.
-export async function fetchPulls(db, config, targets, { env, debug = () => {} }) {
+export async function fetchPulls(db, config, targets, { env, debug = () => {}, keptWarm = false }) {
   const results = await pool(targets, 6, async (repo) => {
     // Without a remote there is nothing to ask about.
     if (!repo.origin) return { repo, pulls: null, truncated: false, error: null };
     const { value, error } = await cached(db, `gh:${repo.identity}`, {
       ttlMs: config.cache.ghSeconds * 1000,
+      graceMs: keptWarm ? WARM_GRACE_MS : 0,
       fetch: () => {
         debug(`gh pr list in ${repo.path}`);
         return listPulls(repo, env);
@@ -152,6 +154,16 @@ function pullsOfTask(task, repos, all, data) {
   );
   const complete = repos.length > 0 && repos.every((r) => data.get(r.identity)?.pulls && !data.get(r.identity).truncated);
   return { pulls: found.sort(newestOpenFirst).slice(0, 1), prKnown: found.length > 0 || complete };
+}
+
+// Adds the open pull request a linked session found to its task. The one from `data` is taken, since it carries what
+// the collectors added to it.
+export function addSessionPull(task, session, all, data) {
+  const repo = all.get(session.identity);
+  const pull = data.get(session.identity)?.pulls?.find((p) => p.url === session.pull.url);
+  if (!repo || !pull) return;
+  if (!task.pulls.some((each) => each.url === pull.url)) task.pulls.push(asPull(pull, repo));
+  task.prKnown = true;
 }
 
 // Adds `task.pulls`, `task.prKnown` and `roadmap.releasePulls`.

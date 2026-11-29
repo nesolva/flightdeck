@@ -1,3 +1,4 @@
+import { daemonBeat, isAlive } from '../collect/keeper.mjs';
 import { collectSignals } from '../collect/signals.mjs';
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
@@ -33,7 +34,8 @@ export async function readIndex(ctx) {
   const opened = await openReading(ctx);
   const { db, config, home, roots, now } = opened;
   const loaded = loadRoadmaps(db, config, { roots, now });
-  const signals = await collectSignals(db, config, loaded, { env: ctx.env, home, now, debug: ghDebug(ctx) });
+  const keptWarm = isAlive(daemonBeat(db), now);
+  const signals = await collectSignals(db, config, loaded, { env: ctx.env, home, now, debug: ghDebug(ctx), keptWarm });
   signals.warnings.forEach(ctx.warn);
   return { ...opened, ...signals };
 }

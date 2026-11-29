@@ -25,14 +25,15 @@ export function put(db, key, { value = null, error = null }, fetchedAt = Date.no
 // Calls `fetch` at most once per window for a key, across processes. `fetch` resolves to { value } or { error };
 // a failure is kept as long as a value, so a broken tool is not retried by every command. While another process
 // fetches, callers take the previous result, or wait when there is none. The write lock is never held during a fetch.
-export async function cached(db, key, { ttlMs, errorTtlMs = ttlMs, leaseMs = 30_000, fetch }) {
+// `graceMs` is for callers that need not fetch because the daemon will: an entry that old past its window will do.
+export async function cached(db, key, { ttlMs, errorTtlMs = ttlMs, leaseMs = 30_000, graceMs = 0, fetch }) {
   for (;;) {
     const claim = transaction(db, () => {
       const row = db.prepare('SELECT * FROM cache WHERE key = ?').get(key);
       const now = Date.now();
       const known = row?.fetched_at != null;
       const age = known ? now - row.fetched_at : null;
-      if (known && age >= 0 && age < (row.error === null ? ttlMs : errorTtlMs)) return { done: entry(row) };
+      if (known && age >= 0 && age < (row.error === null ? ttlMs : errorTtlMs) + graceMs) return { done: entry(row) };
       if (row?.lease_until > now) return known ? { done: entry(row) } : { busy: true };
       db.prepare(
         'INSERT INTO cache (key, lease_until) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET lease_until = excluded.lease_until',

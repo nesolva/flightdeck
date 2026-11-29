@@ -7,10 +7,23 @@ const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+\S+\s+p\d+\
 const NOT_OPEN = new Set(['merged', 'integrated', 'dropped', 'cancelled']);
 
 export const isShipStep = (title) => SHIP_STEP.test(title ?? '');
-export const hasOpenPr = (task) => task.prs.length > 0 && !NOT_OPEN.has(task.status);
+// `pull` is one only gh knows about (`openPull`): the row names none yet.
+export const hasOpenPr = (task, pull = null) => !NOT_OPEN.has(task.status) && (task.prs.length > 0 || pull !== null);
 
-// `session`: { identity, title, branch, mainCheckout }. `pulls`: open pull requests of that repo as
-// { headRefName, title, body }. Nothing collects them yet.
+// A linked session's open pull request among its repo's `pulls`: the one from the task file's branch, else the one
+// from the session's own branch (a worker's head is its worktree's branch). A weak link says nothing about either.
+export function openPull(link, session, pulls) {
+  if (!link || link.probably || NOT_OPEN.has(link.task.status)) return null;
+  const { branch, baseBranch } = link.task.detail ?? {};
+  const planned = pulls.find((p) => branch && p.headRefName === branch && (!baseBranch || p.baseRefName === baseBranch));
+  if (planned) return planned;
+  // The main checkout can sit on a release branch, whose pull request belongs to no single task.
+  if (session.mainCheckout || !session.branch) return null;
+  return pulls.find((p) => p.headRefName === session.branch) ?? null;
+}
+
+// `session`: { identity, title, branch, mainCheckout }. `pulls`: open pull requests of that repo, as the gh cache
+// holds them.
 export function linkSession(session, roadmaps, { pulls = [] } = {}) {
   if (!session.identity) return null;
   const live = roadmaps.filter((r) => r.identity === session.identity && !r.error && r.state !== 'done');
