@@ -23,10 +23,9 @@ export default {
     if (!ctx.values.forgotten) throw new CliError('branches lists forgotten ones: fdeck branches --forgotten', 2);
     const { db, config, roots, now, pulls, sessions } = await readIndex(ctx);
     const repos = await readRepos(repoRows(db), { env: ctx.env, roots });
-    const found = repos
-      .flatMap((repo) =>
-        forgottenBranches(repo, { data: pulls.get(repo.identity), sessions, now, staleDays: config.staleDays }),
-      )
+    const lists = await Promise.all(repos.map((repo) =>
+      forgottenBranches(repo, { data: pulls.get(repo.identity), sessions, now, staleDays: config.staleDays })));
+    const found = lists.flat()
       .sort((a, b) => (a.why === b.why ? b.idleDays - a.idleDays : a.why === 'merged' ? -1 : 1));
     if (ctx.values.json) {
       found.forEach((item) => ctx.json({ type: 'branch', ...item, lastCommit: new Date(item.lastCommit).toISOString() }));

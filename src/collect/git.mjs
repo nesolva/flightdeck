@@ -129,24 +129,37 @@ const isLiveOn = (session, repo, branch, worktree, now, staleDays) =>
   ((session.repo === repo.name && session.branch === branch) ||
     Boolean(worktree && !worktree.main && session.cwd && isWithin(worktree.path, session.cwd)));
 
+// Whether a merged pull request took this branch with it: its tip is the pull request's head, or came before it. A
+// head that is not here (a fork's branch of the same name) or not recorded (cached before it was asked for) proves
+// nothing. A commit made after the merge is new work.
+async function mergedByPull(repo, branch, pulls) {
+  for (const pull of pulls) {
+    if (pull.state !== 'MERGED' || !/^[0-9a-f]{40,64}$/.test(pull.headRefOid ?? '')) continue;
+    if (pull.headRefOid === branch.sha) return pull;
+    const here = await git(repo.path, ['cat-file', '-e', `${pull.headRefOid}^{commit}`]);
+    if (here.ok && (await git(repo.path, ['merge-base', '--is-ancestor', branch.sha, pull.headRefOid])).ok) return pull;
+  }
+  return undefined;
+}
+
 // A branch is forgotten when it is merged and still here, or when it has no open pull request, no commit for
 // `staleDays` and no live session. `data` is what `fetchPulls` has for this repo, if anything.
-export function forgottenBranches(repo, { data, sessions = [], now, staleDays }) {
-  return repo.branches.flatMap((branch) => {
-    if (NEVER_FORGOTTEN.has(branch.name)) return [];
+export async function forgottenBranches(repo, { data, sessions = [], now, staleDays }) {
+  const found = [];
+  for (const branch of repo.branches) {
+    if (NEVER_FORGOTTEN.has(branch.name)) continue;
     const pulls = (data?.pulls ?? []).filter((pull) => pull.headRefName === branch.name);
-    if (pulls.some((pull) => pull.state === 'OPEN')) return [];
-    // A commit made after the merge is new work, whatever the old pull request says.
-    const mergedPull = pulls.find((pull) => pull.state === 'MERGED' && branch.committed <= Date.parse(pull.mergedAt));
+    if (pulls.some((pull) => pull.state === 'OPEN')) continue;
+    const mergedPull = await mergedByPull(repo, branch, pulls);
     const worktree = repo.worktrees.find((each) => each.branch === branch.name) ?? null;
     // A branch just made from an old commit is not forgotten yet, so its creation counts as activity too.
     const idle = now - Math.max(branch.committed, branch.created ?? 0);
     let why = null;
     if (mergedPull || branch.mergedIn) why = 'merged';
     else if (idle >= staleDays * DAY && !sessions.some((s) => isLiveOn(s, repo, branch.name, worktree, now, staleDays))) why = 'stale';
-    if (!why) return [];
+    if (!why) continue;
     const listed = pulls.length > 0 || Boolean(data?.pulls && !data.truncated);
-    return [{
+    found.push({
       repo: repo.name,
       project: repo.project,
       branch: branch.name,
@@ -156,8 +169,9 @@ export function forgottenBranches(repo, { data, sessions = [], now, staleDays })
       lastCommit: branch.committed,
       idleDays: Math.floor(idle / DAY),
       worktree: worktree?.path ?? null,
-    }];
-  });
+    });
+  }
+  return found;
 }
 
 // The commits that are on `branch` and not on the default one, and the branch's tips, here and on origin.

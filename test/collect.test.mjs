@@ -240,6 +240,13 @@ test('forgotten means merged and still here, or idle with no open pull request a
   repo.branch('idle-open', 9);
   repo.branch('idle-busy', 9);
   repo.branch('recent', 1);
+  // A pull request merged what was pushed, and a commit made after that was never pushed.
+  repo.git(2, 'checkout', '-q', '-b', 'unpushed');
+  const pushed = repo.commit(2);
+  repo.commit(2);
+  repo.git(2, 'checkout', '-q', 'main');
+  repo.branch('forked', 1);
+  repo.branch('no-oid', 1);
   // None of these two has a commit of its own: main holds their tips, which does not make them merged.
   const worktree = path.join(root, 'wt-fresh');
   repo.git(0, 'worktree', 'add', '-q', '-b', 'fresh-worktree', worktree, 'old-start');
@@ -252,27 +259,35 @@ test('forgotten means merged and still here, or idle with no open pull request a
 
   const rows = [{ path: repo.dir, name: 'acme-api', identity: 'acme', project: 'Acme', main: 1 }];
   const [read] = await readRepos(rows);
+  const tip = (name) => read.branches.find((each) => each.name === name).sha;
+  const merged = (number, name, headRefOid, ago = DAY) =>
+    pull(number, name, { state: 'MERGED', mergedAt: new Date(Date.now() - ago).toISOString(), headRefOid });
   const data = {
     pulls: [
-      pull(4, 'squashed', { state: 'MERGED', mergedAt: new Date(Date.now() - DAY).toISOString() }),
+      merged(4, 'squashed', tip('squashed')),
       // Committed to after its pull request was merged.
-      pull(5, 'reused', { state: 'MERGED', mergedAt: new Date(Date.now() - 3 * DAY).toISOString() }),
+      merged(5, 'reused', 'a'.repeat(40), 3 * DAY),
       pull(6, 'idle-open'),
+      merged(7, 'unpushed', pushed),
+      // A fork's pull request with the same branch name: its head is not here.
+      merged(8, 'forked', 'f'.repeat(40)),
+      // Cached before the head was asked for.
+      merged(9, 'no-oid', undefined),
     ],
   };
   const session = (state) => ({ state, repo: 'acme-api', branch: 'idle-busy', lastEvent: new Date().toISOString() });
-  const found = (options) =>
+  const found = async (options) =>
     Object.fromEntries(
-      forgottenBranches(read, { now: Date.now(), staleDays: 3, ...options }).map((b) => [b.branch, `${b.why}${b.prUnknown ? ' ?' : ''}`]),
+      (await forgottenBranches(read, { now: Date.now(), staleDays: 3, ...options })).map((b) => [b.branch, `${b.why}${b.prUnknown ? ' ?' : ''}`]),
     );
 
-  assert.deepEqual(found({ data, sessions: [session('waiting')] }), {
+  assert.deepEqual(await found({ data, sessions: [session('waiting')] }), {
     'merged-commit': 'merged', 'merged-ff': 'merged', squashed: 'merged', idle: 'stale', 'old-start': 'stale',
   });
-  assert.equal(found({ data, sessions: [session('ended')] })['idle-busy'], 'stale');
+  assert.equal((await found({ data, sessions: [session('ended')] }))['idle-busy'], 'stale');
   // Without pull requests the idle ones still show, marked: one of them may have a pull request open.
-  assert.partialDeepStrictEqual(found({ data: { pulls: null } }), { idle: 'stale ?', 'idle-open': 'stale ?', 'merged-ff': 'merged' });
-  assert.equal(found({ data: { pulls: data.pulls, truncated: true } }).idle, 'stale ?');
+  assert.partialDeepStrictEqual(await found({ data: { pulls: null } }), { idle: 'stale ?', 'idle-open': 'stale ?', 'merged-ff': 'merged' });
+  assert.equal((await found({ data: { pulls: data.pulls, truncated: true } })).idle, 'stale ?');
 });
 
 test('a localci run matches by branch, else by a commit that is not on the default branch', async () => {

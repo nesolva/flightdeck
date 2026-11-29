@@ -6,7 +6,7 @@ import { firstLine, pool, run } from './run.mjs';
 
 export const PR_LIMIT = 100;
 const FIELDS =
-  'number,title,body,headRefName,baseRefName,state,isDraft,mergedAt,updatedAt,url,reviewDecision,statusCheckRollup';
+  'number,title,body,headRefName,headRefOid,baseRefName,state,isDraft,mergedAt,updatedAt,url,reviewDecision,statusCheckRollup';
 const FAILING = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'ERROR']);
 const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const CLOSED_ROWS = new Set(['merged', 'dropped', 'cancelled']);
