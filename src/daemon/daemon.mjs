@@ -262,22 +262,12 @@ export function createDaemon({
       }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
       closers.push(() => [scans, sessions].forEach((each) => each.stop()));
 
-      const probe = createProbe({ db, now });
-      const look = () => {
-        try {
-          if (probe()) changed();
-          logChange('probe', '');
-        } catch (error) {
-          logChange('probe', `failed (${error.code ?? error.name})`);
-        }
-      };
-      look();
-      const probing = setInterval(look, PROBE_MS);
-      closers.push(() => clearInterval(probing));
-
       const records = desktopDir(env);
-      // Without the desktop app there is no folder, and nothing to watch.
-      if (fs.existsSync(records)) {
+      let watchingRecords = false;
+      // Without the desktop app there is no folder yet: the probe looks again, so one that appears later is watched too.
+      const watchRecords = () => {
+        if (watchingRecords || !fs.existsSync(records)) return;
+        watchingRecords = true;
         const touched = batcher((files) => {
           try {
             if (files.some((file) => recordChanged(db, file))) changed();
@@ -289,7 +279,21 @@ export function createDaemon({
           if (name && RECORD.test(path.basename(name))) touched.add(path.join(records, name));
         }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
         closers.push(() => touched.stop());
-      }
+      };
+
+      const probe = createProbe({ db, now });
+      const look = () => {
+        try {
+          if (probe()) changed();
+          logChange('probe', '');
+        } catch (error) {
+          logChange('probe', `failed (${error.code ?? error.name})`);
+        }
+        watchRecords();
+      };
+      look();
+      const probing = setInterval(look, PROBE_MS);
+      closers.push(() => clearInterval(probing));
       log(`started, pid ${pid}`);
     },
 
