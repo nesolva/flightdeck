@@ -1,4 +1,4 @@
-// Claude desktop session records (recon Q1, Q3, Q7). They are the app's own undocumented files: only ever read,
+// Claude desktop session records. They are the app's own undocumented files: only ever read,
 // and anything missing or in another shape reads as unknown. Of the app's text, only the title is kept.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,7 +7,7 @@ import { repoResolver } from './claude-projects.mjs';
 import { expandHome } from './config.mjs';
 import { transaction } from './db.mjs';
 
-const RECORD = /^local_[\w-]+\.json$/;
+export const RECORD = /^local_[\w-]+\.json$/;
 
 export const desktopDir = (env) =>
   path.resolve(
@@ -96,7 +96,7 @@ const real = (dir) => {
   }
 };
 
-// Folders a session added show what it needed once, so they only suggest a project (conventions.md, Projects).
+// Folders a session added show what it needed once, so they only suggest a project.
 // `added` is the folder the session added; one in `ignored` (config `projectsIgnored`) is not suggested again.
 export function desktopSuggestions(db, ignored = []) {
   const repos = db.prepare('SELECT * FROM repos').all();

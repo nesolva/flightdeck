@@ -44,8 +44,10 @@ function ghKnown(roadmap, repos, pulls) {
 }
 
 // `keptWarm`: the daemon is refreshing the caches, so a command takes what is there. `cacheOnly`: never call gh or
-// localci, for the app server, which lives beside the daemon that does.
-export async function collectSignals(db, config, roadmaps, { env, home, now, debug, keptWarm = false, cacheOnly = false }) {
+// localci, for the app server, which lives beside the daemon that does. `reload`: reads the roadmaps again once the
+// tools have answered, for a caller whose index may be scanned meanwhile: a snooze must not be judged on old rows.
+export async function collectSignals(db, config, loaded, { env, home, now, debug, keptWarm = false, cacheOnly = false, reload }) {
+  let roadmaps = loaded;
   const repos = reposByIdentity(repoRows(db));
   const targets = ghTargets(roadmaps, repos, { now, doneHiddenDays: config.doneHiddenDays });
   const [pulls, localci] = await Promise.all([
@@ -53,6 +55,8 @@ export async function collectSignals(db, config, roadmaps, { env, home, now, deb
     fetchRuns(db, config, { env, keptWarm, cacheOnly }),
   ]);
   await markLocalFailures(pulls, localci.runs, env);
+  // From here on nothing waits, so no scan can come in between.
+  if (reload) roadmaps = reload();
   // After the fetch: linking reads the pull requests from the cache, which is empty the first time.
   const sessions = currentSessions(db, config, { env, home, now });
   for (const roadmap of roadmaps) {

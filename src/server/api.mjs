@@ -14,8 +14,8 @@ export function createApi({ db, config, env, home, now = Date.now, publish, watc
   async function build() {
     const current = config();
     const at = now();
-    const signals = await collectSignals(db, current, loadRoadmaps(db, current, { now: at }),
-      { env, home, now: at, cacheOnly: true });
+    const load = () => loadRoadmaps(db, current, { now: at });
+    const signals = await collectSignals(db, current, load(), { env, home, now: at, cacheOnly: true, reload: load });
     const data = { signals, pins: listPins(db), snoozes: listSnoozes(db) };
     const board = boardView(data, { config: current, now: at });
     // What the board does not show but a roadmap or task does.

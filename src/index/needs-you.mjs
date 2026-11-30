@@ -1,4 +1,4 @@
-// What the board puts first (conventions.md, Derived "needs you"). `priority` is the rule's number there. Pull
+// What the board puts first (the rules are numbered by `priority`). Pull
 // requests (`task.pulls`, `roadmap.releasePulls`) and sessions (`roadmap.sessions`) are added by the collectors;
 // without them only rules 2 and 5 can match.
 const ROW_STATUSES = new Set(['needs you', 'changes asked', 'blocked']);

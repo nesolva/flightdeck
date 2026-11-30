@@ -1,5 +1,5 @@
 // Ajustes: the app's appearance from GET /api/settings (theme and animated glass, applied on load and on every
-// `settings` event), and the screen #/ajustes/<panel> with its six panes, built to design/screens-2.html. Every
+// `settings` event), and the screen #/ajustes/<panel> with its six panes. Every
 // control saves on change through one queue of writes, each carrying the version the last one returned.
 import { ago, el, getJson, plural } from './dom.js';
 import { setDrift } from './drift.js';

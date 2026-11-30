@@ -227,8 +227,7 @@ export async function folderSizes(folders, env) {
 }
 
 // The folders named in `buildDirs` under a worktree, by what git says of them: `ignored` is build output; `tracked`
-// holds committed files, so it is source with a build-like name; `unignored` is neither (conventions.md, Cleanup
-// guards). Paths are absolute.
+// holds committed files, so it is source with a build-like name; `unignored` is neither. Paths are absolute.
 export async function buildFolders(worktree, { buildDirs, worktrees, env = process.env }) {
   const nested = new Set(worktrees.filter((other) => other !== worktree && isWithin(worktree, other)));
   const named = namedFolders(worktree, new Set(buildDirs), nested).map((dir) => path.relative(worktree, dir));
@@ -245,7 +244,7 @@ export async function buildFolders(worktree, { buildDirs, worktrees, env = proce
 }
 
 // The size of one worktree, without the worktrees nested in it, and of its build output: folders named in
-// `buildDirs` that git ignores (conventions.md, Cleanup guards). `build` has each folder's size.
+// `buildDirs` that git ignores. `build` has each folder's size.
 export async function measureWorktree(worktree, { buildDirs, worktrees, env = process.env }) {
   const nested = worktrees.filter((other) => other !== worktree && isWithin(worktree, other));
   // Only the outermost: its size already holds the ones nested further down.

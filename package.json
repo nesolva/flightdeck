@@ -2,21 +2,45 @@
   "name": "@nesolva/flightdeck",
   "version": "0.1.0",
   "description": "One board for your gutix roadmaps and coding-agent sessions.",
+  "keywords": [
+    "gutix",
+    "claude-code",
+    "cursor",
+    "coding-agents",
+    "agent-sessions",
+    "roadmap",
+    "cli",
+    "dashboard"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nesolva/flightdeck.git"
+  },
   "type": "module",
   "bin": {
     "fdeck": "bin/deck.mjs"
   },
   "files": [
     "bin",
-    "src"
+    "src",
+    "vendor/darwin",
+    "skill",
+    "CHANGELOG.md"
+  ],
+  "os": [
+    "darwin"
   ],
   "engines": {
     "node": ">=24"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "test": "node --test --test-reporter=dot test/",
-    "test:ui": "playwright test test/ui.spec.mjs"
+    "test": "node --test --test-reporter=dot \"test/*.test.mjs\"",
+    "test:ui": "playwright test test/ui.spec.mjs",
+    "build:menubar": "native/menubar/build.sh"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1"

@@ -1,4 +1,4 @@
-// recon Q6: did the closing message ask something? It is read in memory and never stored.
+// Did the closing message ask something? It is read in memory and never stored.
 
 const FENCE = /(```|~~~)[\s\S]*?(\1|$)/g;
 const CODE_SPAN = /`[^`\n]*`/g;

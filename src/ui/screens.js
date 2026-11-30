@@ -1,4 +1,4 @@
-// The screens: board (zoom 1), project, repo, roadmap (zoom 2) and task (zoom 3), built to design/screens.html.
+// The screens: board (zoom 1), project, repo, roadmap (zoom 2) and task (zoom 3).
 // Each returns { title, back, center, right, band, body }; app.js puts them in the window.
 import {
   DONE, NEED_WORDS, TASK_TONES, TASK_WORDS, TOOLS, age, ago, el, joinDot, plural, sessionWords,
@@ -339,7 +339,7 @@ function taskRow(task, roadmap, now) {
   row.menuTarget = {
     id: task.id.includes('.row-') ? null : task.id, pinned: task.pinned, prUrl: pull?.url ?? null, task: task.id,
     copy: task.tid ? `fdeck show ${roadmap.ref}:${task.tid}` : null,
-    // Finished rows only (T-08): an open task is closed from its own screen.
+    // Finished rows only: an open task is closed from its own screen.
     close: DONE.has(task.status) ? closeInfo(task, { roadmapTitle: roadmap.title, project: roadmap.project, repo: roadmap.repo }) : null,
   };
   row.dataset.href = hrefs.task(task.id);

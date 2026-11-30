@@ -49,10 +49,15 @@ function modifiedAt(file) {
   }
 }
 
+// Whether a session that waits on an approval or an answer has moved on. A `stat`.
+export function approvalCleared(row, written = modifiedAt(row.transcript_path)) {
+  return Boolean(row.pending) && written !== null && written > Date.parse(row.since) + RESUMED_AFTER_MS;
+}
+
 function currentState(row, record, { now, silentMinutes }) {
   let { state, reason } = row;
   const written = modifiedAt(row.transcript_path);
-  if (row.pending && written !== null && written > Date.parse(row.since) + RESUMED_AFTER_MS) {
+  if (approvalCleared(row, written)) {
     [state, reason] = ['working', null];
   }
   if (state === 'working' && written !== null) {
@@ -103,7 +108,7 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
   return rows
     .flatMap((row) => {
       const record = row.tool === 'claude' ? recordOf.get(row.session_id) : undefined;
-      // Archived in the app, or hidden by closing its task (T-08).
+      // Archived in the app, or hidden by closing its task.
       if (record?.archived || closed(row)) return [];
       const title = record?.title ?? row.title;
       const where = place(row, resolve);

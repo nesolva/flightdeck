@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or pull request makes the older run pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# macOS for both jobs: the app's server starts only there.
+jobs:
+  unit:
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest supported release and the newest stable one: bump the second when a new major ships.
+        # (`current` resolves to a pre-release.)
+        node: ['24', '26']
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --version
+      - run: npm test
+
+  smoke:
+    timeout-minutes: 20
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx playwright install chromium
+      - run: npm run test:ui
+
+  package:
+    timeout-minutes: 20
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - name: The package carries only what it should
+        run: |
+          npm pack --dry-run --json > pack.json
+          node -e '
+            const files = JSON.parse(require("fs").readFileSync("pack.json", "utf8"))[0].files.map((f) => f.path);
+            const ok = /^(bin\/|src\/|skill\/|vendor\/darwin\/|README\.md$|LICENSE$|CHANGELOG\.md$|package\.json$)/;
+            const extra = files.filter((f) => !ok.test(f));
+            if (extra.length) { console.error("not for the package:", extra.join(", ")); process.exit(1); }
+            console.log(files.length + " files");
+          '
+      # Only that it compiles and signs: another Swift version on a hosted runner need not give the same bytes.
+      - name: The menu-bar helper builds
+        run: |
+          mkdir -p "$RUNNER_TEMP/build/native"
+          cp -R native/menubar "$RUNNER_TEMP/build/native/menubar"
+          cd "$RUNNER_TEMP/build/native/menubar"
+          sh build.sh
+          codesign --verify --strict "$RUNNER_TEMP/build/vendor/darwin/fdeck-menubar"
+      - name: The committed menu-bar helper is signed
+        run: codesign --verify --strict vendor/darwin/fdeck-menubar

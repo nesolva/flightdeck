@@ -1,4 +1,4 @@
-// The Settings API (conventions.md, Settings API). Reads come from config.json, the index and the caches, never from
+// The Settings API. Reads come from config.json, the index and the caches, never from
 // a new gh or localci call. The one write patches an allowlist of keys onto config.json as the file has them, so
 // unknown and untouched keys stay as the user wrote them, and writes nothing outside the data dir.
 import { createHash, randomBytes } from 'node:crypto';
@@ -79,7 +79,7 @@ const real = (value) => {
 const inside = (child, parent) => child.startsWith(parent.endsWith(path.sep) ? parent : parent + path.sep);
 
 // `~/…` or absolute; an existing folder whose real path is inside the home folder and is not the home folder itself.
-// These bound what cleanup may delete (conventions.md, Cleanup guards).
+// These bound what cleanup may delete.
 function rootError(value, homeFolder) {
   const bad = (error, message) => new SettingsError(400, error, { field: 'roots', message });
   const expanded = value === '~' ? homeFolder : value.startsWith('~/') ? path.join(homeFolder, value.slice(2)) : value;
@@ -230,7 +230,7 @@ export function createSettings({
     };
   }
 
-  // { version, patch }: `patch` maps allowlisted keys (dotted, as in conventions.md) to their new values. Read,
+  // { version, patch }: `patch` maps allowlisted keys (dotted, as in config.json) to their new values. Read,
   // check, validate and rename happen in one synchronous run, so two writes cannot interleave.
   function write(body) {
     const { version, patch } = body;

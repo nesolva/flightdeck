@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { daemonBeat, writeBeat } from '../src/collect/keeper.mjs';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon, runDaemon } from '../src/daemon/daemon.mjs';
 import { LABEL, agentStatus, installAgent, plistPath, plistText, uninstallAgent } from '../src/daemon/launchd.mjs';
+import { startMenuBar } from '../src/daemon/menubar.mjs';
 import { notificationArgs } from '../src/daemon/osascript.mjs';
+import { recordChanged } from '../src/daemon/freshness.mjs';
 import { changesIndex } from '../src/daemon/watch.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { globMatcher } from '../src/index/glob.mjs';
@@ -449,6 +453,162 @@ test('a notify.states that is not a list falls back to the default states', asyn
   ws.session('worker', { cwd: ws.repo, title: 'T-02 Work', since: new Date(daemon.start).toISOString() });
   assert.deepEqual(await daemon.at(5), ['Asked you something: T-02 Work']);
   await daemon.stop();
+});
+
+// An event stream as the menu bar holds it: `next()` resolves on the next `board` event.
+async function boardEvents(url) {
+  const abort = new AbortController();
+  const response = await fetch(new URL('api/events', url), { signal: abort.signal });
+  const reader = response.body.getReader();
+  let waiting = null;
+  (async () => {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      if (Buffer.from(value).toString().includes('event: board')) waiting?.();
+    }
+  })().catch(() => {});
+  return { next: () => new Promise((resolve) => (waiting = resolve)), close: () => abort.abort() };
+}
+
+test('the app\'s count follows the CLI within 5 s of a change that no session file announces, while gh hangs', { timeout: 60_000 }, async () => {
+  const gh = stubGh();
+  const ws = await workspace([['T-01', 'blocked'], ['T-02', 'todo']], { gh });
+  // Something cached, as on any install that has run before.
+  await ws.waiting();
+  fs.mkdirSync(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, { recursive: true });
+  const transcript = path.join(ws.base, 'transcript.jsonl');
+  const since = new Date(Date.now() - 60_000).toISOString();
+  ws.session('approval', { state: 'permission', reason: null, pending: true, since, transcriptPath: transcript });
+  ws.session('question', { since });
+  let helperStopped = false;
+  const daemon = createDaemon({
+    env: ws.env, notify: async () => {},
+    // The helper reads server.json first thing, so it is started once that is written.
+    menuBar: ({ home }) => {
+      assert.ok(fs.existsSync(path.join(home, 'server.json')));
+      return { stop: () => (helperStopped = true) };
+    },
+  });
+  assert.equal((await daemon.open()).ok, true);
+  daemon.run();
+  const server = await daemon.serve({ isOwnPeer: async () => true });
+  const stream = await boardEvents(server.url);
+  const count = async () => (await (await fetch(new URL('api/board', server.url))).json()).needsYou.length;
+  try {
+    assert.equal(await count(), 3);
+    // Reads the board each time the stream says it moved, as the menu bar does, until it counts what is expected.
+    const follows = async (what, expected, change) => {
+      let told = stream.next();
+      const started = Date.now();
+      await change();
+      for (;;) {
+        let timer;
+        const late = new Promise((_, reject) => (timer = setTimeout(
+          () => reject(new Error(`${what}: no board with ${expected} told within 5 s`)), started + 5000 - Date.now())));
+        await Promise.race([told, late]).finally(() => clearTimeout(timer));
+        told = stream.next();
+        if ((await count()) === expected) break;
+      }
+      assert.equal((await ws.waiting()).length, expected, `${what}: fdeck waiting`);
+      // The command above writes to the index: let the daemon see that now, so it cannot stand in for the next change.
+      await sleep(1500);
+    };
+    // The same for the commands that set the test up.
+    await sleep(1500);
+    await follows('CLI snooze', 2, () => ws.fdeck('snooze', 'T-01', '1h'));
+    await follows('snooze reaching its time', 3, async () => {
+      const db = await ws.database();
+      // Past the look that sees this write, so that only the time passing can tell.
+      db.prepare('UPDATE snoozes SET until = ?').run(Date.now() + 2500);
+      db.close();
+    });
+    await follows('approval seen only in the transcript', 2, () => fs.writeFileSync(transcript, 'x'));
+    await follows('session archived in the desktop app', 1, () => write(
+      path.join(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, 'a', 'local_0a.json'),
+      { cliSessionId: 'question', title: 'Question', isArchived: true },
+    ));
+    // Last, with a tick stuck on gh for what the cache no longer covers: the scan must not wait behind it.
+    fs.writeFileSync(path.join(gh.PATH, 'gh'), '#!/bin/sh\nexec /bin/sleep 8\n');
+    (await ws.database()).exec("UPDATE cache SET fetched_at = 1 WHERE key NOT LIKE 'daemon:%'");
+    daemon.tick();
+    await sleep(1500);
+    await follows('roadmap edit while gh hangs', 2, () => ws.setRows([['T-01', 'blocked'], ['T-02', 'blocked']]));
+  } finally {
+    stream.close();
+    await daemon.stop();
+  }
+  assert.equal(helperStopped, true);
+});
+
+test('a menu-bar helper that keeps dying is started again with growing delays, never given up on, and never after stop', async () => {
+  const children = [];
+  const logged = [];
+  const waits = [];
+  let clock = 0;
+  const launch = () => {
+    const child = new EventEmitter();
+    child.killed = false;
+    child.kill = () => (child.killed = true);
+    children.push(child);
+    return child;
+  };
+  // Timers run by hand, so the delays can be read and nothing waits.
+  const later = (fn, ms) => {
+    const timer = { fn, ms, cleared: false, unref() {} };
+    waits.push(timer);
+    return timer;
+  };
+  const options = {
+    env: {}, home: '/tmp/h', log: (line) => logged.push(line), platform: 'darwin', binary: process.execPath, launch,
+    later, cancel: (timer) => { timer.cleared = true; }, now: () => clock,
+  };
+  const helper = startMenuBar(options);
+  const die = (reason = 'EACCES') => {
+    // A failed start can say both: it counts once.
+    children.at(-1).emit('error', Object.assign(new Error(), { code: reason }));
+    children.at(-1).emit('exit', 1, null);
+    waits.at(-1).fn();
+  };
+  for (let i = 0; i < 7; i += 1) die();
+  assert.equal(children.length, 8, 'it never gives up');
+  assert.deepEqual(waits.map((w) => w.ms), [2000, 10_000, 60_000, 300_000, 300_000, 300_000, 300_000]);
+  assert.equal(logged.length, 1, 'the same reason is said once');
+  clock += 120_000;
+  die('ENOENT');
+  assert.equal(waits.at(-1).ms, 2000, 'a run of a minute or more starts the delays over');
+  assert.ok(logged.at(-1).includes('ENOENT'), 'a changed reason is said again');
+  const said = logged.length;
+  die('ENOENT');
+  assert.equal(logged.length, said, 'the same reason right after is not said again');
+  clock += 120_000;
+  die('ENOENT');
+  assert.equal(logged.length, said + 1, 'after a healthy run the same reason is said again');
+  children.at(-1).emit('exit', 1, null);
+  helper.stop();
+  assert.equal(waits.at(-1).cleared, true, 'a restart waiting is cancelled');
+
+  const stopped = startMenuBar(options);
+  stopped.stop();
+  assert.equal(children.at(-1).killed, true);
+  const count = children.length;
+  children.at(-1).emit('exit', null, 'SIGTERM');
+  assert.equal(children.length, count);
+
+  startMenuBar({ ...options, binary: '/nonexistent/helper' }).stop();
+  assert.equal(children.length, count, 'an install without the helper starts nothing');
+});
+
+test('a desktop record write counts as a change only when a session of the app is indexed to show it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fd-record-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = await openIndex(dir);
+  const file = path.join(dir, 'local_1.json');
+  fs.writeFileSync(file, JSON.stringify({ cliSessionId: 's1', title: 'a title' }));
+  assert.equal(recordChanged(db, file), false, 'with no session row, no page shows the record');
+  db.prepare(`INSERT INTO sessions (tool, session_id, state, pending, asked_flag) VALUES ('claude', 's1', 'waiting', 0, 0)`).run();
+  assert.equal(recordChanged(db, file), true, 'a new record of an indexed session is news');
+  db.close();
 });
 
 test('an app server that fails to start leaves the daemon running without the app, and says so in one line', async () => {

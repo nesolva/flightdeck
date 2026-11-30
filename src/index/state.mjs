@@ -1,4 +1,4 @@
-// Roadmap states (conventions.md). Computed when read, since `stuck` depends on the current time.
+// Roadmap states. Computed when read, since `stuck` depends on the current time.
 import { needsYou } from './needs-you.mjs';
 
 const CLOSED = new Set(['merged', 'dropped', 'cancelled']);

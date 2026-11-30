@@ -1,4 +1,4 @@
-// What closing a task, or one branch, would remove, and what stays and why (conventions.md, Cleanup guards). The plan
+// What closing a task, or one branch, would remove, and what stays and why. The plan
 // is worked out from git, the index and the gh cache each time it is asked for; a run works it out again and does
 // that, and nothing else (run.mjs).
 import { createHash } from 'node:crypto';
