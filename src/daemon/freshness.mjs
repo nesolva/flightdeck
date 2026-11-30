@@ -27,7 +27,9 @@ export function createProbe({ db, now = Date.now }) {
 
 // Whether a desktop record now says something else than the index holds, about what Flightdeck reads from it. The
 // app rewrites a session's record all through its turn, mostly for things nothing here shows.
+// Records are read only when a claude session is indexed, so without one nothing shows them.
 export function recordChanged(db, file) {
+  if (!db.prepare("SELECT 1 FROM sessions WHERE tool = 'claude' LIMIT 1").get()) return false;
   const held = db.prepare('SELECT title, needs_user, archived FROM desktop_records WHERE path = ?').get(file);
   let source;
   try {

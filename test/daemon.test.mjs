@@ -12,6 +12,7 @@ import { createDaemon, runDaemon } from '../src/daemon/daemon.mjs';
 import { LABEL, agentStatus, installAgent, plistPath, plistText, uninstallAgent } from '../src/daemon/launchd.mjs';
 import { startMenuBar } from '../src/daemon/menubar.mjs';
 import { notificationArgs } from '../src/daemon/osascript.mjs';
+import { recordChanged } from '../src/daemon/freshness.mjs';
 import { changesIndex } from '../src/daemon/watch.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { globMatcher } from '../src/index/glob.mjs';
@@ -590,6 +591,18 @@ test('a menu-bar helper that keeps dying is started again with growing delays, n
 
   startMenuBar({ ...options, binary: '/nonexistent/helper' }).stop();
   assert.equal(children.length, count, 'an install without the helper starts nothing');
+});
+
+test('a desktop record write counts as a change only when a session of the app is indexed to show it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fd-record-'));
+  after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const db = await openIndex(dir);
+  const file = path.join(dir, 'local_1.json');
+  fs.writeFileSync(file, JSON.stringify({ cliSessionId: 's1', title: 'a title' }));
+  assert.equal(recordChanged(db, file), false, 'with no session row, no page shows the record');
+  db.prepare(`INSERT INTO sessions (tool, session_id, state, pending, asked_flag) VALUES ('claude', 's1', 'waiting', 0, 0)`).run();
+  assert.equal(recordChanged(db, file), true, 'a new record of an indexed session is news');
+  db.close();
 });
 
 test('an app server that fails to start leaves the daemon running without the app, and says so in one line', async () => {
