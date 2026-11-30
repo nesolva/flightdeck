@@ -14,8 +14,9 @@ import AppKit
 
 // MARK: - What it reads
 
+// A field the app stops sending, or a kind it adds, must not blank the count: only the ids are required.
 struct Item: Decodable {
-    let kind: String
+    let kind: String?
     let ref: String?
     let id: String?
     let status: String?
@@ -38,6 +39,16 @@ struct Card: Decodable {
     let repo: String?
     let updatedAt: String?
     let sessions: [Session]
+
+    enum CodingKeys: String, CodingKey { case id, repo, updatedAt, sessions }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        repo = try values.decodeIfPresent(String.self, forKey: .repo)
+        updatedAt = try values.decodeIfPresent(String.self, forKey: .updatedAt)
+        sessions = try values.decodeIfPresent([Session].self, forKey: .sessions) ?? []
+    }
 }
 
 struct Board: Decodable {
@@ -62,10 +73,14 @@ let words = [
 ]
 let tools = ["claude": "Claude Code", "cursor": "Cursor"]
 let rowLimit = 5
+// What the helper holds in memory while it reads: a server that sends more is not Flightdeck.
+let streamLimit = 1_000_000
+let boardLimit = 4_000_000
 let contextLimit = 44
 
 func word(_ item: Item) -> String {
-    let key = ["question", "check", "ready"].contains(item.kind) ? item.kind : item.status ?? item.kind
+    let kind = item.kind ?? ""
+    let key = ["question", "check", "ready"].contains(kind) ? kind : item.status ?? kind
     return words[key] ?? key
 }
 
@@ -121,6 +136,8 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
         let configuration = URLSessionConfiguration.ephemeral
         // The server is this Mac: no proxy has any business in between.
         configuration.connectionProxyDictionary = [:]
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
         // The server pings every 15 s: a stream quiet for this long is dead.
         configuration.timeoutIntervalForRequest = 40
         configuration.timeoutIntervalForResource = 365 * 24 * 60 * 60
@@ -129,7 +146,11 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
     private var stream: URLSessionDataTask?
     private var buffer = Data()
     // The server the open stream is on. Read again for every connection: its port and token change with each start.
+    // It is only taken once the stream has said `hello`, so the token goes nowhere that has not answered like the app.
     private var server: Server?
+    private var candidate: Server?
+    // A snooze that failed stays on the menu until one works: a beep alone is lost on a muted Mac.
+    private var snoozeFailed = false
     private var retry = 1.0
     private var reading = false
     private var readAgain = false
@@ -232,7 +253,10 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
                 actions.autoenablesItems = false
                 actions.addItem(entry("Abrir", #selector(open(_:)), Target(item)))
                 if let id = item.session ?? item.task ?? item.roadmap {
-                    actions.addItem(entry("Posponer 1 hora", #selector(snooze(_:)), id))
+                    // A row with only a roadmap snoozes all of its items.
+                    let wholeRoadmap = item.session == nil && item.task == nil
+                    actions.addItem(entry(wholeRoadmap ? "Posponer 1 hora (toda la hoja de ruta)" : "Posponer 1 hora",
+                                          #selector(snooze(_:)), id))
                 }
                 row.submenu = actions
                 menu.addItem(row)
@@ -243,6 +267,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
         } else {
             menu.addItem(entry("Sin conexión con Flightdeck", nil))
         }
+        if snoozeFailed { menu.addItem(entry("No se pudo posponer", nil)) }
         menu.addItem(.separator())
         menu.addItem(entry("Abrir Flightdeck", #selector(openBoard)))
         return menu
@@ -290,7 +315,10 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
 
     @objc private func snooze(_ sender: NSMenuItem) {
         guard let server, let id = sender.representedObject as? String,
-              let url = URL(string: server.origin + "/api/snooze") else { return NSSound.beep() }
+              let url = URL(string: server.origin + "/api/snooze") else {
+            snoozeFailed = true
+            return NSSound.beep()
+        }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue(server.origin, forHTTPHeaderField: "Origin")
@@ -300,6 +328,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
         http.dataTask(with: request) { _, response, _ in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             self.trace("snooze http \(status)")
+            self.snoozeFailed = status != 200
             if status != 200 { NSSound.beep() }
             self.readBoard()
         }.resume()
@@ -311,7 +340,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
         guard let found = FileManager.default.contents(atPath: home + "/server.json")
             .flatMap({ try? JSONDecoder().decode(Server.self, from: $0) }),
             let url = URL(string: found.origin + "/api/events") else { return reconnect() }
-        server = found
+        candidate = found
         buffer = Data()
         stream = http.dataTask(with: url)
         stream?.resume()
@@ -320,6 +349,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
     private func reconnect() {
         board = nil
         server = nil
+        candidate = nil
         render()
         DispatchQueue.main.asyncAfter(deadline: .now() + retry) { self.connect() }
         retry = min(retry * 2, 15)
@@ -340,13 +370,23 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard dataTask === stream else { return }
         buffer.append(data)
+        if buffer.count > streamLimit {
+            // Its completion handler starts the stream over.
+            stream?.cancel()
+            return
+        }
         var changed = false
         while let end = buffer.range(of: Data("\n\n".utf8)) {
             let frame = String(decoding: buffer[buffer.startIndex..<end.lowerBound], as: UTF8.self)
             buffer.removeSubrange(buffer.startIndex..<end.upperBound)
             // `session` events need no read of their own: a change that matters also says `board`.
             let name = frame.split(separator: "\n").first { $0.hasPrefix("event: ") }?.dropFirst(7)
-            if name == "hello" || name == "board" { changed = true }
+            if name == "hello" {
+                server = candidate
+                changed = true
+            } else if name == "board" {
+                changed = true
+            }
         }
         if changed { readBoard() }
     }
@@ -368,7 +408,7 @@ final class MenuBar: NSObject, NSApplicationDelegate, URLSessionDataDelegate {
         http.dataTask(with: URLRequest(url: url, timeoutInterval: 15)) { data, response, _ in
             self.reading = false
             let read = (response as? HTTPURLResponse)?.statusCode == 200
-                ? data.flatMap { try? JSONDecoder().decode(Board.self, from: $0) } : nil
+                ? data.flatMap { $0.count <= boardLimit ? $0 : nil }.flatMap { try? JSONDecoder().decode(Board.self, from: $0) } : nil
             if let read, self.stream != nil {
                 self.board = read
                 self.retry = 1

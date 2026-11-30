@@ -21,4 +21,6 @@ xcrun lipo -create "$tmp/arm64" "$tmp/x86_64" -output "$out"
 codesign --force --sign - --identifier com.nesolva.flightdeck.menubar "$out"
 chmod 755 "$out"
 codesign --verify --strict "$out"
+# Which source the committed binary came from: a test fails when main.swift or this script changed without a rebuild.
+shasum -a 256 main.swift build.sh > SOURCE.sha256
 echo "built $(cd "$(dirname "$out")" && pwd)/$(basename "$out"): $(xcrun lipo -archs "$out"), $(wc -c < "$out" | tr -d ' ') bytes"
