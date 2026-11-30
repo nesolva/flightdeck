@@ -184,7 +184,7 @@ test('the desktop id stays inside: the app and the CLI are told only whether som
   const board = await ws.board();
   const flags = Object.fromEntries(board.needsYou.map((item) => [item.session ?? `${item.kind} ${item.id ?? ''}`, item.openable]));
   assert.deepEqual(flags, {
-    'claude:acme-1': true, 'claude:no-record': false, 'task T-01': true, 'task T-02': false, 'question ': false,
+    'claude:acme-1': true, 'claude:no-record': false, 'task T-01': true, 'task T-02': false,
   });
   const roadmap = await ws.roadmap();
   assert.deepEqual(roadmap.tasks.map((t) => t.openable), [true, false]);
