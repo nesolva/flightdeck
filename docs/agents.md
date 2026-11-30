@@ -102,4 +102,4 @@ The skill lets the agent run the commands that only report. It snoozes, pins, in
 asked. Before `fdeck close` without `--dry-run`, or `fdeck close --merged --yes`, it shows you the full list and waits
 for your yes, because the command itself does not ask. It passes `--fingerprint` with the value the dry run ended
 with, so that what the command removes is what you approved: if anything changed in between it removes nothing and
-exits 1. It never runs `fdeck hook`.
+exits 1 (with `--merged`, a task that changed during the run is skipped and the rest go on). It never runs `fdeck hook`.

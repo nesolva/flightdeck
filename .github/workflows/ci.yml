@@ -70,3 +70,5 @@ jobs:
           cd "$RUNNER_TEMP/build/native/menubar"
           sh build.sh
           codesign --verify --strict "$RUNNER_TEMP/build/vendor/darwin/fdeck-menubar"
+      - name: The committed menu-bar helper is signed
+        run: codesign --verify --strict vendor/darwin/fdeck-menubar

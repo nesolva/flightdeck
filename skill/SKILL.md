@@ -39,6 +39,6 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
 - `fdeck close` deletes worktrees, build output and branches (also on `origin`). Always run `--dry-run` first, show
   the user the whole list (`--all`), including ignored files such as `.env` that go with a worktree, and run
   `fdeck close <task-id> --fingerprint <fp>` only after they say yes, with the fingerprint the dry run ended with. It
-  does not ask again, and removes nothing if what it would remove has changed since.
+  does not ask again, and removes nothing (with `--merged`, skips that task) if what it would remove has changed since.
 - `fdeck close --merged` only lists. Add `--yes --fingerprint <fp>` only after the user approves that list.
 - `fdeck hook` is for the installed hooks. Never run it.

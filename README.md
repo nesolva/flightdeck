@@ -128,7 +128,7 @@ fdeck close <task-id> --dry-run
 pull request merged and still has a worktree, and every task whose `Branch:` (or "Branch to integrate") branch is
 merged into the default branch and still here, with no pull request; add `--yes` to run it. A dry run ends with a
 fingerprint: pass it as `--fingerprint <value>` and the run removes nothing, and exits 1, if the plan has changed
-since.
+since; with `--merged`, a task whose plan changes during the run is skipped, the others go on, and it exits 1.
 
 The guards, in short:
 
