@@ -1,7 +1,8 @@
-// The "needs you" list, shared by `fdeck` and `fdeck waiting`.
-import { needsYou, sessionItem } from '../index/needs-you.mjs';
+// The "needs you" list, shared by `fdeck` and `fdeck waiting`, and the open questions, which are not on it.
+import { needsYou, openQuestions, sessionItem } from '../index/needs-you.mjs';
 import { isWithin } from '../index/paths.mjs';
 import { isPinned } from '../index/snoozes.mjs';
+import { conflictMark } from './_format.mjs';
 import { truncate } from './_output.mjs';
 import { shortId } from './_sessions.mjs';
 
@@ -24,10 +25,21 @@ export function needsList(roadmaps, sessions, roots = [], pins = null, annotate 
   return [...linked, ...loose].sort((a, b) => rank(a) - rank(b) || b.updated - a.updated).map(({ updated, ...item }) => item);
 }
 
+// One per roadmap with open questions, the last one to change first. With `pins`, only what a pin covers.
+export function questionList(roadmaps, pins = null, annotate = (found) => found) {
+  return [...roadmaps]
+    .sort((a, b) => b.updated - a.updated)
+    .flatMap((roadmap) => {
+      const found = openQuestions(roadmap);
+      return found && (!pins || isPinned(pins, {}, roadmap.path)) ? [annotate(found, roadmap)] : [];
+    });
+}
+
+export const questionLine = ({ ref, count, title }) => `question   ${ref}  ${count} open: ${truncate(title, 70)}`;
+
 const target = (item) => (item.ref ? `${item.ref}${item.id ? `:${item.id}` : ''}` : 'no task');
 
-export function needsLine(item) {
-  if (item.kind === 'question') return `question   ${item.ref}  ${item.count} open: ${truncate(item.title, 70)}`;
+function itemText(item) {
   const head = `${item.status.padEnd(9)}  ${target(item)}`;
   if (item.kind === 'session') return `${head}  ${item.tool} ${shortId(item.sessionId)}: ${truncate(item.title, 60)}`;
   if (item.kind === 'ready') return `${head}  PR #${item.pr} open, ready to integrate  ${truncate(item.title, 40)}`;
@@ -37,3 +49,5 @@ export function needsLine(item) {
   }
   return `${head}  ${truncate(item.title, 70)}`;
 }
+
+export const needsLine = (item) => `${itemText(item)}${conflictMark(item.conflict)}`;

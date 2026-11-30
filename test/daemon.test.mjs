@@ -183,11 +183,75 @@ test('losing gh never wakes a change snooze; a check that starts failing does', 
   assert.deepEqual(await ws.waiting(), ['failing T-02']);
 });
 
+test('losing gh shows no conflict, notifies nothing more, repeats nothing and wakes no snooze', async () => {
+  const gh = stubGh();
+  gh.set([pull(1, 'feat/T-01'), pull(2, 'feat/T-02', ['lint'])]);
+  const ws = await workspace([['T-01', 'blocked'], ['T-02', 'todo']], { gh });
+  write(path.join(ws.home, 'config.json'), { roots: [ws.root], notify: { states: ['blocked', 'failing'], afterMinutes: 5 } });
+  const conflicts = async () =>
+    (await ws.fdeck('show', 'acme-api/plan', '--json')).lines.map(JSON.parse)
+      .filter((o) => o.type === 'task-row').map((o) => o.conflict);
+  assert.deepEqual(await conflicts(), ['open', 'open']);
+  const daemon = await daemonAt(ws);
+  assert.deepEqual(await daemon.at(0), []);
+  assert.deepEqual((await daemon.at(5)).sort(), ['A task is blocked: Work T-01', 'Failing check: Work T-02']);
+  await ws.fdeck('snooze', 'T-01', 'change');
+
+  const asleep = async () => (await ws.fdeck('snoozed')).code === 0;
+  gh.broken(true);
+  await ws.forgetCache();
+  assert.deepEqual(await conflicts(), [null, null]);
+  assert.deepEqual(await daemon.at(6), []);
+  assert.deepEqual(await daemon.at(30), []);
+  assert.equal(await asleep(), true);
+  gh.broken(false);
+  await ws.forgetCache();
+  assert.deepEqual(await conflicts(), ['open', 'open']);
+  assert.deepEqual(await daemon.at(40), []);
+  assert.equal(await asleep(), true);
+  await daemon.stop();
+});
+
+test('waiting --questions lists one line per roadmap with open questions, which nothing else counts', async () => {
+  const ws = await workspace([['T-01', 'todo']], { questions: ['Which gateway?', 'Who signs off?'] });
+  const ideas = path.join(ws.repo, 'docs', 'ideas', 'ROADMAP.md');
+  write(ideas, roadmapText([['B-01', 'todo']], ['Which region first?']));
+  await ws.fdeck('reindex');
+
+  // Only questions are left: nothing waits on you.
+  assert.deepEqual(await ws.fdeck('waiting', '--json'), { code: 3, out: '', lines: [] });
+  assert.deepEqual((await ws.fdeck('waiting')).lines, ['nothing is waiting on you']);
+  assert.deepEqual((await ws.fdeck()).lines, ['nothing needs you and nothing is in flight']);
+
+  const questions = async (...argv) => {
+    const { code, lines } = await ws.fdeck('waiting', '--questions', '--json', ...argv);
+    return { code, listed: lines.map(JSON.parse).sort((a, b) => a.ref.localeCompare(b.ref)) };
+  };
+  const plan = { type: 'question', ref: 'acme-api/plan', count: 2, title: 'Which gateway?' };
+  const other = { type: 'question', ref: 'acme-api/ideas', count: 1, title: 'Which region first?' };
+  assert.deepEqual(await questions(), { code: 0, listed: [other, plan] });
+  assert.deepEqual((await ws.fdeck('waiting', '--questions')).lines.sort(), [
+    'question   acme-api/ideas  1 open: Which region first?', 'question   acme-api/plan  2 open: Which gateway?',
+  ]);
+  // With something waiting too, they still come apart: neither list has the other's lines.
+  ws.session('aaaaaaaa-loose', { state: 'permission', reason: null });
+  assert.deepEqual(await ws.waiting(), ['permission aaaaaaaa-loose']);
+  assert.deepEqual(await questions(), { code: 0, listed: [other, plan] });
+
+  await ws.fdeck('pin', 'acme-api/ideas');
+  assert.deepEqual(await questions('--focus'), { code: 0, listed: [other] });
+  await ws.fdeck('snooze', 'acme-api/ideas', '1h');
+  assert.deepEqual(await questions(), { code: 0, listed: [plan] });
+  await ws.fdeck('snooze', 'acme-api/plan', '1h');
+  assert.deepEqual(await questions(), { code: 3, listed: [] });
+  assert.deepEqual((await ws.fdeck('waiting', '--questions')).lines, ['no open questions']);
+});
+
 test('a session or roadmap snooze covers its sessions, and the focus filter lists only what is pinned', async () => {
-  const ws = await workspace(undefined, { questions: ['Which gateway?'] });
+  const ws = await workspace();
   ws.session('aaaaaaaa-linked', { cwd: ws.repo, title: 'T-02 Work' });
   ws.session('bbbbbbbb-loose', { state: 'permission', reason: null });
-  const everything = ['permission bbbbbbbb-loose', 'asked T-02', 'blocked T-01', 'question -'];
+  const everything = ['permission bbbbbbbb-loose', 'asked T-02', 'blocked T-01'];
   assert.deepEqual(await ws.waiting(), everything);
   // The lists show enough of a session id to snooze it by.
   assert.match((await ws.fdeck('waiting')).out, /claude bbbbbbbb: /);
@@ -207,7 +271,7 @@ test('a session or roadmap snooze covers its sessions, and the focus filter list
 
   // A task snooze takes its session with it; a roadmap snooze takes everything, the bare board's line included.
   await ws.fdeck('snooze', 'T-02', '1h');
-  assert.deepEqual(await ws.waiting(), ['permission bbbbbbbb-loose', 'blocked T-01', 'question -']);
+  assert.deepEqual(await ws.waiting(), ['permission bbbbbbbb-loose', 'blocked T-01']);
   await ws.fdeck('snooze', 'acme-api/plan', '1h');
   assert.deepEqual(await ws.waiting(), ['permission bbbbbbbb-loose']);
   assert.doesNotMatch((await ws.fdeck()).out, /acme-api\/plan/);
