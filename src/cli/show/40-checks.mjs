@@ -2,23 +2,33 @@
 import { firstFailure } from '../../collect/localci.mjs';
 import { runScope, runSeconds, taskRuns } from '../../collect/task-runs.mjs';
 import { truncate } from '../_output.mjs';
+import { localTime } from '../_time.mjs';
 
 const REVIEW = { APPROVED: 'approved', CHANGES_REQUESTED: 'changes requested', REVIEW_REQUIRED: 'review required' };
 
-function pullLine(pull) {
-  if (pull.state === 'UNKNOWN') return `PR #${pull.number} unknown`;
-  const { passed, failing, pending } = pull.checks;
-  const checks = [
+// The checks of a pull request that is no longer open are history: none is listed.
+function checksText({ passed, failing, pending, notStarted = [] }) {
+  const parts = [
     failing.length && `${failing.length} failing: ${truncate(failing.join(', '), 60)}`,
+    notStarted.length && `${notStarted.length} never started: ${truncate(notStarted.join(', '), 60)}`,
     pending && `${pending} pending`,
     passed && `${passed} passed`,
   ].filter(Boolean);
+  return `checks: ${parts.join(', ') || 'none'}`;
+}
+
+// `asOf` marks what gh said before it started to fail.
+function pullLine(pull) {
+  if (pull.state === 'UNKNOWN') return `PR #${pull.number} unknown`;
   return [
     `PR #${pull.number} ${pull.state.toLowerCase()}${pull.isDraft ? ' (draft)' : ''}`,
-    `checks: ${checks.join(', ') || 'none'}`,
+    pull.state === 'OPEN' && checksText(pull.checks),
     REVIEW[pull.reviewDecision] && `review: ${REVIEW[pull.reviewDecision]}`,
+    pull.asOf && `as of ${localTime(pull.asOf)}`,
   ].filter(Boolean).join(' · ');
 }
+
+const published = ({ identity, body, viaSession, ...pull }) => pull;
 
 function duration(each) {
   const seconds = runSeconds(each);
@@ -31,11 +41,12 @@ export default {
     const { db, config, env, task, localci } = ctx;
     const lines = task.pulls.map(pullLine);
     if (!lines.length) lines.push(task.prKnown ? 'PR none found' : 'PR unknown');
-    const pulls = task.pulls.map(({ identity, body, ...pull }) => pull);
-    if (!localci.runs) return { lines: [...lines, 'localci unknown'], data: { pulls, localci: 'unknown' } };
+    lines.push(...task.stalePulls.map(pullLine));
+    const data = { pulls: task.pulls.map(published), stalePulls: task.stalePulls.map(published) };
+    if (!localci.runs) return { lines: [...lines, 'localci unknown'], data: { ...data, localci: 'unknown' } };
 
     const [found] = await taskRuns(ctx);
-    if (!found) return { lines: [...lines, 'localci: no run for its branch'], data: { pulls, localci: null } };
+    if (!found) return { lines: [...lines, 'localci: no run for its branch'], data: { ...data, localci: null } };
     const scope = runScope(found);
     const failed = found.state === 'failed';
     const failure = failed ? await firstFailure(db, config, found.id, { env }) : null;
@@ -54,7 +65,7 @@ export default {
     return {
       lines,
       data: {
-        pulls,
+        ...data,
         localci: {
           id: found.id, suite: found.suite, kind: found.kind, state: found.state, scope, seconds,
           tests: found.tests ?? null, passed: found.passed ?? null, failed: found.failed ?? null,
