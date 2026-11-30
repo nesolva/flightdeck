@@ -2,11 +2,15 @@
 // read makes the roadmap `unparsed`, with the reason.
 
 // Bump when the parsed shape changes, so reindex re-reads files whose mtime did not move.
-export const PARSER_VERSION = 1;
+export const PARSER_VERSION = 2;
 
 const PHASES_HEADING = /^phases and tasks\b/i;
-const TASK_ID = /^[A-Z][A-Z0-9]{0,5}-\d+[a-z]?$/;
-const BARE_TASK_ID = /^([A-Z][A-Z0-9]{0,5}-\d+[a-z]?)(?=$|[\s:.,])[\s:.]*(.*)$/;
+// What a task id looks like, wherever one is read: a table row, a session title, a pull request.
+export const ID_PATTERN = '[A-Z][A-Z0-9]{0,5}-\\d+[a-z]?';
+const TASK_ID = new RegExp(`^${ID_PATTERN}$`);
+const BARE_TASK_ID = new RegExp(`^(${ID_PATTERN})(?=$|[\\s:.,])[\\s:.]*(.*)$`);
+// Older roadmaps write the release line as text; today's write it as a comment.
+const RELEASE_LINE = /^Release PR:/;
 const LINK = /\[([^\]]*)\]\(([^)\s]+)\)/g;
 const KNOWN_STATUSES = [
   'changes asked',
@@ -203,7 +207,8 @@ function listItems(lines) {
   return items.map(squash);
 }
 
-const isOpenQuestion = (item) => item !== '' && !/^(none\b|n\/a\b|—$|<|~~.*~~\W*$|\[[xX]\])/i.test(item);
+// A struck question is closed even when the reason it was closed follows.
+const isOpenQuestion = (item) => item !== '' && !/^(none\b|n\/a\b|—$|<|~~(?!\s).*?~~|\[[xX]\])/i.test(item);
 
 function firstParagraph(lines) {
   const paragraph = [];
@@ -294,7 +299,10 @@ export function parseRoadmap(text) {
     plan,
     planPath,
     goal: firstParagraph(sectionNamed(/^goal\b/i)),
-    releases: comments.filter((comment) => /^release\b/i.test(comment)),
+    releases: [
+      ...comments.filter((comment) => /^release\b/i.test(comment)),
+      ...phasesSection.lines.filter((line) => RELEASE_LINE.test(line.text)).map((line) => squash(line.text)),
+    ],
     phases: [...new Set(tasks.map((task) => task.phase).filter(Boolean))],
     tasks: error ? [] : tasks,
     questions: listItems(sectionNamed(/^open questions\b/i)).filter(isOpenQuestion),
