@@ -57,6 +57,13 @@ function report(ctx, plan, result) {
   capped(lines, { all: ctx.values.all, limit: 9, more: `${ctx.typed} --all` }).forEach(ctx.print);
 }
 
+function skipped(ctx, plan) {
+  if (ctx.values.json) {
+    ctx.json({ type: 'close', task: plan.label, dryRun: false, removing: plan.items.length, kept: plan.kept.length,
+      bytes: plan.bytes, freed: 0, ok: false, skipped: true, fingerprint: plan.fingerprint });
+  } else ctx.print(`not closed ${plan.label}: its plan changed during the run; run --dry-run again`);
+}
+
 // The tasks `--merged` closes: a merged pull request and a worktree still there for it, or, with or without one, a
 // branch its task file names that is merged into the default branch and still here.
 async function mergedTargets(index, context) {
@@ -118,6 +125,7 @@ export default {
       log: () => {} };
 
     const expected = ctx.values.fingerprint;
+    if (expected !== undefined && !expected.trim()) throw new CliError('--fingerprint needs the fingerprint a --dry-run ended with', 2);
     let targets;
     let listed = null;
     if (merged) {
@@ -158,7 +166,13 @@ export default {
         continue;
       }
       const { changed, plan, result } = await closeTarget(target, context, expected ? { expect: planned?.fingerprint ?? expected } : {});
-      if (changed) throw new CliError(STALE);
+      if (changed && !planned) throw new CliError(STALE);
+      if (changed) {
+        // The list was approved as a whole and still holds; this one task no longer is what it showed.
+        skipped(ctx, plan);
+        code = 1;
+        continue;
+      }
       report(ctx, plan, plan.items.length ? result : undefined);
       if (!result.ok) code = 1;
       else if (plan.items.length && code !== 1) code = 0;
