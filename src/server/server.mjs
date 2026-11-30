@@ -63,7 +63,8 @@ async function readBody(req) {
   return value;
 }
 
-// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), ready() }. The token is new on every start.
+// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), open(body), ready() }.
+// The token is new on every start.
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
 // `isOwnPeer`: whether a connection comes from this user (peer.mjs). `settings`: the Settings API (settings.mjs).
 export async function startServer({
@@ -117,6 +118,7 @@ export async function startServer({
     ['/api/snooze', (body) => api.snooze(body)],
     ['/api/pin', (body) => api.pin(body)],
     ['/api/close', (body) => api.close(body)],
+    ['/api/open', (body) => api.open(body)],
     ...(settings ? [['/api/settings', (body) => settings.write(body)], ['/api/daemon/restart', () => settings.restart()]] : []),
   ]);
 
@@ -125,7 +127,10 @@ export async function startServer({
     if (req.method === 'POST' && WRITES.has(pathname)) {
       return sendJson(res, 200, await WRITES.get(pathname)(await readBody(req)));
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+    // Opening has no read, and says so.
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || pathname === '/api/open') {
+      throw new HttpError(405, 'method not allowed');
+    }
     if (pathname === '/api/events') return stream(req, res);
     // `/index.html` too, so the template is never served with its placeholders.
     if (pathname === '/' || pathname === '/index.html') return send(res, 200, TYPES.html, page());
