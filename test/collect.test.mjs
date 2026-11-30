@@ -608,10 +608,10 @@ test('a pull request only a session found is marked as such, and show never prin
 });
 
 // A check run that failed after `seconds`, as job `jobId` of run `runId`.
-const quick = (name, seconds, runId, jobId, { slug = 'acme/acme-api' } = {}) => ({
+const quick = (name, seconds, runId, jobId) => ({
   ...check(name, 'FAILURE', '2026-01-01T00:00:00.000Z'),
   completedAt: new Date(Date.parse('2026-01-01T00:00:00Z') + seconds * 1000).toISOString(),
-  detailsUrl: `https://github.com/${slug}/actions/runs/${runId}/job/${jobId}`,
+  detailsUrl: `https://github.com/acme/acme-api/actions/runs/${runId}/job/${jobId}`,
 });
 const jobOf = (id, steps = []) => ({ id, status: 'completed', steps });
 
@@ -624,7 +624,7 @@ test('a check that never started is told apart from a failure, asking about each
     quick('unanswered', 2, 2, 21),
     quick('slow', 11, 3, 31),
     quick('at-the-limit', 10, 4, 41),
-    quick('elsewhere', 2, 5, 51, { slug: 'globex/globex-api' }),
+    { ...quick('elsewhere', 2, 5, 51), detailsUrl: 'https://github.com/globex/globex-api/actions/runs/5/job/51' },
     check('no-link', 'FAILURE', '2026-01-01T00:00:00Z'),
   ];
   const tools = stubGhRuns(
