@@ -540,9 +540,11 @@ test('the app\'s count follows the CLI within 5 s of a change that no session fi
   assert.equal(helperStopped, true);
 });
 
-test('a menu-bar helper that keeps dying is started again a few times, and never after stop', async () => {
+test('a menu-bar helper that keeps dying is started again with growing delays, never given up on, and never after stop', async () => {
   const children = [];
   const logged = [];
+  const waits = [];
+  let clock = 0;
   const launch = () => {
     const child = new EventEmitter();
     child.killed = false;
@@ -550,27 +552,44 @@ test('a menu-bar helper that keeps dying is started again a few times, and never
     children.push(child);
     return child;
   };
-  const options = { env: {}, home: '/tmp/h', log: (line) => logged.push(line), platform: 'darwin', binary: process.execPath, launch, restartMs: 1 };
+  // Timers run by hand, so the delays can be read and nothing waits.
+  const later = (fn, ms) => {
+    const timer = { fn, ms, cleared: false, unref() {} };
+    waits.push(timer);
+    return timer;
+  };
+  const options = {
+    env: {}, home: '/tmp/h', log: (line) => logged.push(line), platform: 'darwin', binary: process.execPath, launch,
+    later, cancel: (timer) => { timer.cleared = true; }, now: () => clock,
+  };
   const helper = startMenuBar(options);
-  for (let i = 0; i < 6; i += 1) {
+  const die = (reason = 'EACCES') => {
     // A failed start can say both: it counts once.
-    children.at(-1)?.emit('error', Object.assign(new Error(), { code: 'EACCES' }));
-    children.at(-1)?.emit('exit', 1, null);
-    await sleep(15);
-  }
-  assert.equal(children.length, 4, 'the first start and three more');
-  assert.match(logged.at(-1), /not starting it again/);
+    children.at(-1).emit('error', Object.assign(new Error(), { code: reason }));
+    children.at(-1).emit('exit', 1, null);
+    waits.at(-1).fn();
+  };
+  for (let i = 0; i < 7; i += 1) die();
+  assert.equal(children.length, 8, 'it never gives up');
+  assert.deepEqual(waits.map((w) => w.ms), [2000, 10_000, 60_000, 300_000, 300_000, 300_000, 300_000]);
+  assert.equal(logged.length, 1, 'the same reason is said once');
+  clock += 120_000;
+  die('ENOENT');
+  assert.equal(waits.at(-1).ms, 2000, 'a run of a minute or more starts the delays over');
+  assert.ok(logged.at(-1).includes('ENOENT'), 'a changed reason is said again');
+  children.at(-1).emit('exit', 1, null);
   helper.stop();
+  assert.equal(waits.at(-1).cleared, true, 'a restart waiting is cancelled');
 
   const stopped = startMenuBar(options);
   stopped.stop();
   assert.equal(children.at(-1).killed, true);
+  const count = children.length;
   children.at(-1).emit('exit', null, 'SIGTERM');
-  await sleep(15);
-  assert.equal(children.length, 5);
+  assert.equal(children.length, count);
 
   startMenuBar({ ...options, binary: '/nonexistent/helper' }).stop();
-  assert.equal(children.length, 5, 'an install without the helper starts nothing');
+  assert.equal(children.length, count, 'an install without the helper starts nothing');
 });
 
 test('an app server that fails to start leaves the daemon running without the app, and says so in one line', async () => {

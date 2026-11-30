@@ -6,24 +6,26 @@ import { fileURLToPath } from 'node:url';
 import { nodePath, scriptPath } from '../hooks/install.mjs';
 
 export const HELPER = fileURLToPath(new URL('../../vendor/darwin/fdeck-menubar', import.meta.url));
-const RESTARTS = 3;
 // A helper that ran this long before it left was not failing to start.
 const STEADY_MS = 60_000;
-const RESTART_MS = 2000;
+// A helper that keeps failing is tried again ever more slowly, never given up on: whatever broke it (a file moved by
+// an upgrade, a login item still starting) may be fixed later, and a retry every few minutes costs nothing.
+const DELAYS = [2000, 10_000, 60_000, 300_000];
 
 // Returns { stop() }. Without a helper there is simply no menu bar: nothing here may take the daemon down.
 export function startMenuBar({
-  env, home, log, platform = process.platform, binary = HELPER, launch = spawn, restartMs = RESTART_MS,
-  node = nodePath(), script = scriptPath(),
+  env, home, log, platform = process.platform, binary = HELPER, launch = spawn, delays = DELAYS,
+  later = setTimeout, cancel = clearTimeout, now = Date.now, node = nodePath(), script = scriptPath(),
 }) {
   let child = null;
   let timer = null;
   let stopped = false;
   let failures = 0;
+  let lastWhy = null;
   const handle = {
     stop() {
       stopped = true;
-      clearTimeout(timer);
+      if (timer) cancel(timer);
       child?.kill();
       child = null;
     },
@@ -35,20 +37,17 @@ export function startMenuBar({
   }
 
   function start() {
-    const startedAt = Date.now();
+    const startedAt = now();
     let over = false;
     // A failed start can report `error` and then `exit`: it counts once.
     const gone = (why) => {
       if (over || stopped) return;
       over = true;
       child = null;
-      failures = Date.now() - startedAt >= STEADY_MS ? 1 : failures + 1;
-      if (failures > RESTARTS) {
-        log(`menubar: ${why}; not starting it again`);
-        return;
-      }
-      log(`menubar: ${why}; starting it again`);
-      timer = setTimeout(start, restartMs);
+      failures = now() - startedAt >= STEADY_MS ? 1 : failures + 1;
+      if (why !== lastWhy) log(`menubar: ${why}; starting it again`);
+      lastWhy = why;
+      timer = later(start, delays[Math.min(failures, delays.length) - 1]);
       timer.unref();
     };
     try {
