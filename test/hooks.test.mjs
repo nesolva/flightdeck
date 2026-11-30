@@ -10,7 +10,7 @@ import { main } from '../src/cli/_main.mjs';
 import { hookCommand, nodePath, planInstall, quietTools, recordInstall, writeSettings } from '../src/hooks/install.mjs';
 import { asksQuestion } from '../src/hooks/question.mjs';
 import { runHook } from '../src/hooks/run.mjs';
-import { linkSession } from '../src/index/link.mjs';
+import { isShipStep, linkSession } from '../src/index/link.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/deck.mjs', import.meta.url));
 const MINUTE = 60 * 1000;
@@ -361,7 +361,7 @@ const taskFile = (id, branch) => `# ${id}: Work\n\n- **Branch:** ${branch}\n\n##
 
 // Two repos with real git files: `acme-api` (a main checkout on main, and a worktree the app named itself) and
 // `acme-web`, which no roadmap covers.
-async function board() {
+async function board({ rows = [] } = {}) {
   const base = tempDir();
   const root = path.join(base, 'projects');
   const api = path.join(root, 'acme-api');
@@ -381,6 +381,7 @@ async function board() {
   const plan = path.join(api, 'docs', 'features', 'checkout');
   write(path.join(plan, 'ROADMAP.md'), roadmap([
     row('T-01', 'todo'), row('T-02', 'in progress'), row('T-03', 'todo', '[#7](https://git.example.com/acme/acme-api/pull/7)'),
+    ...rows,
   ]));
   for (const [id, branch] of [['T-01', 'feat/one'], ['T-02', 'feat/two'], ['T-03', 'feat/three']]) {
     write(path.join(plan, 'tasks', `${id}.md`), taskFile(id, branch));
@@ -413,7 +414,7 @@ async function board() {
 }
 
 test('links a session by title, then branch, then the main checkout, else leaves it loose', async () => {
-  const b = await board();
+  const b = await board({ rows: [row('AB-12', 'todo')] });
   const wt = b.worktree('pay-1a2b', 'claude/pay-1a2b');
   // Title beats a branch that says otherwise.
   b.session('title', { cwd: b.worktree('by-title', 'feat/two'), title: 'T-01 Work' });
@@ -429,6 +430,9 @@ test('links a session by title, then branch, then the main checkout, else leaves
   // A removed worktree still sits inside the main checkout's folder, but is not it.
   b.session('removed', { cwd: path.join(b.api, '.claude', 'worktrees', 'gone') });
   b.session('elsewhere', { cwd: b.web, title: 'T-01 Work' });
+  // An id with its own prefix links only when a row has it.
+  b.session('prefixed', { cwd: wt, title: 'AB-12 Work' });
+  b.session('norow', { cwd: wt, title: 'AB-13 Work' });
 
   const sessions = await b.list();
   const links = Object.fromEntries(Object.entries(sessions).map(([id, s]) => [id, [s.task, s.link, s.probably]]));
@@ -440,6 +444,8 @@ test('links a session by title, then branch, then the main checkout, else leaves
     checkout: ['T-02', 'checkout', true],
     removed: [null, null, false],
     elsewhere: [null, null, false],
+    prefixed: ['AB-12', 'title', false],
+    norow: [null, null, false],
   });
   assert.equal(sessions.elsewhere.project, 'acme-web');
 });
@@ -456,6 +462,14 @@ test('a repeated task id or branch links nothing, and an open pull request that 
   const pulls = [{ headRefName: 'claude/other', title: 'Retries', body: 'Implements T-04.' }];
   assert.equal(linkSession(worker, one, { pulls }).via, 'pr');
   assert.equal(linkSession(worker, [{ ...one[0], state: 'done' }], { pulls }), null);
+
+  const lettered = [live(task('M-02a', 'feat/planned'))];
+  const naming = (id) => [{ headRefName: 'claude/other', title: 'Retries', body: `Implements ${id}.` }];
+  assert.equal(linkSession(worker, lettered, { pulls: naming('M-02a') }).task.tid, 'M-02a');
+  assert.equal(linkSession(worker, lettered, { pulls: naming('M-02b') }), null);
+  assert.equal(linkSession(worker, lettered, { pulls: naming('M-02') }), null);
+
+  assert.equal(isShipStep('dispatch acme p1b: T-01, T-02'), true);
 });
 
 test('silent, cleared approvals and the reason of a finished turn are worked out when read', async () => {

@@ -1,8 +1,11 @@
 // Which task a session is working on. First match wins.
+import { ID_PATTERN } from './parse.mjs';
 
-const TITLE_TASK = /^\s*(T-\d+)\b/;
+const TITLE_TASK = new RegExp(`^\\s*(${ID_PATTERN})\\b`);
+// An id links only when a row has it, so a look-alike such as `UTF-8` names nothing.
+const NAMED_TASK = new RegExp(`\\b${ID_PATTERN}\\b`, 'g');
 // gutix:ship renames its own sessions `<Mode> <slug> p<n>: <tasks>`.
-const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+\S+\s+p\d+\b/i;
+const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+\S+\s+p\d+[a-z]?\b/i;
 // A row in one of these has no open pull request any more.
 const NOT_OPEN = new Set(['merged', 'integrated', 'dropped', 'cancelled']);
 
@@ -42,7 +45,7 @@ export function linkSession(session, roadmaps, { pulls = [] } = {}) {
     if (byBranch) return byBranch;
     const named = new Set(
       pulls.filter((pr) => pr.headRefName === session.branch)
-        .flatMap((pr) => `${pr.title}\n${pr.body}`.match(/\bT-\d+\b/g) ?? []),
+        .flatMap((pr) => `${pr.title}\n${pr.body}`.match(NAMED_TASK) ?? []),
     );
     const byPull = only(tasks.filter(({ task }) => named.has(task.tid)), 'pr');
     if (byPull) return byPull;

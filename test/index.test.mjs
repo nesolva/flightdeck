@@ -112,8 +112,54 @@ test('marks a task table it cannot read as unparsed instead of guessing', () => 
   assert.equal(parseRoadmap(fixture('acme-api/.planning/ROADMAP.md')), null);
 });
 
+test('a struck question is closed, whatever follows it, and an open one stays', () => {
+  const text = [
+    '## Open questions',
+    '- ~~Which carrier ships first?~~ Cerrada: the local one.',
+    '- ~~a~~',
+    '- Who signs the refund? ~~Not finance.~~',
+    '- ~~ is how this unfinished strike starts',
+    '## Phases and tasks',
+    '| Task | Status |',
+    '|---|---|',
+    '| T-01 Work | todo |',
+  ].join('\n');
+  assert.deepEqual(parseRoadmap(text).questions, [
+    'Who signs the refund? ~~Not finance.~~', '~~ is how this unfinished strike starts',
+  ]);
+});
+
+test('a release line written as text counts only inside the phases section, outside code and comments', () => {
+  const text = [
+    '## Decisions',
+    'Release PR: release/other-p0 → main',
+    '## Phases and tasks',
+    '### Phase 1: pay',
+    'Release PR: release/x-p1 → main',
+    'The Release PR: release/mentioned-p1 is opened last.',
+    '```',
+    'Release PR: release/fenced-p1 → main',
+    '```',
+    '<!--',
+    'Release PR: release/commented-p1 → main',
+    '-->',
+    '    Release PR: release/indented-p1 → main',
+    '| Task | Status |',
+    '|---|---|',
+    '| T-01 Work | todo |',
+    '## Log',
+    'Release PR: release/logged-p1 → main',
+  ].join('\n');
+  // The comment is still read as a comment, which already counted before.
+  assert.deepEqual(parseRoadmap(text).releases, ['Release PR: release/commented-p1 → main', 'Release PR: release/x-p1 → main']);
+});
+
 test('indexes one copy per repo, and none from excluded folders', async () => {
-  const index = await indexed();
+  const ws = workspace();
+  const template = ws.file('acme-docs/skills/plan/templates/ROADMAP.md');
+  fs.mkdirSync(path.dirname(template), { recursive: true });
+  fs.writeFileSync(template, '# <Feature>: roadmap\n\n## Phases and tasks\n| Task | Status |\n|---|---|\n| T-01 Work | todo |\n');
+  const index = await indexed(ws);
   assert.deepEqual(refs(index.load()), [
     'acme-api/checkout-v2', 'acme-cli/shipped', 'acme-docs/plan', 'acme-web/redesign', 'legacy-app/broken',
   ]);
@@ -229,6 +275,11 @@ test('reindex re-reads only what changed, including task files alone', async () 
   fs.rmSync(index.file('acme-docs/docs/plan/ROADMAP.md'));
   index.run();
   assert.equal(index.get('acme-docs/plan'), undefined);
+
+  // Rows an older parser wrote are read again, once. The number is literal, so a forgotten bump fails here.
+  index.db.prepare('UPDATE roadmaps SET parser = 1').run();
+  assert.equal(index.run().parsed, index.db.prepare('SELECT count(*) AS n FROM roadmaps').get().n);
+  assert.equal(index.run().parsed, 0);
 });
 
 test('reindex --root replaces only what lies under it', async () => {

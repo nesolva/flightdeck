@@ -4,7 +4,7 @@ import path from 'node:path';
 
 export const DEFAULTS = {
   roots: ['~/projects'],
-  exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**', '**/test/fixtures/**'],
+  exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**', '**/test/fixtures/**', '**/templates/ROADMAP.md'],
   notify: { states: ['permission', 'asked'], afterMinutes: 5, sound: false },
   projectsIgnored: [],
   staleDays: 3,
