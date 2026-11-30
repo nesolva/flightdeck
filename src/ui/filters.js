@@ -1,4 +1,4 @@
-// Filters by agent, project, repo and status (conventions.md, Filters). The popover, the chips and the search box
+// Filters by agent, project, repo and status. The popover, the chips and the search box
 // share one state, and search takes the same tokens: agente:cursor proyecto:acme repo:acme-api estado:trabajando.
 import { TOOLS, el } from './dom.js';
 

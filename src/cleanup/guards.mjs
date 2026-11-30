@@ -1,4 +1,4 @@
-// The checks behind conventions.md "Cleanup guards". Each one asks git live; nothing is cached.
+// The checks that decide what a close may touch. Each one asks git live; nothing is cached.
 import fs from 'node:fs';
 import path from 'node:path';
 import { git } from '../collect/git.mjs';

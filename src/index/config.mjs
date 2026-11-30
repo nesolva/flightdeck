@@ -81,7 +81,7 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
   return config;
 }
 
-// ---- the keys the app may change (conventions.md, Settings API) ----
+// ---- the keys the app may change ----
 
 export const NOTIFY_STATES = ['asked', 'permission', 'done', 'changes asked', 'stuck'];
 export const THEMES = ['system', 'light', 'dark'];

@@ -1,4 +1,4 @@
-// A project groups repos (conventions.md, Projects).
+// A project groups repos.
 import path from 'node:path';
 import { globMatcher } from './glob.mjs';
 

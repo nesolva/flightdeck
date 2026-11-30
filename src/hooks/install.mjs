@@ -13,7 +13,7 @@ const HOOKS = {
   claude: ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionEnd'],
   cursor: ['beforeSubmitPrompt', 'stop', 'sessionEnd'],
 };
-// The only tool hook, limited to tools that run about once a turn (conventions.md).
+// The only tool hook, limited to tools that run about once a turn.
 const MATCHERS = { PostToolUse: CLAUDE_MATCHER };
 const TIMEOUT_SECONDS = 5;
 const QUIET_MS = 10 * 60 * 1000;

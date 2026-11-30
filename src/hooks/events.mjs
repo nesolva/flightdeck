@@ -1,4 +1,4 @@
-// Maps one hook call to the session's next record (conventions.md, Session state model; recon Q1, Q2, Q6).
+// Maps one hook call to the session's next record.
 // Pure, and the only place that sees a payload: it copies ids, paths and the title, and reduces everything else
 // to a state, a reason and booleans. Prompt, tool input, message and command text never leave this file.
 import { asksQuestion } from './question.mjs';

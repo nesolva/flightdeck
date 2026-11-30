@@ -108,7 +108,7 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
   return rows
     .flatMap((row) => {
       const record = row.tool === 'claude' ? recordOf.get(row.session_id) : undefined;
-      // Archived in the app, or hidden by closing its task (T-08).
+      // Archived in the app, or hidden by closing its task.
       if (record?.archived || closed(row)) return [];
       const title = record?.title ?? row.title;
       const where = place(row, resolve);

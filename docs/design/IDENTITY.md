@@ -140,8 +140,7 @@ project, repo, roadmap and close-task screens.
    and a change of either triggers the repaint.
 8. **Small swatches** (the project dot in Settings) use the blob layer alone: no frost and no blur.
 
-The generator is about 25 lines and has no dependencies. It lives in the repo's UI code (T-07); the gutix `ui-craft`
-skill carries a copy in its assets.
+The generator is about 25 lines and has no dependencies. It lives in the repo's UI code.
 
 ## Motion
 

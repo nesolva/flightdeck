@@ -1,4 +1,4 @@
-// localci runs (recon Q4): one `localci runs --all --json`, cached, matched to a branch by what its heads say.
+// localci runs: one `localci runs --all --json`, cached, matched to a branch by what its heads say.
 import { cached } from './cache.mjs';
 import { WARM_GRACE_MS } from './keeper.mjs';
 import { firstLine, run } from './run.mjs';

@@ -1,4 +1,4 @@
-// Closing a task (T-08, design/screens-2.html): the dry run, slide to confirm, then what was freed. The dialog lives
+// Closing a task: the dry run, slide to confirm, then what was freed. The dialog lives
 // on the body, not in the page, which re-renders on every change.
 import { el, loadingWave, postJson } from './dom.js';
 import { glass } from './glass.js';

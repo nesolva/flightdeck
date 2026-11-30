@@ -1,4 +1,4 @@
-// The server's security boundary (conventions.md, Local server security). T-08 deletes files through this server.
+// The server's security boundary. Closing a task deletes files through this server, so nothing reaches it unchecked.
 // One check, before any routing and before any body is read.
 import { timingSafeEqual } from 'node:crypto';
 

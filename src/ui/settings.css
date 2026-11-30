@@ -1,4 +1,4 @@
-/* Ajustes (settings.js), built to the six CONFIGURACION windows of design/screens-2.html. */
+/* Ajustes (settings.js): the six panes of the settings screen. */
 .settings { display: grid; grid-template-columns: 176px minmax(0, 1fr); gap: 32px; align-items: start; }
 .side-nav { position: sticky; top: calc(var(--titlebar) + 28px); display: grid; gap: 1px; }
 .side-nav a { padding: 5px 10px; border-radius: 6px; color: var(--ink); }

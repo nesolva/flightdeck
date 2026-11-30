@@ -1,4 +1,4 @@
-// Which task a session is working on (conventions.md, Linking a session to a task). First match wins.
+// Which task a session is working on. First match wins.
 
 const TITLE_TASK = /^\s*(T-\d+)\b/;
 // gutix:ship renames its own sessions `<Mode> <slug> p<n>: <tasks>`.

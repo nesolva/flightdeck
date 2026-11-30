@@ -1,4 +1,4 @@
-// Pull requests, through `gh pr list` (recon Q5): one call per repo with a live roadmap, cached. Only the last 100
+// Pull requests, through `gh pr list`: one call per repo with a live roadmap, cached. Only the last 100
 // are listed, so a pull request that is not there is unknown, never "not merged".
 import { taskBranches } from '../index/parse.mjs';
 import { cached, peek } from './cache.mjs';

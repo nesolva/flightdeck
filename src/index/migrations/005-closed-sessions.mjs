@@ -1,4 +1,4 @@
-// Sessions whose task was closed (T-08). Flightdeck cannot archive them in the apps (recon Q3), so it hides them,
+// Sessions whose task was closed. Flightdeck cannot archive them in the apps, so it hides them,
 // until they get an event after `closed_at`. Like snoozes, these rows cannot be rebuilt by a reindex.
 export default `
 CREATE TABLE closed_sessions (
