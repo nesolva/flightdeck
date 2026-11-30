@@ -44,7 +44,10 @@ export function startMenuBar({
       if (over || stopped) return;
       over = true;
       child = null;
-      failures = now() - startedAt >= STEADY_MS ? 1 : failures + 1;
+      const steady = now() - startedAt >= STEADY_MS;
+      failures = steady ? 1 : failures + 1;
+      // A healthy run ended: whatever it dies of next is news again.
+      if (steady) lastWhy = null;
       if (why !== lastWhy) log(`menubar: ${why}; starting it again`);
       lastWhy = why;
       timer = later(start, delays[Math.min(failures, delays.length) - 1]);

@@ -578,6 +578,12 @@ test('a menu-bar helper that keeps dying is started again with growing delays, n
   die('ENOENT');
   assert.equal(waits.at(-1).ms, 2000, 'a run of a minute or more starts the delays over');
   assert.ok(logged.at(-1).includes('ENOENT'), 'a changed reason is said again');
+  const said = logged.length;
+  die('ENOENT');
+  assert.equal(logged.length, said, 'the same reason right after is not said again');
+  clock += 120_000;
+  die('ENOENT');
+  assert.equal(logged.length, said + 1, 'after a healthy run the same reason is said again');
   children.at(-1).emit('exit', 1, null);
   helper.stop();
   assert.equal(waits.at(-1).cleared, true, 'a restart waiting is cancelled');
