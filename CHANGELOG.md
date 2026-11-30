@@ -5,7 +5,8 @@
 First release.
 
 - Finds gutix roadmaps under your folders by their format and indexes them locally.
-- Session hooks for Claude Code and Cursor (`fdeck install`) that print nothing and store no prompt text, and a link
+- Session hooks for Claude Code and Cursor (`fdeck install`) that print nothing and store no prompt or response text (only the title the tool gives a session, which it may derive
+  from your first message), and a link
   from each session to its task where one can be told.
 - Command line for people and agents: `fdeck`, `waiting`, `roadmaps`, `show`, `sessions`, `stale`, `branches`,
   `disk`, `reindex` and `help`, with `--json` and stable exit codes.

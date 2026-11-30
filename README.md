@@ -125,18 +125,21 @@ fdeck close <task-id> --dry-run
 ```
 
 `fdeck close <task-id>` runs it, with no further question. `fdeck close --merged` is a dry run over every task whose
-pull request merged and still has a worktree; add `--yes` to run it.
+pull request merged and still has a worktree, and every task whose `Branch:` (or "Branch to integrate") branch is
+merged into the default branch and still here, with no pull request; add `--yes` to run it.
 
 The guards, in short:
 
 - It only touches repos and worktrees under your `roots`, and never a main checkout.
 - It keeps a worktree that has uncommitted changes, commits that exist nowhere else, or an agent working in it.
+- It keeps a worktree whose branch has no commits of its own yet, one that holds an ignored git repo, one that is
+  locked, one with another worktree inside it, and the branch a release merges into.
 - It deletes a local branch only when its work is in the default branch, or a merged or closed pull request holds it.
 - It deletes a remote branch only when its merged pull request holds exactly its latest commit.
 - It deletes build output only in the folders named by `buildDirs` that git ignores.
 
 Anything it keeps is listed with the reason. **Other ignored files inside a removed worktree, such as a local
-`.env`, are deleted with it.** The list names them.
+`.env`, are deleted with it** (a worktree that holds an ignored git repo is kept instead). The list names them.
 
 Flightdeck cannot archive a chat in the Claude or Cursor apps. It hides the session from its own board, and the
 session comes back if it becomes active again. `fdeck closed` lists hidden Claude sessions that the Claude app has
@@ -146,7 +149,7 @@ not archived.
 
 For each session, the hooks keep one small file in `~/.flightdeck/sessions/`:
 
-- the tool, the session id and its title, if the tool sends one;
+- the tool, the session id and its title, if the tool sends one (a tool may derive the title from your first message);
 - its state, why it is waiting, and when that last changed;
 - the working folder, repo folder and git branch;
 - the path of Claude Code's transcript file;

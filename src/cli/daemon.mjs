@@ -59,7 +59,7 @@ export default {
     'It reindexes when roadmaps and task files change, refreshes gh and localci as their cache windows end, and',
     'notifies once per state change after notify.afterMinutes for notify.states, never for a snoozed item.',
     'notify.states: permission, asked (the defaults), done, idle, silent, ready, needs you, changes asked, blocked,',
-    'failing, stuck. A changed roots or exclude setting needs a restart (fdeck daemon install).',
+    'failing, stuck.',
     '--json (status, install) fields: type "daemon", installed, running, pid, plist, refreshedAt',
     'Exit 3 when status finds no daemon running.',
   ],
