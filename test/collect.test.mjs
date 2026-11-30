@@ -3,15 +3,18 @@ import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { cached, peek, put } from '../src/collect/cache.mjs';
 import { attachPulls } from '../src/collect/gh.mjs';
 import { forgottenBranches, measureWorktree, readRepos } from '../src/collect/git.mjs';
 import { failingSuites, matchRuns } from '../src/collect/localci.mjs';
 import { collectSignals, repoRows } from '../src/collect/signals.mjs';
 import { main } from '../src/cli/_main.mjs';
 import { needsList } from '../src/cli/_needs.mjs';
+import { localTime } from '../src/cli/_time.mjs';
 import { loadConfig } from '../src/index/config.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { loadRoadmaps, settle } from '../src/index/query.mjs';
@@ -459,4 +462,233 @@ test('the branch checked out in the main checkout is never forgotten, whatever t
   assert.equal(found.some((item) => item.worktree === repo.dir), false);
   assert.equal(found.find((item) => item.branch === 'old-feature')?.worktree, null);
   assert.equal(found.find((item) => item.branch === 'linked-old')?.worktree, linked);
+});
+
+const HOUR = 60 * 60 * 1000;
+
+// Every entry whose key matches, or all of them, as if read an hour earlier: past its window, still there.
+const expire = (db, like = '%') => db.prepare('UPDATE cache SET fetched_at = fetched_at - ? WHERE key LIKE ?').run(HOUR, like);
+
+// `gh` that lists `pulls`, unless broken, and answers for a run's jobs from `jobs`, failing for any other run. It
+// counts the calls of each kind apart.
+function stubGhRuns(pulls, jobs = {}) {
+  const dir = tempDir();
+  write(path.join(dir, 'pulls.json'), JSON.stringify(pulls));
+  const answer = (runId, list) => write(path.join(dir, `run-${runId}.json`), JSON.stringify({ jobs: list }));
+  Object.entries(jobs).forEach(([runId, list]) => answer(runId, list));
+  write(path.join(dir, 'gh'), `#!/bin/sh
+if [ "$1" = api ]; then
+  echo "$2" >> '${dir}/api.calls'
+  id=\${2#*actions/runs/}
+  /bin/cat "${dir}/run-\${id%%/*}.json" 2>/dev/null || { echo 'HTTP 404' >&2; exit 1; }
+  exit 0
+fi
+[ -f '${dir}/broken' ] && { echo 'gh is down' >&2; exit 1; }
+/bin/cat '${dir}/pulls.json'
+`);
+  fs.chmodSync(path.join(dir, 'gh'), 0o755);
+  const log = path.join(dir, 'api.calls');
+  const apiCalls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : []);
+  const broken = (on) => (on ? write(path.join(dir, 'broken'), '') : fs.rmSync(path.join(dir, 'broken'), { force: true }));
+  return { PATH: `${dir}:${onlyGit()}`, apiCalls, answer, broken };
+}
+
+const collect = (ws, env, more = {}) => {
+  const now = Date.now();
+  return collectSignals(ws.db, ws.config, loadRoadmaps(ws.db, ws.config, { now }), { env, home: ws.home, now, ...more });
+};
+
+test('last good value stays, apart and with its time, through later failures', async () => {
+  const db = await openIndex(tempDir());
+  const read = (result) => cached(db, 'gh:acme', { ttlMs: 0, fetch: async () => result });
+  const first = await read({ value: ['one'] });
+  assert.deepEqual([first.value, first.error, first.last], [['one'], null, null]);
+  const last = { value: ['one'], at: first.fetchedAt };
+  for (const error of ['down', 'still down']) {
+    const failed = await read({ error });
+    for (const entry of [failed, peek(db, 'gh:acme'), await cached(db, 'gh:acme', { ttlMs: 0, cacheOnly: true })]) {
+      assert.deepEqual([entry.value, entry.error, entry.last], [null, error, last]);
+    }
+    // An fdeck from before this column, still running, reads `value` whatever the error says.
+    assert.equal(db.prepare('SELECT value FROM cache WHERE key = ?').get('gh:acme').value, null);
+  }
+  assert.deepEqual((await read({ value: ['two'] })).last, null);
+
+  // That older fdeck writes `value` and leaves `value_at` behind: the time of what it wrote is its row's.
+  db.prepare("UPDATE cache SET value = '[\"old writer\"]', fetched_at = 5000 WHERE key = 'gh:acme'").run();
+  put(db, 'gh:acme', { error: 'down' });
+  assert.deepEqual(peek(db, 'gh:acme').last, { value: ['old writer'], at: 5000 });
+  // And its failure wipes `value` alone.
+  put(db, 'gh:acme', { value: ['three'] }, 7000);
+  db.prepare("UPDATE cache SET value = NULL, error = 'old failure' WHERE key = 'gh:acme'").run();
+  assert.equal(peek(db, 'gh:acme').last, null);
+});
+
+test('last good time: an index at migration 005 upgrades, and its good entries gain it', async () => {
+  const home = tempDir();
+  const old = new DatabaseSync(path.join(home, 'index.sqlite'));
+  for (const name of ['001-roadmaps', '002-sessions', '003-cache', '004-snoozes', '005-closed-sessions']) {
+    old.exec((await import(`../src/index/migrations/${name}.mjs`)).default);
+  }
+  old.exec('PRAGMA user_version = 5');
+  old.exec("INSERT INTO cache (key, fetched_at, value, error) VALUES ('good', 1000, '[1]', NULL), ('bad', 2000, NULL, 'down')");
+  old.close();
+  const db = await openIndex(home);
+  assert.equal(peek(db, 'bad').last, null);
+  put(db, 'good', { error: 'down' }, 3000);
+  assert.deepEqual(peek(db, 'good').last, { value: [1], at: 1000 });
+  assert.equal(db.prepare("SELECT value_at FROM cache WHERE key = 'good'").get().value_at, 1000);
+});
+
+test('stale pull requests show with their time while gh fails, and decide nothing', async () => {
+  const ws = await workspace(ROWS, { release: '<!-- Release PR: release/checkout-p1 → main -->' });
+  const failed = { statusCheckRollup: [check('lint', 'FAILURE', '')] };
+  const tools = stubGhRuns([
+    pull(2, 'feat/pay', failed), pull(3, 'feat/receipts'), pull(9, 'release/checkout-p1', failed),
+  ]);
+  const items = async () => {
+    const { roadmaps } = await collect(ws, tools);
+    const [roadmap] = roadmaps;
+    const task = roadmap.tasks.find((t) => t.tid === 'T-03');
+    roadmap.sessions = [{ state: 'ended', reason: null, task, roadmap }];
+    const tasks = Object.fromEntries(roadmap.tasks.map((t) => [t.tid, t]));
+    return { roadmap, tasks, needs: needsList(roadmaps, []).map((i) => `${i.status ?? i.kind} ${i.id ?? i.pr ?? '-'}`) };
+  };
+  const fresh = await items();
+  assert.deepEqual(fresh.needs, ['blocked T-01', 'ready T-03', 'failing T-02', 'failing 9', 'question -']);
+  assert.deepEqual([fresh.tasks['T-02'].stalePulls, fresh.roadmap.staleReleasePulls], [[], []]);
+
+  expire(ws.db, 'gh:%');
+  const at = ws.db.prepare("SELECT fetched_at FROM cache WHERE key LIKE 'gh:%'").get().fetched_at;
+  tools.broken(true);
+  const down = await items();
+  const asOf = new Date(at).toISOString();
+  const dated = (list) => list.map((p) => [p.number, p.asOf]);
+  assert.deepEqual(dated(down.tasks['T-02'].stalePulls), [[2, asOf]]);
+  assert.deepEqual(dated(down.tasks['T-03'].stalePulls), [[3, asOf]]);
+  assert.deepEqual(dated(down.roadmap.staleReleasePulls), [[9, asOf]]);
+  assert.deepEqual(down.needs, ['blocked T-01', 'question -']);
+
+  const shown = await fdeck(ws, tools, 'show', 'T-02');
+  assert.ok(shown.lines.includes('PR unknown'), shown.lines.join('\n'));
+  assert.ok(shown.lines.includes(`PR #2 open · checks: 1 failing: lint · as of ${localTime(at)}`), shown.lines.join('\n'));
+  assert.ok(shown.errors.includes(`fdeck: gh: pull requests unknown (gh is down), last read ${localTime(at)}`), shown.errors.join('\n'));
+  const [json] = (await fdeck(ws, tools, 'show', 'T-02', '--json')).lines.map((line) => JSON.parse(line));
+  assert.deepEqual([json.pulls, dated(json.stalePulls)], [[], [[2, asOf]]]);
+  assert.ok(!('body' in json.stalePulls[0]) && !('identity' in json.stalePulls[0]));
+
+  // What decides reads these, and they are what they would be had gh never answered.
+  ws.db.exec('DELETE FROM cache');
+  const never = await items();
+  const decides = ({ tasks, roadmap }) => [Object.values(tasks).map((t) => [t.pulls, t.prKnown]), roadmap.releasePulls, roadmap.ghKnown];
+  assert.deepEqual(decides(down), decides(never));
+  assert.deepEqual([never.tasks['T-02'].stalePulls, never.roadmap.staleReleasePulls], [[], []]);
+});
+
+test('stale pull requests or fresh, one that is not open lists no checks', async () => {
+  const ws = await workspace(ROWS.slice(2));
+  const merged = pull(3, 'feat/receipts', { state: 'MERGED', statusCheckRollup: [check('lint', 'FAILURE', '')] });
+  const shown = await fdeck(ws, stubGhRuns([merged]), 'show', 'T-03');
+  assert.ok(shown.lines.includes('PR #3 merged'), shown.lines.join('\n'));
+});
+
+test('a pull request only a session found is marked as such, and show never prints the mark', async () => {
+  const ws = await workspace(['| [T-02](tasks/T-02.md) Pay endpoint | acme-api | in progress | |']);
+  const env = { ...stubGhRuns([pull(2, 'claude/pay-1a2b')]), FLIGHTDECK_DESKTOP_SESSIONS: path.join(ws.home, 'no-desktop') };
+  const checkout = path.join(tempDir(), 'pay-1a2b');
+  ws.repo.git(0, 'worktree', 'add', '-q', '-b', 'claude/pay-1a2b', checkout);
+  write(path.join(ws.home, 'sessions', 'claude-worker.json'), JSON.stringify({
+    tool: 'claude', sessionId: 'worker', state: 'waiting', reason: null, pending: false, askedFlag: false,
+    since: new Date().toISOString(), lastEvent: new Date().toISOString(), cwd: checkout, title: 'T-02 Pay endpoint',
+  }));
+  const { roadmaps } = await collect(ws, env);
+  assert.deepEqual(roadmaps[0].tasks[0].pulls.map((p) => [p.number, p.viaSession]), [[2, true]]);
+  const [json] = (await fdeck(ws, env, 'show', 'T-02', '--json')).lines.map((line) => JSON.parse(line));
+  assert.deepEqual(json.pulls.map((p) => [p.number, 'viaSession' in p]), [[2, false]]);
+});
+
+// A check run that failed after `seconds`, as job `jobId` of run `runId`.
+const quick = (name, seconds, runId, jobId) => ({
+  ...check(name, 'FAILURE', '2026-01-01T00:00:00.000Z'),
+  completedAt: new Date(Date.parse('2026-01-01T00:00:00Z') + seconds * 1000).toISOString(),
+  detailsUrl: `https://github.com/acme/acme-api/actions/runs/${runId}/job/${jobId}`,
+});
+const jobOf = (id, steps = []) => ({ id, status: 'completed', steps });
+
+test('a check that never started is told apart from a failure, asking about each run once', async () => {
+  const ws = await workspace(ROWS.slice(1, 2), { questions: [] });
+  const rollup = [
+    quick('empty', 3, 1, 11),
+    quick('ran', 2, 1, 12),
+    quick('steps-not-said', 2, 1, 13),
+    quick('unanswered', 2, 2, 21),
+    quick('slow', 11, 3, 31),
+    quick('at-the-limit', 10, 4, 41),
+    { ...quick('elsewhere', 2, 5, 51), detailsUrl: 'https://github.com/globex/globex-api/actions/runs/5/job/51' },
+    check('no-link', 'FAILURE', '2026-01-01T00:00:00Z'),
+  ];
+  const tools = stubGhRuns(
+    [
+      pull(2, 'feat/pay', { statusCheckRollup: rollup }),
+      pull(5, 'feat/closed', { state: 'CLOSED', statusCheckRollup: [quick('old', 2, 6, 61)] }),
+    ],
+    {
+      1: [jobOf(11), jobOf(12, [{ name: 'test' }]), { id: 13, status: 'completed' }],
+      3: [jobOf(31)], 4: [jobOf(41)], 5: [jobOf(51)], 6: [jobOf(61)],
+    },
+  );
+  const asked = () => tools.apiCalls().map((url) => Number(url.match(/runs\/(\d+)/)[1])).sort();
+  const { roadmaps, pulls, warnings } = await collect(ws, tools);
+  const [open, closed] = [...pulls.values()][0].pulls.map((p) => p.checks);
+  assert.deepEqual(open.notStarted, ['empty', 'at-the-limit']);
+  assert.deepEqual(open.failing, ['ran', 'steps-not-said', 'unanswered', 'slow', 'elsewhere', 'no-link']);
+  assert.deepEqual([closed.failing, closed.notStarted], [['old'], []]);
+  assert.deepEqual(asked(), [1, 2, 4]);
+  assert.equal(tools.apiCalls()[0].replace(/runs\/\d+/, 'runs/N'), 'repos/{owner}/{repo}/actions/runs/N/jobs?per_page=100');
+  assert.deepEqual(needsList(roadmaps, []).map((i) => i.checks), [open.failing]);
+  assert.equal(warnings.at(-1), 'gh: 2 checks never started in acme-api (PR #2)');
+  assert.match(warnings.at(-2), /^localci:/);
+
+  // The next window lists again: what was answered is not asked again.
+  expire(ws.db, 'gh:%');
+  await collect(ws, tools);
+  assert.deepEqual(asked(), [1, 2, 4]);
+  // A failed question is asked again after a while, unlike an answer.
+  tools.answer(2, [jobOf(21)]);
+  expire(ws.db);
+  const later = await collect(ws, tools);
+  assert.deepEqual(asked(), [1, 2, 2, 4]);
+  assert.equal(later.warnings.at(-1), 'gh: 3 checks never started in acme-api (PR #2)');
+
+  const shown = await fdeck(ws, tools, 'show', 'T-02');
+  assert.match(shown.lines.join('\n'), /checks: 5 failing: .*, 3 never started: empty, unanswered, at-the-limit/);
+});
+
+test('checks that never started ask about ten runs at most a query, and an answer kept is never crowded out', async () => {
+  const ws = await workspace(ROWS.slice(1, 2));
+  const ids = Array.from({ length: 12 }, (_, n) => n + 1);
+  const tools = stubGhRuns(
+    [pull(2, 'feat/pay', { statusCheckRollup: ids.map((n) => quick(`job-${n}`, 2, n, 100 + n)) })],
+    Object.fromEntries(ids.map((n) => [n, [jobOf(100 + n)]])),
+  );
+  const checks = async () => [...(await collect(ws, tools)).pulls.values()][0].pulls[0].checks;
+  const first = await checks();
+  assert.deepEqual([tools.apiCalls().length, first.notStarted.length, first.failing.length], [10, 10, 2]);
+  expire(ws.db, 'gh:%');
+  const second = await checks();
+  assert.deepEqual([tools.apiCalls().length, second.notStarted.length, second.failing.length], [12, 12, 0]);
+});
+
+test('a check that may have never started stays failing under cacheOnly, with no call to confirm it', async () => {
+  const ws = await workspace(ROWS.slice(1, 2));
+  const tools = stubGhRuns([pull(2, 'feat/pay', { statusCheckRollup: [quick('lint', 2, 1, 11)] })]);
+  await collect(ws, tools);
+  assert.equal(tools.apiCalls().length, 1);
+  // gh would confirm it now, and every entry is past its window.
+  tools.answer(1, [jobOf(11)]);
+  expire(ws.db);
+  const { pulls, warnings } = await collect(ws, tools, { cacheOnly: true });
+  assert.deepEqual([...pulls.values()][0].pulls[0].checks.failing, ['lint']);
+  assert.equal(tools.apiCalls().length, 1);
+  assert.ok(!warnings.some((line) => line.includes('never started')));
 });

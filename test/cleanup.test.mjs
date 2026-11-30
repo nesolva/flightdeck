@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
 import { runHook } from '../src/hooks/run.mjs';
+import { openIndex } from '../src/index/db.mjs';
 
 const GIT = execFileSync('/usr/bin/env', ['which', 'git']).toString().trim();
 const GIT_ENV = {
@@ -424,6 +425,46 @@ test('a close given the fingerprint of its dry run refuses, and removes nothing,
   const now = (await sc.run('close', '--merged', '--json')).lines.find((l) => l.type === 'merged').fingerprint;
   assert.equal((await sc.run('close', '--merged', '--yes', '--fingerprint', now)).code, 0);
   assert.equal(fs.existsSync(sc.where['T-46']), false);
+});
+
+test('a merged but stale pull request never deletes anything: gh down plans as if it had never answered', async () => {
+  const sc = await local({ 'T-55': { branch: 'feat/stale-merged' } });
+  const where = sc.where['T-55'];
+  write(path.join(where, 'work.txt'), 'work\n');
+  git(where, 'add', '.');
+  git(where, 'commit', '-q', '-m', 'work');
+  const tip = git(where, 'rev-parse', 'HEAD');
+  const base = path.dirname(path.dirname(sc.repo));
+  const origin = path.join(base, 'origin.git');
+  git(base, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(sc.repo, 'remote', 'add', 'origin', origin);
+  git(sc.repo, 'push', '-q', 'origin', 'main', 'feat/stale-merged');
+  const bin = path.join(base, 'bin');
+  write(path.join(bin, 'pulls.json'), JSON.stringify([pull(55, 'feat/stale-merged', 'MERGED', tip)]));
+  write(path.join(bin, 'gh'), `#!/bin/sh\n[ -f '${bin}/broken' ] && exit 1\n/bin/cat '${bin}/pulls.json'\n`);
+  fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  sc.env.PATH = `${bin}:${path.dirname(GIT)}:/usr/bin:/bin`;
+  assert.equal((await sc.run('reindex')).code, 0);
+  const planned = async () => {
+    const lines = (await sc.run('close', 'T-55', '--dry-run', '--json')).lines;
+    const merged = (await sc.run('close', '--merged', '--json')).lines;
+    return { lines, merged };
+  };
+  const reasons = ({ lines }) =>
+    Object.fromEntries(lines.filter((l) => l.type === 'item').map((l) => [l.kind, l.action === 'keep' ? l.reason : 'remove']));
+
+  assert.deepEqual(reasons(await planned()), { worktree: 'remove', branch: 'remove', remote: 'remove' });
+
+  write(path.join(bin, 'broken'), '');
+  const db = await openIndex(sc.env.FLIGHTDECK_HOME);
+  db.exec("UPDATE cache SET fetched_at = fetched_at - 3600000 WHERE key LIKE 'gh:%'");
+  const stale = await planned();
+  // The merged pull request is still known, to be shown.
+  assert.equal(db.prepare("SELECT count(*) AS n FROM cache WHERE last_value LIKE '%MERGED%'").get().n, 1);
+  assert.deepEqual(reasons(stale), { worktree: 'remove', branch: 'pr-unknown', remote: 'pr-unknown' });
+  db.exec('DELETE FROM cache');
+  db.close();
+  assert.deepEqual(stale, await planned());
 });
 
 test('an empty --fingerprint is a usage error, never a run without the guard', async () => {

@@ -12,6 +12,13 @@ const FAILING = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQU
 const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const CLOSED_ROWS = new Set(['merged', 'dropped', 'cancelled']);
 const DAY = 24 * 60 * 60 * 1000;
+// A failed check this quick may never have started. Its run's jobs say so, one call per run, kept long.
+const QUICK_MS = 10_000;
+const MAX_RUN_CALLS = 10;
+const JOBS_TTL_MS = 30 * DAY;
+// `gh pr list` plus those calls, five at a time and each cut off at 15s, outlive the usual lease.
+const LEASE_MS = 60_000;
+const JOB_URL = /\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)\/job\/(\d+)/;
 
 export const hasOpenRows = (roadmap) => roadmap.tasks.some((task) => !CLOSED_ROWS.has(task.status));
 
@@ -20,7 +27,7 @@ export const isLive = (roadmap, { now, doneHiddenDays }) =>
   !roadmap.error && (hasOpenRows(roadmap) || now - roadmap.updated < doneHiddenDays * DAY);
 
 // The rollup mixes check runs (`conclusion`) and commit statuses (`state`). Only the latest of each name counts.
-export function summarizeChecks(rollup) {
+function latestChecks(rollup) {
   const latest = new Map();
   for (const check of rollup ?? []) {
     const name = check.name ?? check.context ?? '?';
@@ -28,11 +35,19 @@ export function summarizeChecks(rollup) {
     const before = latest.get(key);
     if (!before || String(check.startedAt ?? '') >= String(before.startedAt ?? '')) latest.set(key, { ...check, name });
   }
-  const summary = { passed: 0, pending: 0, failing: [] };
-  for (const check of latest.values()) {
-    const result = check.conclusion || check.state;
-    if (FAILING.has(result)) summary.failing.push(check.name);
-    else if (PASSING.has(result)) summary.passed += 1;
+  return [...latest.values()];
+}
+
+const resultOf = (check) => check.conclusion || check.state;
+
+// `notStarted`: the ids of the jobs confirmed to have run no step. Their checks did not fail anything.
+export function summarizeChecks(rollup, notStarted = new Set()) {
+  const summary = { passed: 0, pending: 0, failing: [], notStarted: [] };
+  for (const check of latestChecks(rollup)) {
+    const result = resultOf(check);
+    if (FAILING.has(result)) {
+      summary[notStarted.has(JOB_URL.exec(check.detailsUrl ?? '')?.[3]) ? 'notStarted' : 'failing'].push(check.name);
+    } else if (PASSING.has(result)) summary.passed += 1;
     else if (result !== 'CANCELLED') summary.pending += 1;
   }
   return summary;
@@ -72,19 +87,80 @@ export function ghTargets(roadmaps, repos, options) {
   return [...targets.values()];
 }
 
-async function listPulls(repo, env) {
-  const result = await run('gh', ['pr', 'list', '--state', 'all', '--limit', String(PR_LIMIT), '--json', FIELDS], {
-    cwd: repo.path,
-    env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' },
+const gh = (repo, env, args) =>
+  run('gh', args, { cwd: repo.path, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } });
+
+// The run and job of a failed check that took so little that it may not have started, in this repo only.
+function quickFailure(check, slug) {
+  const url = JOB_URL.exec(check.detailsUrl ?? '');
+  if (!url || url[1].toLowerCase() !== slug || !FAILING.has(resultOf(check))) return null;
+  return Date.parse(check.completedAt) - Date.parse(check.startedAt) <= QUICK_MS ? { run: url[2], job: url[3] } : null;
+}
+
+// Which of these jobs of a run have no step at all.
+async function steplessJobs(repo, runId, jobs, env) {
+  const result = await gh(repo, env, ['api', `repos/{owner}/{repo}/actions/runs/${runId}/jobs?per_page=100`]);
+  if (result.code !== 0) return { error: firstLine(result.stderr) || 'gh failed' };
+  try {
+    const listed = JSON.parse(result.stdout).jobs;
+    const stepless = (id) =>
+      listed.some((j) => String(j.id) === id && j.status === 'completed' && Array.isArray(j.steps) && j.steps.length === 0);
+    return { value: jobs.filter(stepless) };
+  } catch {
+    return { error: 'gh printed something that is not a job list' };
+  }
+}
+
+// The jobs of open pull requests confirmed to have never started. Without a confirmation a check stays failing. An
+// answer already kept costs no call, so it is never crowded out by the limit on calls.
+async function neverStartedJobs(db, repo, pulls, { env, debug, errorTtlMs }) {
+  const runs = new Map();
+  for (const pull of pulls.filter((each) => each.state === 'OPEN')) {
+    for (const check of latestChecks(pull.statusCheckRollup)) {
+      const found = quickFailure(check, repo.slug);
+      if (found) runs.set(found.run, (runs.get(found.run) ?? new Set()).add(found.job));
+    }
+  }
+  const kept = (key) => {
+    const found = peek(db, key);
+    return Boolean(found) && Date.now() - found.fetchedAt < (found.error === null ? JOBS_TTL_MS : errorTtlMs);
+  };
+  let calls = MAX_RUN_CALLS;
+  // The jobs are part of the key: a re-run, or one more job failing later, is a question not asked yet.
+  const asked = [...runs]
+    .map(([runId, set]) => {
+      const jobs = [...set].sort();
+      return { runId, jobs, key: `gh-jobs:${repo.identity}:${runId}:${jobs.join(',')}` };
+    })
+    .filter(({ key }) => kept(key) || calls-- > 0);
+  const confirmed = new Set();
+  await pool(asked, 5, async ({ runId, jobs, key }) => {
+    const { value } = await cached(db, key, {
+      ttlMs: JOBS_TTL_MS,
+      errorTtlMs,
+      fetch: () => {
+        debug(`gh api for run ${runId} in ${repo.path}`);
+        return steplessJobs(repo, runId, jobs, env);
+      },
+    });
+    value?.forEach((job) => confirmed.add(job));
   });
+  return confirmed;
+}
+
+async function listPulls(db, repo, options) {
+  const result = await gh(repo, options.env,
+    ['pr', 'list', '--state', 'all', '--limit', String(PR_LIMIT), '--json', FIELDS]);
   if (result.missing) return { error: 'gh is not installed' };
   if (result.code === 4) return { error: 'gh is not logged in: run gh auth login' };
   if (result.code !== 0) return { error: firstLine(result.stderr) || 'gh failed' };
   try {
+    const listed = JSON.parse(result.stdout);
+    const notStarted = await neverStartedJobs(db, repo, listed, options);
     return {
-      value: JSON.parse(result.stdout).map(({ statusCheckRollup, ...pull }) => ({
+      value: listed.map(({ statusCheckRollup, ...pull }) => ({
         ...pull,
-        checks: summarizeChecks(statusCheckRollup),
+        checks: summarizeChecks(statusCheckRollup, notStarted),
       })),
     };
   } catch {
@@ -92,21 +168,25 @@ async function listPulls(repo, env) {
   }
 }
 
-// Returns a Map of identity to { repo, pulls, truncated, error }. `pulls: null` means unknown.
+// Returns a Map of identity to { repo, pulls, truncated, error, stale }. `pulls: null` means unknown. `stale` is
+// { pulls, at }, the last list gh gave before the error: to show with its time, never to decide anything.
 export async function fetchPulls(db, config, targets, { env, debug = () => {}, keptWarm = false, cacheOnly = false }) {
   const results = await pool(targets, 6, async (repo) => {
     // Without a remote there is nothing to ask about.
-    if (!repo.origin) return { repo, pulls: null, truncated: false, error: null };
-    const { value, error } = await cached(db, `gh:${repo.identity}`, {
-      ttlMs: config.cache.ghSeconds * 1000,
+    if (!repo.origin) return { repo, pulls: null, truncated: false, error: null, stale: null };
+    const ttlMs = config.cache.ghSeconds * 1000;
+    const { value, error, last } = await cached(db, `gh:${repo.identity}`, {
+      ttlMs,
+      leaseMs: LEASE_MS,
       graceMs: keptWarm ? WARM_GRACE_MS : 0,
       cacheOnly,
       fetch: () => {
         debug(`gh pr list in ${repo.path}`);
-        return listPulls(repo, env);
+        return listPulls(db, repo, { env, debug, errorTtlMs: ttlMs });
       },
     });
-    return { repo, pulls: value, truncated: (value?.length ?? 0) >= PR_LIMIT, error };
+    const stale = last ? { pulls: last.value, at: last.at } : null;
+    return { repo, pulls: value, truncated: (value?.length ?? 0) >= PR_LIMIT, error, stale };
   });
   return new Map(results.map((result) => [result.repo.identity, result]));
 }
@@ -164,30 +244,48 @@ export function addSessionPull(task, session, all, data) {
   const repo = all.get(session.identity);
   const pull = data.get(session.identity)?.pulls?.find((p) => p.url === session.pull.url);
   if (!repo || !pull) return;
-  if (!task.pulls.some((each) => each.url === pull.url)) task.pulls.push(asPull(pull, repo));
+  // `viaSession`: the row does not name it, so it says nothing about the row. It is not part of any output.
+  if (!task.pulls.some((each) => each.url === pull.url)) task.pulls.push({ ...asPull(pull, repo), viaSession: true });
   task.prKnown = true;
 }
 
-// Adds `task.pulls`, `task.prKnown` and `roadmap.releasePulls`.
-export function attachPulls(roadmap, all, data) {
-  const involved = new Map();
-  for (const task of roadmap.tasks) {
-    const repos = taskRepos(task, roadmap, all);
-    repos.forEach((repo) => involved.set(repo.identity, repo));
-    Object.assign(task, pullsOfTask(task, repos, all, data));
-  }
-  const own = all.get(roadmap.identity);
-  if (own) involved.set(own.identity, own);
+// The pull requests a roadmap's release comments name, by branch or by number.
+function releasePullsOf(roadmap, own, involved, all, data) {
   const releases = new Map();
   const keep = (pull) => pull.url && releases.set(pull.url, pull);
   for (const comment of roadmap.releases) {
     const heads = new Set(comment.match(RELEASE_HEAD) ?? []);
-    for (const repo of involved.values()) {
+    for (const repo of involved) {
       (data.get(repo.identity)?.pulls ?? []).filter((p) => heads.has(p.headRefName)).forEach((p) => keep(asPull(p, repo)));
     }
     for (const text of comment.match(PR_IN_TEXT) ?? []) {
       keep(resolve(prReference(text), own ? [own] : [], all, data));
     }
   }
-  roadmap.releasePulls = [...releases.values()];
+  return [...releases.values()];
+}
+
+// Adds `task.pulls`, `task.prKnown` and `roadmap.releasePulls`, and apart from them `task.stalePulls` and
+// `roadmap.staleReleasePulls`: the same look-ups in what gh last said of the repos it fails for now, each with
+// `asOf`. Only for showing: whatever decides something reads the first ones, where those repos are unknown.
+export function attachPulls(roadmap, all, data) {
+  const old = new Map(
+    [...data].filter(([, each]) => each.error && each.stale).map(([identity, each]) => [identity, { pulls: each.stale.pulls }]),
+  );
+  // A pull request number gh did not list resolves to a placeholder with no identity, which this drops.
+  const dated = (pulls) =>
+    pulls
+      .filter((pull) => old.has(pull.identity))
+      .map((pull) => ({ ...pull, asOf: new Date(data.get(pull.identity).stale.at).toISOString() }));
+  const involved = new Map();
+  for (const task of roadmap.tasks) {
+    const repos = taskRepos(task, roadmap, all);
+    repos.forEach((repo) => involved.set(repo.identity, repo));
+    Object.assign(task, pullsOfTask(task, repos, all, data));
+    task.stalePulls = dated(pullsOfTask(task, repos, all, old).pulls);
+  }
+  const own = all.get(roadmap.identity);
+  if (own) involved.set(own.identity, own);
+  roadmap.releasePulls = releasePullsOf(roadmap, own, [...involved.values()], all, data);
+  roadmap.staleReleasePulls = dated(releasePullsOf(roadmap, own, [...involved.values()], all, old));
 }

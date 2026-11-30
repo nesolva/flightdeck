@@ -1,4 +1,5 @@
 // What the collectors add to the indexed roadmaps: pull requests, localci failures and sessions.
+import { localTime } from '../cli/_time.mjs';
 import { settle } from '../index/query.mjs';
 import { applySnoozes } from '../index/snoozes.mjs';
 import { currentSessions } from './sessions.mjs';
@@ -25,16 +26,32 @@ async function markLocalFailures(pulls, runs, env) {
   });
 }
 
+// One line per repo whose open pull requests have checks that never started: nothing to fix in the code.
+function notStartedLines(pulls) {
+  return [...pulls.values()]
+    .sort((a, b) => a.repo.name.localeCompare(b.repo.name))
+    .flatMap(({ repo, pulls: list }) => {
+      const open = (list ?? []).filter((pull) => pull.state === 'OPEN' && pull.checks.notStarted?.length);
+      if (!open.length) return [];
+      const count = open.reduce((sum, pull) => sum + pull.checks.notStarted.length, 0);
+      const numbers = open.map((pull) => pull.number).sort((a, b) => a - b).map((number) => `#${number}`);
+      return [`gh: ${count} ${count === 1 ? 'check' : 'checks'} never started in ${repo.name} (PR ${numbers.join(', ')})`];
+    });
+}
+
 // One line per tool, however many repos it failed for.
 function warnings(pulls, localci) {
   const failed = [...pulls.values()].filter((each) => each.error);
   const lines = [];
   if (failed.length) {
     const count = failed.length > 1 ? ` in ${failed.length} repos` : '';
-    lines.push(`gh: pull requests unknown${count} (${failed[0].error})`);
+    // A fixed time, never an age: the daemon logs the line again whenever it changes. With several, the oldest.
+    const read = failed.flatMap((each) => each.stale?.at ?? []);
+    const since = read.length ? `, last read ${localTime(Math.min(...read))}` : '';
+    lines.push(`gh: pull requests unknown${count} (${failed[0].error})${since}`);
   }
   if (localci.error) lines.push(`localci: runs unknown (${localci.error})`);
-  return lines;
+  return [...lines, ...notStartedLines(pulls)];
 }
 
 // Whether gh answered for every repo this roadmap touches.
