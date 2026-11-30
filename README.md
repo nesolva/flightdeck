@@ -14,7 +14,7 @@ The app's interface is in Spanish in this version. The command line and the docs
 ## Requirements
 
 - Node 24 or newer, and git. There are no runtime npm dependencies.
-- macOS for the app, notifications and the background service. Flightdeck is developed and tested on macOS.
+- macOS. Flightdeck is developed and tested there, and the package installs only on macOS.
 - Optional: [`gh`](https://cli.github.com) for pull requests and checks, and
   [localci](https://github.com/nesolva/localci) for local test runs. Without them, that information shows as
   unknown.

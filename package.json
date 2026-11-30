@@ -28,6 +28,9 @@
     "skill",
     "CHANGELOG.md"
   ],
+  "os": [
+    "darwin"
+  ],
   "engines": {
     "node": ">=24"
   },
