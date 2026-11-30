@@ -12,6 +12,7 @@ import { firstFailure } from '../collect/localci.mjs';
 import { runScope, runSeconds, taskRuns } from '../collect/task-runs.mjs';
 import { isPinned, targetKey } from '../index/snoozes.mjs';
 import { hiddenAsOld } from '../index/state.mjs';
+import { canOpen, taskSession } from './open-session.mjs';
 
 const MARKDOWN_BYTES = 2 * 1024 * 1024;
 const RUNS = 10;
@@ -64,12 +65,15 @@ function needsItems(roadmaps, sessions, pins) {
   return needsList(roadmaps, sessions, [], null, (item, roadmap) => {
     const rows = roadmap && item.id ? roadmap.tasks.filter((t) => t.tid === item.id) : [];
     const { sessionId: raw, ...rest } = item;
+    const own = item.kind === 'session' ? sessions.find((s) => s.sessionId === raw && s.tool === item.tool) : null;
     return {
       ...rest,
-      project: roadmap?.project ?? sessions.find((s) => s.sessionId === raw && s.tool === item.tool)?.project ?? null,
+      project: roadmap?.project ?? own?.project ?? null,
       roadmap: roadmap ? roadmapId(roadmap.path) : null,
       task: rows.length ? taskKey(roadmap, rows[0]) : null,
       session: item.kind === 'session' ? `${item.tool}:${raw}` : null,
+      // A session's item opens that session; a task's, the session of the task `task` names.
+      openable: item.kind === 'session' ? canOpen(own) : Boolean(rows.length && taskSession(roadmap, rows[0])),
       prUrl: item.pr ? [...rows.flatMap((t) => t.pulls ?? []), ...(roadmap?.releasePulls ?? [])]
         .find((p) => p.number === item.pr)?.url ?? null : null,
       pinned: isPinned(pins, { ...item, sessionId: raw }, roadmap?.path ?? null),
@@ -178,6 +182,7 @@ export function roadmapView(roadmap, { signals, pins }) {
       pulls: (task.pulls ?? []).map(publicPull),
       prKnown: Boolean(task.prKnown),
       sessions: (roadmap.sessions ?? []).filter((s) => s.task?.ord === task.ord && s.state !== 'ended').map(publicSession),
+      openable: Boolean(taskSession(roadmap, task)),
       ...rowFlags(roadmap, task, pins),
     })),
   };
@@ -216,6 +221,7 @@ export async function taskView(roadmap, task, { signals, pins }, { db, config, e
     sessions: shown.sessions.map((s) => ({ ...s, id: sessionId(s) })),
     pulls: (task.pulls ?? []).map(publicPull),
     prKnown: Boolean(task.prKnown),
+    openable: Boolean(taskSession(roadmap, task)),
     localci: await runsView(context),
     needsYou: needsItems(signals.roadmaps, signals.sessions, pins).filter((i) => i.task === taskKey(roadmap, task)),
     ...rowFlags(roadmap, task, pins),

@@ -52,12 +52,25 @@ async function workspace({ gh } = {}) {
   }
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: bin };
   assert.equal(await main(['reindex'], { env, cwd: root, stdout: { write() {} }, stderr: { write() {} } }), 0);
-  return { base, home, env };
+  // What the server asked to run to open a session: no test here runs `open`.
+  return { base, repo, home, env, opened: [] };
+}
+
+// A session of T-01 that asks nothing, with its desktop record: one the app could open.
+function openable(ws) {
+  const since = new Date().toISOString();
+  write(path.join(ws.home, 'sessions', 'claude-acme-open.json'), {
+    tool: 'claude', sessionId: 'acme-open', state: 'waiting', reason: 'idle', pending: false, since, lastEvent: since,
+    cwd: ws.repo, title: 'T-01 Work',
+  });
+  write(path.join(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, 'a', 'local_acme-open.json'), { cliSessionId: 'acme-open' });
+  return { id: 'claude:acme-open' };
 }
 
 // A real daemon serving, not ticking. On macOS the real same-user check runs, so every 200 here passed it.
 async function serving(ws, options = mac ? {} : { isOwnPeer: async () => true }) {
-  const daemon = createDaemon({ env: ws.env, notify: async () => {} });
+  const openSession = async (...call) => (ws.opened.push(call), { code: 0 });
+  const daemon = createDaemon({ env: ws.env, notify: async () => {}, openSession });
   daemons.push(daemon);
   assert.equal((await daemon.open()).ok, true);
   const server = await daemon.serve(options);
@@ -96,6 +109,7 @@ const stored = async (ws) => {
 
 test('a request that names another host is refused and learns nothing, whatever else it carries', async () => {
   const ws = await workspace();
+  const session = openable(ws);
   const { server } = await serving(ws);
   const { port, token } = server;
   const id = await taskId(server);
@@ -113,15 +127,23 @@ test('a request that names another host is refused and learns nothing, whatever 
       headers: { ...good(server), host, origin: `http://${host}` },
     });
     assert.equal(post.status, 403, host);
+    const open = await request(port, {
+      method: 'POST', target: '/api/open', body: session, headers: { ...good(server), host, origin: `http://${host}` },
+    });
+    assert.equal(open.status, 403, host);
   }
+  assert.deepEqual(ws.opened, []);
   const absolute = await request(port, { target: 'http://evil.example/' });
   assert.equal(absolute.status, 403);
   assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
   assert.equal((await request(port, { headers: { host: `localhost:${port}` } })).status, 200);
+  const open = await request(port, { method: 'POST', target: '/api/open', headers: good(server), body: session });
+  assert.deepEqual([open.status, ws.opened.length], [200, 1]);
 });
 
 test('a write needs this origin and the token from the header, and writes nothing without both', async () => {
   const ws = await workspace();
+  const session = openable(ws);
   const { server } = await serving(ws);
   const { port, token } = server;
   const id = await taskId(server);
@@ -143,7 +165,7 @@ test('a write needs this origin and the token from the header, and writes nothin
   for (const [name, { headers, query = '' }] of Object.entries(cases)) {
     // A close, even a dry run, is refused like any other write (T-08).
     for (const [target, body] of [['/api/snooze', { id, mode: '1h' }], ['/api/pin', { id, pinned: true }],
-      ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }]]) {
+      ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }], ['/api/open', session]]) {
       const answer = await request(port, { method: 'POST', target: `${target}${query}`, headers, body });
       assert.equal(answer.status, 403, `${name} ${target}`);
     }
@@ -152,6 +174,7 @@ test('a write needs this origin and the token from the header, and writes nothin
     assert.equal((await request(port, { method, target: '/api/snooze' })).status, 403, method);
   }
   assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
+  assert.deepEqual(ws.opened, []);
   // A GET never writes, with every credential or none.
   assert.equal((await request(port, { target: '/api/snooze', headers: good(server) })).status, 404);
 
@@ -159,6 +182,8 @@ test('a write needs this origin and the token from the header, and writes nothin
   const pinned = await request(port, { method: 'POST', target: '/api/pin', headers: good(server), body: { id, pinned: true } });
   assert.deepEqual([snoozed.status, pinned.status], [200, 200]);
   assert.deepEqual(await stored(ws), { snoozes: 1, pins: 1 });
+  const open = await request(port, { method: 'POST', target: '/api/open', headers: good(server), body: session });
+  assert.deepEqual([open.status, ws.opened.length], [200, 1]);
 });
 
 test('no answer carries a CORS header, and every one forbids framing', async () => {
@@ -181,9 +206,12 @@ test('no answer carries a CORS header, and every one forbids framing', async () 
     request(server.port, { target: '/nope', headers }),
     request(server.port, { method: 'OPTIONS', target: '/api/pin', headers }),
     request(server.port, { method: 'POST', target: '/api/pin', headers: { ...good(server), ...headers } }),
+    request(server.port, { target: '/api/open', headers }),
+    request(server.port, { method: 'OPTIONS', target: '/api/open', headers }),
+    request(server.port, { method: 'POST', target: '/api/open', headers: { ...good(server), ...headers } }),
     request(server.port, { headers: { ...headers, host: 'evil.example' } }),
   ]);
-  assert.deepEqual(answers.map((a) => a.status), [200, 200, 200, 200, 200, 404, 403, 403, 403]);
+  assert.deepEqual(answers.map((a) => a.status), [200, 200, 200, 200, 200, 404, 403, 403, 405, 403, 403, 403]);
   for (const answer of answers) {
     assert.deepEqual(Object.keys(answer.headers).filter((name) => name.startsWith('access-control-')), []);
     assert.equal(answer.headers['x-frame-options'], 'DENY');
@@ -193,6 +221,7 @@ test('no answer carries a CORS header, and every one forbids framing', async () 
 
 test('a connection that is not this user\'s gets neither the page nor a write, even with the right token', async () => {
   const ws = await workspace();
+  const session = openable(ws);
   let listing = () => '';
   const isOwnPeer = createPeerCheck({ run: async () => listing(), uid: 501 });
   const { server } = await serving(ws, { isOwnPeer: (ends) => {
@@ -220,11 +249,16 @@ test('a connection that is not this user\'s gets neither the page nor a write, e
       method: 'POST', target: '/api/pin', headers: good(server), body: { id: 'x', pinned: true },
     });
     assert.equal(pin.status, 403, name);
+    const open = await request(server.port, { method: 'POST', target: '/api/open', headers: good(server), body: session });
+    assert.equal(open.status, 403, name);
   }
+  assert.deepEqual(ws.opened, []);
   listing = () => line(last.remotePort, last.localPort);
   const page = await request(server.port);
   assert.equal(page.status, 200);
   assert.ok(page.text.includes(server.token));
+  const open = await request(server.port, { method: 'POST', target: '/api/open', headers: good(server), body: session });
+  assert.deepEqual([open.status, ws.opened.length], [200, 1]);
 });
 
 test('the real lookup finds a socket of this user and none under another uid', { skip: !mac }, async (t) => {

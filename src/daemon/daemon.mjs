@@ -40,8 +40,10 @@ const RECORD_GAP_MS = 1000;
 // `restart`: how this process starts again when the app asks (runDaemon's); without it, the app cannot restart it.
 // `menuBar`: starts the menu-bar helper once the app's server listens and returns { stop() }. Only runDaemon passes
 // one, so that a daemon made by a test never puts an item in the menu bar.
+// `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
   env = process.env, now = Date.now, notify = sendNotification, pid = process.pid, restart = null, menuBar = null,
+  openSession,
 } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
@@ -306,7 +308,7 @@ export function createDaemon({
       }
       privateDir(home);
       api = createApi({
-        db, config, env, home, now, log,
+        db, config, env, home, now, log, openSession,
         publish: (name, data) => server?.broadcast(name, data),
         watching: () => server?.watching() ?? false,
       });
