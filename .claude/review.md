@@ -1,0 +1,28 @@
+# Review rules: flightdeck
+
+## Invariants (a violation is at least high)
+- Nothing writes to a roadmap, a task file or another app's session records. Unreadable data is unknown, never a guess
+  ([decision 0001](../docs/decisions/0001-roadmaps-are-the-source-of-truth.md)).
+- A hook prints nothing, exits 0 whatever it is given, and stores or logs no prompt, response, tool input or command
+  text. It opens no database
+  ([decision 0002](../docs/decisions/0002-hooks-are-silent-and-store-no-text.md)).
+- A close removes only what its plan listed, only under `roots` from `config.json`, and never a main checkout. A check
+  that cannot be answered keeps the item. New deletions get a guard, a reason and a test
+  ([decision 0003](../docs/decisions/0003-closing-removes-only-what-was-shown-and-is-safe-elsewhere.md)).
+- No runtime npm dependency, no telemetry, and no network access except through `gh` and git
+  ([decision 0004](../docs/decisions/0004-local-only-with-no-runtime-dependencies.md)).
+- Every request passes the server's one check before routing and before its body is read; the server listens on
+  loopback only, sends no CORS header and is never framed
+  ([decision 0004](../docs/decisions/0004-local-only-with-no-runtime-dependencies.md)).
+- External programs run with an argument array, never through a shell or a built script string.
+- Agent-facing output keeps the contract in `docs/agents.md`
+  ([decision 0005](../docs/decisions/0005-the-cli-is-the-agents-interface.md)).
+- Fixtures, tests, docs and screenshots use synthetic data: no real project, path, host or person.
+
+## Human-read paths (read line by line before merge)
+- `src/cleanup/**`: what a close deletes
+- `src/hooks/**`: what runs inside agent sessions and edits other tools' settings
+- `src/server/**`: the local server's checks
+
+## Where the design lives
+- `README.md`, `docs/agents.md`, `docs/decisions/`, `docs/design/IDENTITY.md` (with `tokens.css` and `brand/`)
