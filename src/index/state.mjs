@@ -1,5 +1,5 @@
 // Roadmap states. Computed when read, since `stuck` depends on the current time.
-import { needsYou } from './needs-you.mjs';
+import { needsYou, waitsOnRow } from './needs-you.mjs';
 
 const CLOSED = new Set(['merged', 'dropped', 'cancelled']);
 const DAY = 24 * 60 * 60 * 1000;
@@ -21,7 +21,8 @@ export function roadmapState(roadmap, { now, staleDays }) {
   if (now - lastChange(roadmap) >= staleDays * DAY) return 'stuck';
   const working = (roadmap.sessions ?? []).some((session) => session.state === 'working');
   if (working || open.some((task) => task.status === 'in progress')) return 'in flight';
-  if (open.every((task) => task.status === 'todo')) return 'idle';
+  // A row blocked on another row has not started either.
+  if (open.every((task) => task.status === 'todo' || waitsOnRow(roadmap, task))) return 'idle';
   // Rows in any other status (integrated, ready, deferred) say nothing about what is running.
   return 'unknown';
 }

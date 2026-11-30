@@ -107,6 +107,105 @@ const stored = async (ws) => {
   return found;
 };
 
+const cli = async (ws, ...argv) => {
+  let out = '';
+  const code = await main(argv, { env: ws.env, cwd: ws.repo, stdout: { write: (t) => (out += t) }, stderr: { write() {} } });
+  return { code, out };
+};
+const read = async (server, target) => (await request(server.port, { target })).text;
+
+const roadmapOf = (rows, questions) =>
+  '# Plan: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n' +
+  `${rows.join('\n')}\n\n## Open questions\n${questions.map((q) => `- ${q}`).join('\n')}\n`;
+
+test('board.questions lists one entry per unfinished roadmap, counted nowhere and without the snoozed ones', async () => {
+  const ws = await workspace();
+  const plan = (name, rows, questions) => write(path.join(ws.repo, 'docs', name, 'ROADMAP.md'), roadmapOf(rows, questions));
+  plan('plan', ['| [T-01](tasks/T-01.md) Work | acme-api | blocked | |'], ['Which gateway?', 'Who signs off?']);
+  plan('ideas', ['| B-01 Idea | acme-api | todo | |'], ['Which region first?']);
+  plan('later', ['| C-01 Later | acme-api | todo | |'], ['Which year?']);
+  plan('shipped', ['| D-01 Done | acme-api | merged | |'], ['Was it worth it?']);
+  await cli(ws, 'reindex');
+  await cli(ws, 'pin', 'acme-api/ideas');
+  await cli(ws, 'snooze', 'acme-api/later', '1h');
+  const { server } = await serving(ws);
+
+  const board = JSON.parse(await read(server, '/api/board'));
+  const idOf = Object.fromEntries(board.cards.map((c) => [c.ref, c.id]));
+  const entry = (ref, count, title, pinned) => ({ roadmap: idOf[ref], ref, project: 'acme-api', count, title, pinned });
+  assert.deepEqual(board.questions.sort((a, b) => a.ref.localeCompare(b.ref)), [
+    entry('acme-api/ideas', 1, 'Which region first?', true),
+    entry('acme-api/plan', 2, 'Which gateway?', false),
+  ]);
+  assert.deepEqual(board.needsYou.map((i) => `${i.kind} ${i.id}`), ['task T-01']);
+  assert.deepEqual(Object.fromEntries(board.cards.map((c) => [c.ref, [c.needsYou, c.state]])), {
+    'acme-api/plan': [1, 'needs you'], 'acme-api/ideas': [0, 'idle'], 'acme-api/later': [0, 'idle'],
+    'acme-api/shipped': [0, 'done'],
+  });
+  // The roadmap keeps its own list.
+  const view = JSON.parse(await read(server, `/api/roadmaps/${idOf['acme-api/ideas']}`));
+  assert.deepEqual([view.openQuestions, view.needsYou], [['Which region first?'], []]);
+});
+
+test('the roadmap and task views carry stale pull requests and conflict, never the session mark or the desktop id', async () => {
+  const pulls = [[1, 'feat/work', 'T-01'], [2, 'claude/side', 'side'], [9, 'release/plan-p1', 'release']].map(([number, head]) => ({
+    number, headRefName: head, baseRefName: 'main', title: `PR ${number}`, body: '', state: 'OPEN', isDraft: false,
+    mergedAt: null, updatedAt: new Date().toISOString(), url: `https://github.com/acme/acme-api/pull/${number}`,
+    reviewDecision: '', statusCheckRollup: [],
+  }));
+  const ws = await workspace({ gh: `#!/bin/sh\n[ -f "$0.broken" ] && exit 1\necho '${JSON.stringify(pulls)}'\n` });
+  write(path.join(ws.repo, 'docs', 'plan', 'ROADMAP.md'),
+    roadmapOf(['| [T-01](tasks/T-01.md) Work | acme-api | blocked | [#1](https://github.com/acme/acme-api/pull/1) |'], []).replace('## Phases and tasks\n',
+      '## Phases and tasks\n<!-- Release PR: release/plan-p1 → main -->\n'));
+  await cli(ws, 'reindex');
+  // A session of T-01 working in a worktree on another branch: its pull request is found through the session alone.
+  const gitDir = path.join(ws.repo, '.git', 'worktrees', 'side');
+  const checkout = path.join(ws.base, 'side');
+  write(path.join(checkout, '.git'), `gitdir: ${gitDir}\n`);
+  write(path.join(gitDir, 'HEAD'), 'ref: refs/heads/claude/side\n');
+  write(path.join(gitDir, 'commondir'), '../..\n');
+  const { id } = openable(ws);
+  const sessionFile = path.join(ws.env.FLIGHTDECK_HOME, 'sessions', `${id.replace(':', '-')}.json`);
+  write(sessionFile, { ...JSON.parse(fs.readFileSync(sessionFile, 'utf8')), cwd: checkout });
+  // The server calls nothing: it shows what a command has read.
+  await cli(ws, 'waiting');
+  let { daemon, server } = await serving(ws);
+
+  const views = async () => {
+    const board = await read(server, '/api/board');
+    const rid = JSON.parse(board).cards[0].id;
+    const roadmap = await read(server, `/api/roadmaps/${rid}`);
+    const task = await read(server, `/api/tasks/${rid}.T-01`);
+    for (const text of [board, roadmap, task]) assert.doesNotMatch(text, /viaSession|desktopId|local_/);
+    const [row] = JSON.parse(roadmap).tasks;
+    return { roadmap: JSON.parse(roadmap), row, task: JSON.parse(task), needsYou: JSON.parse(board).needsYou };
+  };
+  const numbers = (list) => list.map((p) => p.number);
+  const fresh = await views();
+  // Both the pull request the row names and the session's own are there.
+  assert.deepEqual([numbers(fresh.row.pulls), numbers(fresh.task.pulls)], [[1, 2], [1, 2]]);
+  assert.deepEqual([fresh.row.conflict, fresh.task.conflict, fresh.needsYou[0].conflict], ['open', 'open', 'open']);
+  assert.deepEqual([fresh.row.stalePulls, fresh.task.stalePulls, fresh.roadmap.staleReleasePulls], [[], [], []]);
+
+  const db = await openIndex(ws.home);
+  db.exec("UPDATE cache SET fetched_at = fetched_at - 3600000 WHERE key LIKE 'gh:%'");
+  db.close();
+  write(path.join(ws.env.PATH, 'gh.broken'), '');
+  await cli(ws, 'waiting');
+  // A new server reads the caches as they are now.
+  await daemon.stop();
+  ({ daemon, server } = await serving(ws));
+  const down = await views();
+  // The number the row names stays, as unknown.
+  const states = (list) => list.map((p) => `${p.number} ${p.state}`);
+  assert.deepEqual([down.row.conflict, down.task.conflict, states(down.row.pulls), states(down.task.pulls)],
+    [null, null, ['1 UNKNOWN'], ['1 UNKNOWN']]);
+  for (const list of [down.row.stalePulls, down.task.stalePulls, down.roadmap.staleReleasePulls]) {
+    assert.ok(list.length && list.every((p) => p.asOf && !('body' in p) && !('identity' in p)), JSON.stringify(list));
+  }
+  assert.deepEqual([numbers(down.row.stalePulls), numbers(down.roadmap.staleReleasePulls)], [[1], [9]]);
+});
+
 test('a request that names another host is refused and learns nothing, whatever else it carries', async () => {
   const ws = await workspace();
   const session = openable(ws);

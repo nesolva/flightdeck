@@ -13,9 +13,11 @@ import { forgottenBranches, measureWorktree, readRepos } from '../src/collect/gi
 import { failingSuites, matchRuns } from '../src/collect/localci.mjs';
 import { collectSignals, repoRows } from '../src/collect/signals.mjs';
 import { main } from '../src/cli/_main.mjs';
-import { needsList } from '../src/cli/_needs.mjs';
+import { needsList, questionList } from '../src/cli/_needs.mjs';
 import { localTime } from '../src/cli/_time.mjs';
+import { dueNotifications } from '../src/daemon/notify.mjs';
 import { loadConfig } from '../src/index/config.mjs';
+import { conflictOf } from '../src/index/conflict.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { loadRoadmaps, settle } from '../src/index/query.mjs';
 import { reindex } from '../src/index/reindex.mjs';
@@ -154,7 +156,7 @@ async function fdeck(ws, env, ...argv) {
   return { code, lines: out.split('\n').filter(Boolean), errors: err.split('\n').filter(Boolean) };
 }
 
-test('needs-you items come in the order of the five rules', async () => {
+test('needs-you items come in the order of the four rules', async () => {
   const release = '<!-- Release PR: release/checkout-p1 → main -->';
   const ws = await workspace(ROWS, { release });
   const tools = stubTools({
@@ -185,29 +187,114 @@ test('needs-you items come in the order of the five rules', async () => {
     return needsList(roadmaps, sessions).map((item) => `${item.status ?? item.kind} ${item.id ?? item.pr ?? '-'}`);
   };
 
+  // T-02's sessions finished too, but its pull request fails a check: it is failing, and not ready as well.
+  const finished = [session('waiting', 'done', 'T-03'), session('waiting', 'done', 'T-02')];
   assert.deepEqual(
-    list([session('waiting', 'done', 'T-03'), session('waiting', 'asked', 'T-01'), session('permission', null)]),
-    ['permission -', 'asked T-01', 'blocked T-01', 'ready T-03', 'failing T-02', 'failing 9', 'question -'],
+    list([...finished, session('waiting', 'asked', 'T-01'), session('permission', null)]),
+    ['permission -', 'asked T-01', 'blocked T-01', 'ready T-03', 'failing T-02', 'failing 9'],
   );
+  // A suite localci saw fail counts as a failing check too.
+  const [receipts] = roadmap.tasks.find((t) => t.tid === 'T-03').pulls;
+  receipts.localFailing = ['unit'];
+  assert.deepEqual(list(finished), ['blocked T-01', 'failing T-02', 'failing T-03', 'failing 9']);
+  delete receipts.localFailing;
   assert.deepEqual(needsList(roadmaps, []).find((item) => item.id === 'T-02').checks, ['lint']);
   // A task is not ready while one of its sessions still works, nor when it has no session at all.
   assert.ok(!list([session('ended', null, 'T-03'), session('working', null, 'T-03')]).includes('ready T-03'));
   assert.ok(!list([]).some((line) => line.startsWith('ready')));
 });
 
-test('a finished roadmap ignores its open questions, an unfinished one does not', async () => {
+test('open questions are listed apart and change no state, and a finished roadmap has none', async () => {
   const root = tempDir();
   const home = tempDir();
-  write(path.join(root, 'acme-cli/plan/ROADMAP.md'), roadmapText(['| T-01 a | | merged | |', '| T-02 b | | dropped | |']));
-  write(path.join(root, 'acme-web/plan/ROADMAP.md'), roadmapText(['| T-01 a | | merged | |', '| T-02 b | | todo | |']));
+  const plan = (repo, rows) => {
+    const file = path.join(root, repo, 'plan', 'ROADMAP.md');
+    write(file, roadmapText(rows));
+    return file;
+  };
+  plan('acme-cli', ['| T-01 a | | merged | |', '| T-02 b | | dropped | |']);
+  plan('acme-web', ['| T-01 a | | merged | |', '| T-02 b | | todo | |']);
+  plan('acme-api', ['| T-01 a | | in progress | |']);
+  const old = new Date(Date.now() - 30 * DAY);
+  fs.utimesSync(plan('acme-docs', ['| T-01 a | | todo | |']), old, old);
+  write(path.join(root, 'globex-shop/plan/ROADMAP.md'),
+    '# Shop\n\n## Phases and tasks\n| Task | State |\n|---|---|\n| T-01 a | todo |\n\n## Open questions\n- Which region?\n');
   // Fixtures of a repo under the roots are not roadmaps of yours.
   write(path.join(root, 'acme-web/test/fixtures/plan/ROADMAP.md'), roadmapText(['| T-01 a | | todo | |']));
   const config = loadConfig(home);
   const db = await openIndex(home);
   reindex(db, config, [root], { prune: true });
   const roadmaps = loadRoadmaps(db, config);
-  assert.deepEqual(Object.fromEntries(roadmaps.map((r) => [r.ref, r.state])), { 'acme-cli/plan': 'done', 'acme-web/plan': 'needs you' });
-  assert.deepEqual(needsList(roadmaps, []).map((item) => item.ref), ['acme-web/plan']);
+  assert.deepEqual(Object.fromEntries(roadmaps.map((r) => [r.ref, r.state])), {
+    'acme-cli/plan': 'done', 'acme-web/plan': 'idle', 'acme-api/plan': 'in flight', 'acme-docs/plan': 'stuck',
+    'globex-shop/plan': 'unparsed',
+  });
+  assert.deepEqual(needsList(roadmaps, []), []);
+  const listed = () => questionList(roadmaps).map((q) => q.ref).sort();
+  assert.deepEqual(listed(), ['acme-api/plan', 'acme-docs/plan', 'acme-web/plan']);
+  assert.deepEqual(questionList(roadmaps).find((q) => q.ref === 'acme-web/plan'),
+    { ref: 'acme-web/plan', count: 1, title: 'Which gateway?' });
+  roadmaps.find((r) => r.ref === 'acme-web/plan').snoozed = { all: true, tasks: new Set() };
+  assert.deepEqual(listed(), ['acme-api/plan', 'acme-docs/plan']);
+});
+
+test('a row blocked by another row of its roadmap waits on nobody; any other blocked row waits on you', async (t) => {
+  const root = tempDir();
+  const home = tempDir();
+  const plan = path.join(root, 'acme-api', 'docs', 'plan');
+  const rows = [
+    ['T-01', '', 'todo'],
+    ['T-02', 'T-01', 'blocked'],
+    ['T-03', '[T-01](tasks/T-01.md), T-05 (the schema, second version) integrated', 'blocked'],
+    ['T-04', 'T-01 merged', 'blocked'],
+    ['T-05', '', 'integrated'],
+    ['[T-06](tasks/T-06.md)', 'T-01', 'blocked'],
+    ['[T-07](tasks/T-07.md)', 'T-01', 'blocked'],
+    ['T-08', 'fase 8 en main', 'blocked'],
+    ['T-09', 'T-01, fase 8 en main', 'blocked'],
+    ['T-10', 'B-01', 'blocked'],
+    ['[T-11](tasks/gone.md)', 'T-01', 'blocked'],
+    ['T-12', 'T-01', 'blocked'],
+    ['T-13', 'T-05', 'blocked'],
+    ['T-14', '', 'blocked'],
+    ['T-15', 'T-15', 'blocked'],
+    ['T-16', 'T-01', 'needs you'],
+  ];
+  const table = (list) => `# Checkout\n\n## Phases and tasks\n| Task | Depends on | Status |\n|---|---|---|\n${
+    list.map((row) => `| ${row.join(' | ')} |`).join('\n')}\n`;
+  write(path.join(plan, 'ROADMAP.md'), table(rows));
+  // B-01 is open, in another roadmap.
+  write(path.join(root, 'acme-api', 'docs', 'other', 'ROADMAP.md'), table([['B-01', '', 'todo']]));
+  const task = (name, header) => write(path.join(plan, 'tasks', `${name}.md`), `# ${name}\n\n${header}\n`);
+  task('T-06', '- **Depends on:** T-01 · **Gate:** none · **Review tier:** read');
+  task('T-07', '- **Gate:** the user signs off the copy');
+  task('T-12', '- **Gate:** none');
+  // There, but not to be read. Root reads it anyway.
+  const locked = process.getuid?.() !== 0;
+  if (locked) fs.chmodSync(path.join(plan, 'tasks', 'T-12.md'), 0);
+  else t.diagnostic('running as root: the unreadable task file is not covered');
+  const idle = path.join(root, 'acme-web', 'plan', 'ROADMAP.md');
+  write(idle, table([['T-01', '', 'todo'], ['T-02', 'T-01', 'blocked']]));
+
+  const config = { ...loadConfig(home), notify: { states: ['blocked'], afterMinutes: 0 } };
+  const db = await openIndex(home);
+  reindex(db, config, [root], { prune: true });
+  const roadmaps = loadRoadmaps(db, config);
+  const waiting = (ref) => needsList(roadmaps.filter((r) => r.ref === ref), []).map((item) => item.id).sort();
+  const expected = ['T-07', 'T-08', 'T-09', 'T-10', 'T-11', ...(locked ? ['T-12'] : []), 'T-13', 'T-14', 'T-15', 'T-16'];
+  assert.deepEqual(waiting('acme-api/plan'), expected);
+
+  // What is not an item is not told either.
+  const told = dueNotifications(db, { sessions: [], roadmaps }, { config, now: Date.now() }).map((due) => due.key.split(':')[2]);
+  assert.deepEqual(told.sort(), expected.filter((id) => id !== 'T-16'));
+
+  const state = (ref) => roadmaps.find((r) => r.ref === ref).state;
+  assert.deepEqual([waiting('acme-web/plan'), state('acme-web/plan')], [[], 'idle']);
+  // Once what it waited for is there, it waits on you.
+  write(idle, table([['T-01', '', 'integrated'], ['T-02', 'T-01', 'blocked']]));
+  fs.utimesSync(idle, new Date(), new Date(Date.now() + 60_000));
+  reindex(db, config, [root], { prune: true });
+  assert.deepEqual(needsList(loadRoadmaps(db, config).filter((r) => r.ref === 'acme-web/plan'), []).map((i) => i.id), ['T-02']);
 });
 
 test('a roadmap is stuck only when neither its files nor its pull requests moved', async () => {
@@ -555,7 +642,7 @@ test('stale pull requests show with their time while gh fails, and decide nothin
     return { roadmap, tasks, needs: needsList(roadmaps, []).map((i) => `${i.status ?? i.kind} ${i.id ?? i.pr ?? '-'}`) };
   };
   const fresh = await items();
-  assert.deepEqual(fresh.needs, ['blocked T-01', 'ready T-03', 'failing T-02', 'failing 9', 'question -']);
+  assert.deepEqual(fresh.needs, ['blocked T-01', 'ready T-03', 'failing T-02', 'failing 9']);
   assert.deepEqual([fresh.tasks['T-02'].stalePulls, fresh.roadmap.staleReleasePulls], [[], []]);
 
   expire(ws.db, 'gh:%');
@@ -567,7 +654,7 @@ test('stale pull requests show with their time while gh fails, and decide nothin
   assert.deepEqual(dated(down.tasks['T-02'].stalePulls), [[2, asOf]]);
   assert.deepEqual(dated(down.tasks['T-03'].stalePulls), [[3, asOf]]);
   assert.deepEqual(dated(down.roadmap.staleReleasePulls), [[9, asOf]]);
-  assert.deepEqual(down.needs, ['blocked T-01', 'question -']);
+  assert.deepEqual(down.needs, ['blocked T-01']);
 
   const shown = await fdeck(ws, tools, 'show', 'T-02');
   assert.ok(shown.lines.includes('PR unknown'), shown.lines.join('\n'));
@@ -605,6 +692,81 @@ test('a pull request only a session found is marked as such, and show never prin
   assert.deepEqual(roadmaps[0].tasks[0].pulls.map((p) => [p.number, p.viaSession]), [[2, true]]);
   const [json] = (await fdeck(ws, env, 'show', 'T-02', '--json')).lines.map((line) => JSON.parse(line));
   assert.deepEqual(json.pulls.map((p) => [p.number, 'viaSession' in p]), [[2, false]]);
+});
+
+test('a row that contradicts its pull requests says so, and changes neither its state nor the items', async () => {
+  const link = (number) => `[#${number}](https://github.com/acme/acme-api/pull/${number})`;
+  // Each row: its id, its status, its pull requests and the conflict it should read.
+  const cases = [
+    ['T-01', 'in progress', [1], 'merged'],
+    ['T-02', 'blocked', [2], 'open'],
+    ['T-03', 'todo', [3], 'open'],
+    ['T-04', 'changes asked', [4, 5], null],
+    ['T-05', 'ready', [6], 'merged'],
+    // #999 is not listed: it may well be open.
+    ['T-06', 'blocked', [7, 999], null],
+    ['T-07', 'merged', [8], null],
+    ['T-08', 'integrated', [10], null],
+    ['T-09', 'needs you', [11], null],
+    ['T-10', 'in progress', [12], null],
+    ['T-11', 'todo', [13], null],
+    ['T-12', 'blocked', [14, 15], 'open'],
+    ['T-13', 'changes asked', [16], 'merged'],
+  ];
+  const ws = await workspace(cases.map(([id, status, prs]) => `| ${id} Work | acme-api | ${status} | ${prs.map(link).join(' ')} |`),
+    { questions: [] });
+  const merged = { state: 'MERGED' };
+  const tools = stubGhRuns([
+    pull(1, 'a', merged), pull(2, 'b', { statusCheckRollup: [check('lint', 'FAILURE', '')] }), pull(3, 'c'),
+    pull(4, 'd', merged), pull(5, 'e'), pull(6, 'f', merged), pull(7, 'g', merged), pull(8, 'h', merged),
+    pull(10, 'i', merged), pull(11, 'j', merged), pull(12, 'k'), pull(13, 'l', { state: 'CLOSED' }),
+    pull(14, 'm', merged), pull(15, 'n'), pull(16, 'o', merged),
+  ]);
+  const read = async () => {
+    const { roadmaps } = await collect(ws, tools);
+    return {
+      state: roadmaps[0].state,
+      conflicts: Object.fromEntries(roadmaps[0].tasks.map((t) => [t.tid, conflictOf(t)])),
+      items: needsList(roadmaps, []),
+    };
+  };
+  const expected = Object.fromEntries(cases.map(([id, , , conflict]) => [id, conflict]));
+  const fresh = await read();
+  assert.deepEqual(fresh.conflicts, expected);
+  // The item a row already has carries it; a merged or an open pull request makes no item of its own.
+  assert.deepEqual(fresh.items.map((i) => `${i.kind} ${i.id} ${i.conflict}`), [
+    'task T-02 open', 'task T-04 null', 'task T-06 null', 'task T-09 null', 'task T-12 open', 'task T-13 merged',
+    'check T-02 open',
+  ]);
+
+  const lines = async (...argv) => (await fdeck(ws, tools, ...argv)).lines;
+  const json = async (...argv) => (await lines(...argv, '--json')).map((line) => JSON.parse(line));
+  assert.equal((await json('show', 'T-01'))[0].conflict, 'merged');
+  const rows = (await json('show', 'acme-api/plan')).filter((o) => o.type === 'task-row');
+  assert.deepEqual(Object.fromEntries(rows.map((r) => [r.id, r.conflict])), expected);
+  assert.equal((await lines('show', 'T-01'))[1], 'in progress · acme-api/plan (PR merged)');
+  const shown = await lines('show', 'acme-api/plan', '--all');
+  assert.match(shown.find((line) => line.includes('T-02 ')), /^ {2}T-02 {3}blocked {2}Work \(PR open\)$/);
+  assert.match(shown.find((line) => line.includes('T-04 ')), /Work$/);
+  const waiting = await lines('waiting', '--all');
+  assert.ok(waiting.includes('blocked    acme-api/plan:T-02  Work (PR open)'), waiting.join('\n'));
+  assert.ok(waiting.includes('failing    acme-api/plan:T-02  PR #2: lint (PR open)'), waiting.join('\n'));
+  assert.equal((await json('waiting')).find((i) => i.id === 'T-13').conflict, 'merged');
+
+  // A pull request that only a session found says nothing about the row.
+  const found = (state) => ({ state, viaSession: true });
+  assert.equal(conflictOf({ status: 'blocked', pulls: [found('OPEN')] }), null);
+  assert.equal(conflictOf({ status: 'todo', pulls: [found('MERGED')] }), null);
+  assert.equal(conflictOf({ status: 'todo', pulls: [{ state: 'MERGED' }, found('OPEN')] }), 'merged');
+
+  // With gh down, what it said before is only there to be shown: no conflict, the same rows and the same state.
+  expire(ws.db, 'gh:%');
+  tools.broken(true);
+  const down = await read();
+  assert.deepEqual(down.conflicts, Object.fromEntries(cases.map(([id]) => [id, null])));
+  assert.equal(down.state, fresh.state);
+  assert.deepEqual(down.items.map((i) => `${i.kind} ${i.id}`),
+    fresh.items.filter((i) => i.kind === 'task').map((i) => `${i.kind} ${i.id}`));
 });
 
 // A check run that failed after `seconds`, as job `jobId` of run `runId`.

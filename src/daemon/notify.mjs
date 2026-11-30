@@ -48,7 +48,7 @@ function itemWaits(roadmaps, config, now) {
   return roadmaps.flatMap((roadmap) => {
     const plain = unsnoozed(roadmap);
     const items = needsYou(plain)
-      .filter((item) => item.kind !== 'session' && item.kind !== 'question')
+      .filter((item) => item.kind !== 'session')
       .map((item) => ({ ...item, state: item.kind === 'task' ? item.status : item.kind === 'check' ? 'failing' : 'ready' }));
     if (roadmapState(plain, { now, staleDays: config.staleDays }) === 'stuck') {
       items.push({ state: 'stuck', id: null, title: roadmap.title ?? roadmap.slug });

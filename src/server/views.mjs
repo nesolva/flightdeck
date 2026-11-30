@@ -2,7 +2,7 @@
 // two roadmaps can share a ref and a path does not belong in a URL.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { needsList } from '../cli/_needs.mjs';
+import { needsList, questionList } from '../cli/_needs.mjs';
 import { roadmapObject } from '../cli/_format.mjs';
 import { sessionObject, shortId } from '../cli/_sessions.mjs';
 import indexSection from '../cli/show/10-index.mjs';
@@ -10,6 +10,7 @@ import fileSection from '../cli/show/20-task-file.mjs';
 import sessionSection from '../cli/show/30-session.mjs';
 import { firstFailure } from '../collect/localci.mjs';
 import { runScope, runSeconds, taskRuns } from '../collect/task-runs.mjs';
+import { conflictOf } from '../index/conflict.mjs';
 import { isPinned, targetKey } from '../index/snoozes.mjs';
 import { hiddenAsOld } from '../index/state.mjs';
 import { canOpen, taskSession } from './open-session.mjs';
@@ -34,7 +35,7 @@ export function targetId(target) {
 
 export const publicSession = (session) => ({ ...sessionObject(session), id: sessionId(session) });
 
-const publicPull = ({ identity, body, ...pull }) => pull;
+const publicPull = ({ identity, body, viaSession, ...pull }) => pull;
 
 // What an API id names in what was just read: { target, label, roadmap?, task?, session? }, or null.
 export function resolveId(id, { roadmaps, sessions }) {
@@ -111,6 +112,11 @@ export function boardView({ signals, pins, snoozes }, { config, now }) {
   const needsYou = needsItems(roadmaps, sessions, pins);
   return {
     needsYou,
+    // Apart from what needs you: they are counted nowhere.
+    questions: questionList(roadmaps, null, ({ ref, count, title }, roadmap) => ({
+      roadmap: roadmapId(roadmap.path), ref, project: roadmap.project, count, title,
+      pinned: isPinned(pins, {}, roadmap.path),
+    })),
     cards: roadmaps
       .filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }))
       .map((r) => card(r, needsYou, pins, repoNames(signals))),
@@ -168,6 +174,7 @@ export function roadmapView(roadmap, { signals, pins }) {
     releases: roadmap.releases,
     openQuestions: roadmap.questions,
     releasePulls: (roadmap.releasePulls ?? []).map(publicPull),
+    staleReleasePulls: (roadmap.staleReleasePulls ?? []).map(publicPull),
     markdown: markdownOf(roadmap.path),
     tasks: roadmap.tasks.map((task) => ({
       id: taskKey(roadmap, task),
@@ -180,7 +187,9 @@ export function roadmapView(roadmap, { signals, pins }) {
       depends: task.depends,
       note: task.note,
       pulls: (task.pulls ?? []).map(publicPull),
+      stalePulls: (task.stalePulls ?? []).map(publicPull),
       prKnown: Boolean(task.prKnown),
+      conflict: conflictOf(task),
       sessions: (roadmap.sessions ?? []).filter((s) => s.task?.ord === task.ord && s.state !== 'ended').map(publicSession),
       openable: Boolean(taskSession(roadmap, task)),
       ...rowFlags(roadmap, task, pins),
@@ -220,6 +229,7 @@ export async function taskView(roadmap, task, { signals, pins }, { db, config, e
     scope: task.file ? sectionOf(markdownOf(task.file), /^scope\b/i) : null,
     sessions: shown.sessions.map((s) => ({ ...s, id: sessionId(s) })),
     pulls: (task.pulls ?? []).map(publicPull),
+    stalePulls: (task.stalePulls ?? []).map(publicPull),
     prKnown: Boolean(task.prKnown),
     openable: Boolean(taskSession(roadmap, task)),
     localci: await runsView(context),

@@ -11,6 +11,7 @@ export default {
   details: [
     '--json: needs-you items are the objects of `fdeck waiting --json`;',
     'in-flight roadmaps are the objects of `fdeck roadmaps --json`.',
+    'Open questions are not listed here: fdeck waiting --questions.',
     'Exit 3 when nothing needs you and nothing is in flight.',
   ],
   async run(ctx) {

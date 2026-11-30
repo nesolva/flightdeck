@@ -170,7 +170,7 @@ test('indexes one copy per repo, and none from excluded folders', async () => {
     Object.fromEntries(index.load().map((r) => [r.ref, r.state])),
     {
       'acme-api/checkout-v2': 'in flight', 'acme-cli/shipped': 'done', 'acme-docs/plan': 'idle',
-      'acme-web/redesign': 'needs you', 'legacy-app/broken': 'unparsed',
+      'acme-web/redesign': 'unknown', 'legacy-app/broken': 'unparsed',
     },
   );
 });
@@ -306,7 +306,8 @@ test('an untouched unfinished roadmap is stuck, and an old done one is hidden', 
   const index = await indexed();
   const states = (now) => Object.fromEntries(index.load({ now }).map((r) => [r.slug, r.state]));
   const later = Date.now() + (DEFAULTS.staleDays + 1) * DAY;
-  assert.partialDeepStrictEqual(states(later), { 'checkout-v2': 'stuck', plan: 'stuck', shipped: 'done', redesign: 'needs you' });
+  // The redesign's open question is not a wait: it ages like the rest.
+  assert.partialDeepStrictEqual(states(later), { 'checkout-v2': 'stuck', plan: 'stuck', shipped: 'done', redesign: 'stuck' });
 
   const old = Date.now() + (DEFAULTS.doneHiddenDays + 1) * DAY;
   const hidden = index.load({ now: old }).filter((r) => hiddenAsOld(r, { now: old, doneHiddenDays: DEFAULTS.doneHiddenDays }));

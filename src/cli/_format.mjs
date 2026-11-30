@@ -1,6 +1,9 @@
 import { progress } from '../index/query.mjs';
 import { truncate } from './_output.mjs';
 
+// What ends the line of a row that contradicts its pull request (`conflictOf`).
+export const conflictMark = (conflict) => (conflict ? ` (PR ${conflict})` : '');
+
 export function roadmapLine(roadmap) {
   const { total, merged, inProgress } = progress(roadmap);
   const detail = roadmap.error
