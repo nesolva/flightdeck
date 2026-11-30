@@ -8,6 +8,7 @@ First release.
 - Session hooks for Claude Code and Cursor (`fdeck install`) that print nothing and store no prompt or response text (only the title the tool gives a session, which it may derive
   from your first message), and a link
   from each session to its task where one can be told.
+- `fdeck close --fingerprint <value>` runs a close only if its plan is the one a dry run showed; agents pass it.
 - Command line for people and agents: `fdeck`, `waiting`, `roadmaps`, `show`, `sessions`, `stale`, `branches`,
   `disk`, `reindex` and `help`, with `--json` and stable exit codes.
 - Pull requests and checks through `gh`, and test runs through localci, both optional.

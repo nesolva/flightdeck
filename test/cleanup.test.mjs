@@ -406,6 +406,26 @@ async function local(tasks) {
   return { repo, where, env, run };
 }
 
+test('a close given the fingerprint of its dry run refuses, and removes nothing, when the plan has changed since', async () => {
+  const sc = await local({ 'T-45': { branch: 'feat/fp-one', how: 'squash' }, 'T-46': { branch: 'feat/fp-two', how: 'squash' } });
+  const fingerprint = async (...argv) => (await sc.run('close', ...argv, '--dry-run', '--json')).lines.find((l) => l.type === 'close').fingerprint;
+
+  const one = await fingerprint('T-45');
+  write(path.join(sc.where['T-45'], '.env'), 'TOKEN=local\n');
+  assert.equal((await sc.run('close', 'T-45', '--fingerprint', one)).code, 1);
+  assert.ok(fs.existsSync(path.join(sc.where['T-45'], '.env')), 'nothing was removed');
+  assert.equal((await sc.run('close', 'T-45', '--fingerprint', await fingerprint('T-45'))).code, 0);
+  assert.equal(fs.existsSync(sc.where['T-45']), false, 'the plan the user saw runs');
+
+  const merged = (await sc.run('close', '--merged', '--json')).lines.find((l) => l.type === 'merged').fingerprint;
+  write(path.join(sc.where['T-46'], '.env'), 'TOKEN=local\n');
+  assert.equal((await sc.run('close', '--merged', '--yes', '--fingerprint', merged)).code, 1);
+  assert.ok(fs.existsSync(sc.where['T-46']), 'nothing was removed');
+  const now = (await sc.run('close', '--merged', '--json')).lines.find((l) => l.type === 'merged').fingerprint;
+  assert.equal((await sc.run('close', '--merged', '--yes', '--fingerprint', now)).code, 0);
+  assert.equal(fs.existsSync(sc.where['T-46']), false);
+});
+
 test('ignored files that appear after the dry run make the confirmed plan stale', async () => {
   const sc = await local({ 'T-40': { branch: 'feat/stale', how: 'squash' } });
   const daemon = createDaemon({ env: sc.env, notify: async () => {} });

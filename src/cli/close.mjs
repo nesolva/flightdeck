@@ -1,9 +1,16 @@
+import { createHash } from 'node:crypto';
 import { hasMergedBranch, planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { repoRows } from '../collect/signals.mjs';
 import { candidates, cwdIdentity, find } from './_find.mjs';
 import { readIndex } from './_index.mjs';
 import { CliError, capped, truncate } from './_output.mjs';
+
+const STALE = 'the plan is not the one you were shown: run --dry-run again, and nothing was removed';
+
+// One value for the whole `--merged` list, so a run can be tied to the list a person approved.
+const listFingerprint = (targets) => createHash('sha256')
+  .update(JSON.stringify(targets.map(({ plan }) => [plan.label, plan.fingerprint]))).digest('hex').slice(0, 32);
 
 const TASK_ID = /^(?:[^:\s]+:)?[A-Z][A-Z0-9]{0,5}-\d+[a-z]?$/;
 
@@ -68,8 +75,11 @@ async function mergedTargets(index, context) {
 
 export default {
   summary: 'remove a finished task\'s worktree, branches and build output, and hide its sessions',
-  usage: 'fdeck close <task-id|roadmap:task-id|branch> [--repo <name>] [--dry-run] [--all] [--json]  ·  fdeck close --merged [--yes]',
-  options: { 'dry-run': { type: 'boolean' }, merged: { type: 'boolean' }, yes: { type: 'boolean' }, repo: { type: 'string' } },
+  usage: 'fdeck close <task-id|roadmap:task-id|branch> [--repo <name>] [--dry-run] [--fingerprint <fp>] [--all] [--json]  ·  fdeck close --merged [--yes] [--fingerprint <fp>]',
+  options: {
+    'dry-run': { type: 'boolean' }, merged: { type: 'boolean' }, yes: { type: 'boolean' }, repo: { type: 'string' },
+    fingerprint: { type: 'string' },
+  },
   details: [
     'Removes what belongs to the task: its worktrees, its local and origin branches (from its task file\'s Branch:',
     'line and its Result\'s "Branch to integrate" line, its pull requests and its linked sessions), the build output',
@@ -85,12 +95,15 @@ export default {
     'A branch closes in one repo: the one you stand in, or --repo <name>.',
     '--dry-run  list what would go, with sizes, and what stays; changes nothing',
     'A run works the plan out again, does exactly that, stops at the first failing step and reports bytes freed.',
+    '--fingerprint <value>  the fingerprint a --dry-run ended with (for --merged, the one for the whole list): when the',
+    '       plan worked out now differs, nothing is removed and it exits 1',
     '--merged  every task whose pull request merged and whose worktree is still there, and every task with a branch',
     '       from Branch: or "Branch to integrate" that is merged into the default branch and still here (as a local',
     '       branch or a worktree), pull request or not: a dry run unless --yes',
     '--json fields: type "item": task, action (remove, keep), kind (build, worktree, branch, remote, session), repo,',
     '       path, name, branch, sha, bytes, reason and why (keep), status and error (after a run: done, failed,',
-    '       not run); then type "close": task, dryRun, removing, kept, bytes, freed, ok, fingerprint.',
+    '       not run); then type "close": task, dryRun, removing, kept, bytes, freed, ok, fingerprint; --merged adds',
+    '       type "merged": tasks, fingerprint.',
     'Exit 0 done, 1 a step failed, 2 usage or several matches, 3 nothing to remove.',
   ],
   positionals: 1,
@@ -104,13 +117,17 @@ export default {
     const context = { db: index.db, config: index.config, signals: index, env: ctx.env, cwd: ctx.cwd, now: Date.now(),
       log: () => {} };
 
+    const expected = ctx.values.fingerprint;
     let targets;
+    let listed = null;
     if (merged) {
       targets = await mergedTargets(index, context);
       if (!targets.length) {
         if (!ctx.values.json) ctx.print('no merged task with a worktree or a branch left');
         return 3;
       }
+      listed = listFingerprint(targets);
+      if (expected && yes && !dryRun && expected !== listed) throw new CliError(STALE);
     } else if (TASK_ID.test(query)) {
       const found = find(index.roadmaps, query, ctx.cwd);
       if (found.kind !== 'task' || !found.matches.length) throw new CliError(`no task "${query}" in the index`);
@@ -131,17 +148,26 @@ export default {
     }
 
     let code = 3;
+    let shown = null;
     for (const { target, plan: planned } of targets) {
       if (dryRun || (merged && !yes)) {
         const plan = planned ?? (await planClose(target, context));
         report(ctx, plan);
+        shown = plan.fingerprint;
         if (plan.items.length) code = 0;
         continue;
       }
-      const { plan, result } = await closeTarget(target, context);
+      const { changed, plan, result } = await closeTarget(target, context, expected ? { expect: planned?.fingerprint ?? expected } : {});
+      if (changed) throw new CliError(STALE);
       report(ctx, plan, plan.items.length ? result : undefined);
       if (!result.ok) code = 1;
       else if (plan.items.length && code !== 1) code = 0;
+    }
+    // What a run is given to remove only this: the one for a task is in its plan, the one for the list is here.
+    if (dryRun || (merged && !yes)) {
+      const fingerprint = listed ?? shown;
+      if (listed && ctx.values.json) ctx.json({ type: 'merged', tasks: targets.length, fingerprint });
+      else if (!ctx.values.json) ctx.print(`fingerprint ${fingerprint}`);
     }
     return code;
   },

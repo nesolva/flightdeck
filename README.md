@@ -126,7 +126,9 @@ fdeck close <task-id> --dry-run
 
 `fdeck close <task-id>` runs it, with no further question. `fdeck close --merged` is a dry run over every task whose
 pull request merged and still has a worktree, and every task whose `Branch:` (or "Branch to integrate") branch is
-merged into the default branch and still here, with no pull request; add `--yes` to run it.
+merged into the default branch and still here, with no pull request; add `--yes` to run it. A dry run ends with a
+fingerprint: pass it as `--fingerprint <value>` and the run removes nothing, and exits 1, if the plan has changed
+since.
 
 The guards, in short:
 
