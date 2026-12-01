@@ -11,7 +11,6 @@ import { createDaemon } from '../src/daemon/daemon.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { listPins, listSnoozes } from '../src/index/snoozes.mjs';
 import { plistPath, plistText } from '../src/daemon/launchd.mjs';
-import { openWindow } from '../src/server/browser.mjs';
 import { createPeerCheck } from '../src/server/peer.mjs';
 
 const mac = process.platform === 'darwin';
@@ -97,6 +96,15 @@ function request(port, { method = 'GET', target = '/', headers = {}, body } = {}
 const good = ({ port, token }) => ({
   origin: `http://127.0.0.1:${port}`, 'x-flightdeck-token': token, 'content-type': 'application/json',
 });
+
+// A show sent as the page would is the first and only one the app's stream has had: nothing refused got through.
+async function onlyShows(server, app) {
+  const answer = await request(server.port, { method: 'POST', target: '/api/show', headers: good(server), body: { task: 'last' } });
+  assert.equal(answer.status, 200);
+  const text = await app.until(/"task":"last"/, 3000);
+  assert.equal(text.match(/event: show/g).length, 1);
+  app.close();
+}
 
 const taskId = async (server) => JSON.parse((await request(server.port, { target: '/api/board' })).text).needsYou[0].task;
 
@@ -212,6 +220,8 @@ test('a request that names another host is refused and learns nothing, whatever 
   const { server } = await serving(ws);
   const { port, token } = server;
   const id = await taskId(server);
+  const app = eventStream(port, { 'x-flightdeck-client': 'app' });
+  await app.until(/event: hello/, 3000);
   const hosts = ['evil.example', `evil.example:${port}`, `127.0.0.1:${port}.evil.example`, '127.0.0.1', 'localhost',
     `127.0.0.1:${port + 1}`, `[::1]:${port}`];
   for (const host of hosts) {
@@ -230,8 +240,13 @@ test('a request that names another host is refused and learns nothing, whatever 
       method: 'POST', target: '/api/open', body: session, headers: { ...good(server), host, origin: `http://${host}` },
     });
     assert.equal(open.status, 403, host);
+    const shown = await request(port, {
+      method: 'POST', target: '/api/show', body: { task: 'refused' }, headers: { ...good(server), host, origin: `http://${host}` },
+    });
+    assert.equal(shown.status, 403, host);
   }
   assert.deepEqual(ws.opened, []);
+  await onlyShows(server, app);
   const absolute = await request(port, { target: 'http://evil.example/' });
   assert.equal(absolute.status, 403);
   assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
@@ -246,6 +261,8 @@ test('a write needs this origin and the token from the header, and writes nothin
   const { server } = await serving(ws);
   const { port, token } = server;
   const id = await taskId(server);
+  const app = eventStream(port, { 'x-flightdeck-client': 'app' });
+  await app.until(/event: hello/, 3000);
   const wrong = `${token.slice(0, -1)}${token.endsWith('A') ? 'B' : 'A'}`;
   const without = (name) => Object.fromEntries(Object.entries(good(server)).filter(([key]) => key !== name));
   const cases = {
@@ -264,7 +281,8 @@ test('a write needs this origin and the token from the header, and writes nothin
   for (const [name, { headers, query = '' }] of Object.entries(cases)) {
     // A close, even a dry run, is refused like any other write (T-08).
     for (const [target, body] of [['/api/snooze', { id, mode: '1h' }], ['/api/pin', { id, pinned: true }],
-      ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }], ['/api/open', session]]) {
+      ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }], ['/api/open', session],
+      ['/api/show', { task: 'refused' }]]) {
       const answer = await request(port, { method: 'POST', target: `${target}${query}`, headers, body });
       assert.equal(answer.status, 403, `${name} ${target}`);
     }
@@ -274,6 +292,7 @@ test('a write needs this origin and the token from the header, and writes nothin
   }
   assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
   assert.deepEqual(ws.opened, []);
+  await onlyShows(server, app);
   // A GET never writes, with every credential or none.
   assert.equal((await request(port, { target: '/api/snooze', headers: good(server) })).status, 404);
 
@@ -477,11 +496,11 @@ test('the page names only files that are served, the manifest and its icons incl
 });
 
 // Reads the stream until an event of this name arrives.
-function eventStream(port) {
+function eventStream(port, headers = {}) {
   let text = '';
   const waiting = [];
   const check = () => waiting.forEach(({ pattern, resolve }) => pattern.test(text) && resolve(text));
-  const req = http.get({ host: '127.0.0.1', port, path: '/api/events', agent: false }, (res) => {
+  const req = http.get({ host: '127.0.0.1', port, path: '/api/events', headers, agent: false }, (res) => {
     res.setEncoding('utf8');
     res.on('data', (chunk) => {
       text += chunk;
@@ -569,22 +588,90 @@ test('the daemon is started through its LaunchAgent only when that agent serves 
   assert.deepEqual([calls.at(-1), spawned.length], ['kickstart', 1]);
 });
 
-test('the window is an app-mode window when Chrome or Edge is there, else the default browser', async () => {
-  const url = 'http://127.0.0.1:4321/';
-  const opened = async (installed) => {
-    let args;
-    const window = await openWindow(url, {
-      folders: ['/apps'], exists: (file) => installed.includes(file),
-      runner: async (given) => {
-        args = given;
-        return { code: 0 };
-      },
-    });
-    return [window, args];
+test('only an app stream gets notify and show, and every app stream follows the board as the web app does', async (t) => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  const id = await taskId(server);
+  const [page, lookalike, app] = [{}, { 'x-flightdeck-client': 'App' }, { 'x-flightdeck-client': 'app' }]
+    .map((headers) => eventStream(server.port, headers));
+  const all = [page, lookalike, app];
+  t.after(() => all.forEach((stream) => stream.close()));
+  await Promise.all(all.map((stream) => stream.until(/event: hello/, 3000)));
+
+  const note = { id: 'a1', title: 'Flightdeck', body: 'Asked you something: Work', target: { open: 'claude:acme' } };
+  assert.deepEqual([server.notify(note), server.show({ task: 'T-01', roadmap: null })], [1, 1]);
+  // A board change sent after both: whatever a stream was going to get before it has arrived.
+  await request(server.port, { method: 'POST', target: '/api/snooze', headers: good(server), body: { id, mode: '1h' } });
+  const texts = await Promise.all(all.map((stream) => stream.until(/event: board/, 5000)));
+  for (const text of texts.slice(0, 2)) assert.doesNotMatch(text, /event: (notify|show)/);
+  assert.ok(texts[2].includes(`event: notify\ndata: ${JSON.stringify(note)}\n\n`));
+  assert.ok(texts[2].includes('event: show\ndata: {"task":"T-01","roadmap":null}\n\n'));
+  const boards = (text) => text.match(/event: board\ndata: .*/g);
+  assert.deepEqual(boards(texts[2]), boards(texts[0]));
+
+  app.close();
+  const deadline = Date.now() + 3000;
+  while (server.notify(note) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual([server.notify(note), server.watching()], [0, true]);
+});
+
+test('POST /api/show tells the app a screen, and refuses both ids, anything but text and a read', async (t) => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  const app = eventStream(server.port, { 'x-flightdeck-client': 'app' });
+  t.after(app.close);
+  await app.until(/event: hello/, 3000);
+  const send = (body) => request(server.port, { method: 'POST', target: '/api/show', headers: good(server), body });
+
+  for (const body of [{ task: 'a', roadmap: 'b' }, { task: 5 }, { roadmap: ['b'] }, { task: null }, { task: '' },
+    { task: 'https://evil.example/' }, { roadmap: 'claude://claude.ai/x' }]) {
+    assert.equal((await send(body)).status, 400, JSON.stringify(body));
+  }
+  for (const method of ['GET', 'HEAD']) {
+    assert.equal((await request(server.port, { method, target: '/api/show', headers: good(server) })).status, 405, method);
+  }
+  // Only the two ids are passed on, whatever else a body carries.
+  for (const body of [{ task: 'acme-api/plan:T-01' }, { roadmap: 'ab12' }, { url: 'https://evil.example/' }]) {
+    const answer = await send(body);
+    assert.deepEqual([answer.status, JSON.parse(answer.text)], [200, { ok: true }]);
+  }
+  const text = await app.until(/(event: show[^]*){3}\n\n/, 3000);
+  assert.deepEqual(text.match(/(?<=event: show\ndata: ).*/g).map((data) => JSON.parse(data)), [
+    { task: 'acme-api/plan:T-01', roadmap: null }, { task: null, roadmap: 'ab12' }, { task: null, roadmap: null },
+  ]);
+});
+
+test('a change in what gh last said of a release pull request reaches the page', async () => {
+  const release = {
+    number: 9, headRefName: 'release/plan-p1', baseRefName: 'main', title: 'PR 9', body: '', state: 'OPEN', isDraft: false,
+    mergedAt: null, updatedAt: new Date().toISOString(), url: 'https://github.com/acme/acme-api/pull/9',
+    reviewDecision: '', statusCheckRollup: [],
   };
-  const chrome = '/apps/Google Chrome.app';
-  const edge = '/apps/Microsoft Edge.app';
-  assert.deepEqual(await opened([edge, chrome]), ['chrome', ['-na', chrome, '--args', `--app=${url}`]]);
-  assert.deepEqual(await opened([edge]), ['edge', ['-na', edge, '--args', `--app=${url}`]]);
-  assert.deepEqual(await opened([]), ['default', [url]]);
+  const ws = await workspace({ gh: `#!/bin/sh\n[ -f "$0.broken" ] && exit 1\necho '${JSON.stringify([release])}'\n` });
+  write(path.join(ws.repo, 'docs', 'plan', 'ROADMAP.md'),
+    roadmapOf(['| T-01 Work | acme-api | blocked | |'], []).replace('## Phases and tasks\n',
+      '## Phases and tasks\n<!-- Release PR: release/plan-p1 → main -->\n'));
+  await cli(ws, 'reindex');
+  await cli(ws, 'waiting');
+  const edit = async (sql) => {
+    const db = await openIndex(ws.home);
+    db.exec(sql);
+    db.close();
+  };
+  await edit("UPDATE cache SET fetched_at = fetched_at - 3600000 WHERE key LIKE 'gh:%'");
+  write(path.join(ws.env.PATH, 'gh.broken'), '');
+  await cli(ws, 'waiting');
+  const { server } = await serving(ws);
+  const version = async () => JSON.parse(await read(server, '/api/board')).version;
+  // Reads everything again: opening an unknown id asks for what is true now.
+  const reread = async () => {
+    const answer = await request(server.port, { method: 'POST', target: '/api/open', headers: good(server), body: { id: 'claude:acme-none' } });
+    assert.equal(answer.status, 404);
+    return version();
+  };
+  const first = await version();
+  assert.equal(await reread(), first, 'nothing changed');
+  // Only the stale copy of the release pull request changes.
+  await edit("UPDATE cache SET last_value = replace(last_value, 'PR 9', 'PR 9 renamed') WHERE key LIKE 'gh:%'");
+  assert.equal(await reread(), first + 1);
 });

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,13 +9,12 @@ import { daemonBeat, writeBeat } from '../src/collect/keeper.mjs';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon, runDaemon } from '../src/daemon/daemon.mjs';
 import { LABEL, agentStatus, installAgent, plistPath, plistText, uninstallAgent } from '../src/daemon/launchd.mjs';
-import { startMenuBar } from '../src/daemon/menubar.mjs';
-import { notificationArgs } from '../src/daemon/osascript.mjs';
 import { recordChanged } from '../src/daemon/freshness.mjs';
 import { changesIndex } from '../src/daemon/watch.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { globMatcher } from '../src/index/glob.mjs';
 import { addSnooze, wakeAt } from '../src/index/snoozes.mjs';
+import { roadmapId } from '../src/server/views.mjs';
 
 const MINUTE = 60 * 1000;
 const temps = [];
@@ -402,11 +400,71 @@ test('only roadmaps and their task files make the daemon scan', () => {
       'acme-api/docs/plan/tasks/T-01.png', null].filter(changes), []);
 });
 
-test('notification text is passed as arguments, never as AppleScript', () => {
-  const note = { title: 'Flightdeck', subtitle: 'acme-api', body: '-e "x" & (do shell script "id")' };
-  const args = notificationArgs(note);
-  assert.deepEqual(args.slice(args.indexOf('--') + 1), [note.body, note.title, note.subtitle]);
-  assert.ok(!args.slice(0, args.indexOf('--')).some((arg) => arg.includes('acme-api') || arg.includes('shell script')));
+test('a notification target names what a click acts on with the board\'s ids, never a link or the app\'s own id', async () => {
+  const gh = stubGh();
+  gh.set([pull(2, 'feat/T-02', ['lint']), pull(9, 'release/plan-p1', ['build'])]);
+  const ws = await workspace([['T-01', 'blocked'], ['T-02', 'todo']], { gh });
+  const roadmapFile = path.join(ws.plan, 'ROADMAP.md');
+  fs.writeFileSync(roadmapFile, fs.readFileSync(roadmapFile, 'utf8')
+    .replace('## Phases and tasks\n', '## Phases and tasks\n<!-- Release PR: release/plan-p1 → main -->\n'));
+  await ws.fdeck('reindex');
+  write(path.join(ws.home, 'config.json'), {
+    roots: [ws.root], notify: { states: ['asked', 'blocked', 'failing', 'stuck'], afterMinutes: 0 },
+  });
+  const since = new Date().toISOString();
+  ws.session('acme-linked', { cwd: ws.repo, title: 'T-01 Work', since });
+  ws.session('acme-loose', { title: 'No task here', since });
+  // The linked session has a desktop record: its local_ id must not travel.
+  write(path.join(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, 'a', 'local_acme-linked.json'), { cliSessionId: 'acme-linked' });
+
+  const sent = [];
+  let clock = Date.now();
+  const daemon = createDaemon({ env: ws.env, now: () => clock, notify: async (event) => sent.push(event) });
+  assert.equal((await daemon.open()).ok, true);
+  await daemon.tick();
+  const rid = roadmapId(roadmapFile);
+  const of = (body) => sent.find((event) => event.body === body)?.target;
+  const none = { open: null, task: null, roadmap: null, snooze: null };
+  const session = { ...none, open: 'claude:acme-linked', task: `${rid}.T-01`, snooze: 'claude:acme-linked' };
+  assert.deepEqual(of('Asked you something: T-01 Work'), session);
+  assert.deepEqual(of('Asked you something: No task here'),
+    { ...none, open: 'claude:acme-loose', snooze: 'claude:acme-loose' });
+  const task = (key) => ({ ...none, open: `${rid}.${key}`, task: `${rid}.${key}`, snooze: `${rid}.${key}` });
+  assert.deepEqual(of('A task is blocked: Work T-01'), task('T-01'));
+  assert.deepEqual(of('Failing check: Work T-02'), task('T-02'));
+  assert.deepEqual(of('Failing check: PR 9'), { ...none, roadmap: rid });
+  assert.equal(new Set(sent.map((event) => event.id)).size, sent.length);
+
+  // Weeks with nothing moving: the roadmap itself is told.
+  sent.length = 0;
+  ws.setRows([['T-02', 'todo']]);
+  await ws.fdeck('reindex');
+  gh.set([]);
+  await ws.forgetCache();
+  fs.rmSync(path.join(ws.home, 'sessions'), { recursive: true });
+  clock += 60 * 24 * 60 * MINUTE;
+  await daemon.tick();
+  assert.deepEqual(sent.map((event) => [event.body.split(':')[0], event.target]), [['Roadmap is stuck', { ...none, roadmap: rid }]]);
+  await daemon.stop();
+});
+
+test('a notification target and its id carry no path, address or desktop id', async () => {
+  const ws = await workspace([['T-01', 'blocked']]);
+  write(path.join(ws.home, 'config.json'), { roots: [ws.root], notify: { states: ['blocked', 'asked'], afterMinutes: 0 } });
+  ws.session('acme-linked', { cwd: ws.repo, title: 'T-01 Work' });
+  write(path.join(ws.env.FLIGHTDECK_DESKTOP_SESSIONS, 'a', 'local_acme-linked.json'), { cliSessionId: 'acme-linked' });
+  const sent = [];
+  const daemon = createDaemon({ env: ws.env, notify: async (event) => sent.push(event) });
+  assert.equal((await daemon.open()).ok, true);
+  await daemon.tick();
+  assert.equal(sent.length, 2);
+  for (const event of sent) {
+    assert.deepEqual(Object.keys(event).sort(), ['body', 'id', 'sound', 'subtitle', 'target', 'title']);
+    assert.match(event.id, /^[0-9a-f]{16}$/);
+    const text = JSON.stringify(event);
+    assert.ok(!/local_|:\/\//.test(text) && !text.includes(ws.base), text);
+  }
+  await daemon.stop();
 });
 
 test('the LaunchAgent carries the install shell PATH and data dir, whatever characters they hold',
@@ -479,7 +537,7 @@ test('a daemon whose run throws exits non-zero with no heartbeat, so launchd res
   // A file where the sessions folder belongs makes run fail after it has begun.
   write(path.join(ws.home, 'sessions'), '');
   const codes = [];
-  await runDaemon({ env: ws.env, print: () => {}, exit: (code) => codes.push(code) });
+  await runDaemon({ env: ws.env, print: () => {}, exit: (code) => codes.push(code), launchApp: null });
   assert.deepEqual(codes, [1]);
   assert.equal(daemonBeat(await ws.database()), null);
   assert.match(readLog(ws), /daemon: .*failed/);
@@ -519,7 +577,7 @@ test('a notify.states that is not a list falls back to the default states', asyn
   await daemon.stop();
 });
 
-// An event stream as the menu bar holds it: `next()` resolves on the next `board` event.
+// An event stream as the app's menu bar holds it: `next()` resolves on the next `board` event.
 async function boardEvents(url) {
   const abort = new AbortController();
   const response = await fetch(new URL('api/events', url), { signal: abort.signal });
@@ -545,13 +603,14 @@ test('the app\'s count follows the CLI within 5 s of a change that no session fi
   const since = new Date(Date.now() - 60_000).toISOString();
   ws.session('approval', { state: 'permission', reason: null, pending: true, since, transcriptPath: transcript });
   ws.session('question', { since });
-  let helperStopped = false;
+  let launches = 0;
   const daemon = createDaemon({
     env: ws.env, notify: async () => {},
-    // The helper reads server.json first thing, so it is started once that is written.
-    menuBar: ({ home }) => {
-      assert.ok(fs.existsSync(path.join(home, 'server.json')));
-      return { stop: () => (helperStopped = true) };
+    // The app reads server.json first thing, so it is launched once that is written.
+    launchApp: async () => {
+      assert.ok(fs.existsSync(path.join(ws.home, 'server.json')));
+      launches += 1;
+      return { app: '/acme/Flightdeck.app', code: 0 };
     },
   });
   assert.equal((await daemon.open()).ok, true);
@@ -602,65 +661,7 @@ test('the app\'s count follows the CLI within 5 s of a change that no session fi
     stream.close();
     await daemon.stop();
   }
-  assert.equal(helperStopped, true);
-});
-
-test('a menu-bar helper that keeps dying is started again with growing delays, never given up on, and never after stop', async () => {
-  const children = [];
-  const logged = [];
-  const waits = [];
-  let clock = 0;
-  const launch = () => {
-    const child = new EventEmitter();
-    child.killed = false;
-    child.kill = () => (child.killed = true);
-    children.push(child);
-    return child;
-  };
-  // Timers run by hand, so the delays can be read and nothing waits.
-  const later = (fn, ms) => {
-    const timer = { fn, ms, cleared: false, unref() {} };
-    waits.push(timer);
-    return timer;
-  };
-  const options = {
-    env: {}, home: '/tmp/h', log: (line) => logged.push(line), platform: 'darwin', binary: process.execPath, launch,
-    later, cancel: (timer) => { timer.cleared = true; }, now: () => clock,
-  };
-  const helper = startMenuBar(options);
-  const die = (reason = 'EACCES') => {
-    // A failed start can say both: it counts once.
-    children.at(-1).emit('error', Object.assign(new Error(), { code: reason }));
-    children.at(-1).emit('exit', 1, null);
-    waits.at(-1).fn();
-  };
-  for (let i = 0; i < 7; i += 1) die();
-  assert.equal(children.length, 8, 'it never gives up');
-  assert.deepEqual(waits.map((w) => w.ms), [2000, 10_000, 60_000, 300_000, 300_000, 300_000, 300_000]);
-  assert.equal(logged.length, 1, 'the same reason is said once');
-  clock += 120_000;
-  die('ENOENT');
-  assert.equal(waits.at(-1).ms, 2000, 'a run of a minute or more starts the delays over');
-  assert.ok(logged.at(-1).includes('ENOENT'), 'a changed reason is said again');
-  const said = logged.length;
-  die('ENOENT');
-  assert.equal(logged.length, said, 'the same reason right after is not said again');
-  clock += 120_000;
-  die('ENOENT');
-  assert.equal(logged.length, said + 1, 'after a healthy run the same reason is said again');
-  children.at(-1).emit('exit', 1, null);
-  helper.stop();
-  assert.equal(waits.at(-1).cleared, true, 'a restart waiting is cancelled');
-
-  const stopped = startMenuBar(options);
-  stopped.stop();
-  assert.equal(children.at(-1).killed, true);
-  const count = children.length;
-  children.at(-1).emit('exit', null, 'SIGTERM');
-  assert.equal(children.length, count);
-
-  startMenuBar({ ...options, binary: '/nonexistent/helper' }).stop();
-  assert.equal(children.length, count, 'an install without the helper starts nothing');
+  assert.equal(launches, 1);
 });
 
 test('a desktop record write counts as a change only when a session of the app is indexed to show it', async () => {
@@ -680,7 +681,7 @@ test('an app server that fails to start leaves the daemon running without the ap
   // A directory where server.json belongs makes serve fail after it has begun listening.
   fs.mkdirSync(path.join(ws.home, 'server.json'), { recursive: true });
   const codes = [];
-  const done = runDaemon({ env: ws.env, print: () => {}, exit: (code) => codes.push(code) });
+  const done = runDaemon({ env: ws.env, print: () => {}, exit: (code) => codes.push(code), launchApp: null });
   const deadline = Date.now() + 10000;
   while (!/app server failed to start/.test(readLog(ws)) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   assert.match(readLog(ws), /daemon: app server failed to start \(\w+\)\n/);

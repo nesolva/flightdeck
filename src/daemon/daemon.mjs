@@ -1,11 +1,13 @@
-// The background process: keeps the index and the caches fresh and sends the notifications. The log gets ids, states
-// and error codes, never titles or file contents.
+// The background process: keeps the index and the caches fresh and sends the notifications through Flightdeck.app. The
+// log gets ids, states and error codes, never titles or file contents.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { clearBeat, daemonBeat, isAlive, writeBeat } from '../collect/keeper.mjs';
 import { collectSignals } from '../collect/signals.mjs';
+import { nodePath, scriptPath } from '../hooks/install.mjs';
 import { logLine, sessionsDir } from '../hooks/session-files.mjs';
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex, transaction } from '../index/db.mjs';
@@ -14,21 +16,22 @@ import { desktopDir, RECORD } from '../index/desktop.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
 import { createApi } from '../server/api.mjs';
-import { lastPort, privateDir, rememberPort, removeServerFile, writeServerFile } from '../server/server-file.mjs';
+import {
+  lastPort, privateDir, rememberPort, removeServerFile, writeAppFile, writeServerFile,
+} from '../server/server-file.mjs';
 import { startServer } from '../server/server.mjs';
 import { createSettings, versionOf } from '../server/settings.mjs';
 import { ownAgentLoaded, startDaemon } from '../cli/app.mjs';
+import { createAppChannel, launchApp as launchInstalledApp } from './app.mjs';
 import { createProbe, recordChanged } from './freshness.mjs';
 import { LABEL, launchctl } from './launchd.mjs';
-import { startMenuBar } from './menubar.mjs';
 import { dueNotifications } from './notify.mjs';
-import { sendNotification } from './osascript.mjs';
 import { batcher, changesIndex, indexedFiles, watch } from './watch.mjs';
 
 export const TICK_MS = 30_000;
 const FULL_SCAN_MS = 30 * 60 * 1000;
 // A scan of the roots takes about a second, so changes are gathered and scans are spaced out. The delay, the gap and
-// the scan together stay under 5 s: that is how long the menu bar may take to show a roadmap edit.
+// the scan together stay under 5 s: that is how long the app may take to show a roadmap edit.
 const SCAN_DELAY_MS = 1000;
 const SCAN_GAP_MS = 3000;
 const SESSION_DELAY_MS = 500;
@@ -38,12 +41,12 @@ const RECORD_DELAY_MS = 300;
 const RECORD_GAP_MS = 1000;
 
 // `restart`: how this process starts again when the app asks (runDaemon's); without it, the app cannot restart it.
-// `menuBar`: starts the menu-bar helper once the app's server listens and returns { stop() }. Only runDaemon passes
-// one, so that a daemon made by a test never puts an item in the menu bar.
+// `notify(note)`: how a notification is told, in place of the app's event stream.
+// `launchApp()`: starts Flightdeck.app (app.mjs's), once the server listens and again when an event finds it not
+// listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
 // `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
-  env = process.env, now = Date.now, notify = sendNotification, pid = process.pid, restart = null, menuBar = null,
-  openSession,
+  env = process.env, now = Date.now, notify = null, pid = process.pid, restart = null, launchApp = null, openSession,
 } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
@@ -54,13 +57,19 @@ export function createDaemon({
   let indexed = { files: new Set(), dirs: new Set() };
   let queue = Promise.resolve();
   let stopped = false;
-  // The app's server and what it answers from, once `serve` ran.
+  // The app's server and what it answers from, once `serve` ran. `serving` once server.json says where it is.
   let server = null;
   let api = null;
+  let serving = false;
   // Marks what the app shows as out of date. Without a listener it is rebuilt on the next request.
   const changed = () => api?.invalidate();
 
   const log = (message) => logLine(home, `daemon: ${message}`);
+  const app = createAppChannel({
+    deliver: (name, data) => (serving ? server[name](data) : 0),
+    launch: launchApp, ready: () => serving, now, log,
+  });
+  const tell = notify ?? ((note) => app.send('notify', note));
   // The same trouble every 30 seconds is logged once, until it changes or goes away.
   const logChange = (topic, message) => {
     if (lastLogged.get(topic) === message) return;
@@ -132,6 +141,7 @@ export function createDaemon({
   }
 
   async function tick() {
+    app.expire();
     const current = config();
     const at = now();
     const load = () => loadRoadmaps(db, current, { now: at });
@@ -139,8 +149,10 @@ export function createDaemon({
     logChange('collect', signals.warnings.join('; '));
     for (const due of dueNotifications(db, signals, { config: current, now: at })) {
       try {
-        await notify({ ...due.note, sound: current.notify.sound === true });
-        log(`notified ${due.state} ${due.key.startsWith('session:') ? due.key : 'roadmap item'}`);
+        // The same item keeps its id, so the app replaces its older notification. The key holds a path: it stays here.
+        const id = createHash('sha256').update(due.key).digest('hex').slice(0, 16);
+        const told = await tell({ id, ...due.note, sound: current.notify.sound === true });
+        if (told !== false) log(`notified ${due.state} ${due.key.startsWith('session:') ? due.key : 'roadmap item'}`);
       } catch (error) {
         log(`notification failed (${error.code ?? error.name})`);
       }
@@ -307,8 +319,15 @@ export function createDaemon({
         return null;
       }
       privateDir(home);
+      // Before the server: the app needs this when there is none.
+      try {
+        writeAppFile(home, { node: nodePath(), script: scriptPath() });
+      } catch (error) {
+        log(`app.json not written (${error.code ?? error.name})`);
+      }
       api = createApi({
         db, config, env, home, now, log, openSession,
+        showInApp: (route) => app.send('show', route),
         publish: (name, data) => server?.broadcast(name, data),
         watching: () => server?.watching() ?? false,
       });
@@ -321,20 +340,23 @@ export function createDaemon({
         onWrite: (version) => reconfigure(version),
       });
       closers.push(() => settings.close());
-      server = await startServer({ api, settings, preferredPort: lastPort(db), pid, log, ...serverOptions });
+      server = await startServer({
+        api, settings, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
+      });
       rememberPort(db, server.port);
       writeServerFile(home, { port: server.port, token: server.token, pid });
       // The port only: the token is never logged.
       log(`server: listening on 127.0.0.1:${server.port}`);
-      // After server.json: the first thing the helper does is read it.
-      const helper = menuBar?.({ env, home, log });
-      if (helper) closers.push(() => helper.stop());
+      // After server.json: the first thing the app does is read it. Launched now so the menu bar is back after a login.
+      serving = true;
+      await app.start();
       return server;
     },
 
     async stop() {
       closers.splice(0).forEach((close) => close());
-      // The app goes first: nothing may write through it once the index starts to close.
+      serving = false;
+      // The server goes first: nothing may write through it once the index starts to close.
       if (server) {
         await server.close();
         removeServerFile(home, pid);
@@ -343,6 +365,7 @@ export function createDaemon({
       await api?.stop();
       await Promise.race([queue, sleep(3000, null, { ref: false })]);
       stopped = true;
+      app.drop();
       if (!db) return;
       if (daemonBeat(db)?.pid === pid) clearBeat(db);
       db.close();
@@ -352,7 +375,7 @@ export function createDaemon({
 }
 
 // Runs until a signal asks it to stop. Any failure leaves a non-zero exit, so that launchd starts it again.
-export async function runDaemon({ env, print, exit = (code) => process.exit(code) }) {
+export async function runDaemon({ env, print, exit = (code) => process.exit(code), launchApp = launchInstalledApp }) {
   const home = homeDir(env);
   let again = false;
   // The app's Reiniciar: launchd restarts its own agent; otherwise this process stops, then starts a new one.
@@ -365,7 +388,7 @@ export async function runDaemon({ env, print, exit = (code) => process.exit(code
     again = true;
     ask();
   };
-  const daemon = createDaemon({ env, restart, menuBar: startMenuBar });
+  const daemon = createDaemon({ env, restart, launchApp });
   const claim = await daemon.open();
   if (claim.invalid) {
     print(`config.json invalid: ${claim.reason}`);

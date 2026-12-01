@@ -1,17 +1,20 @@
-// `fdeck app`: finds the daemon's server, starting the daemon if it has to, and opens it in a window.
+// `fdeck app`: finds the daemon's server, starting the daemon if it has to, and opens Flightdeck.app on it.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { daemonBeat, isAlive } from '../collect/keeper.mjs';
+import { run } from '../collect/run.mjs';
+import { installedApp } from '../daemon/app.mjs';
 import { LABEL, NODE_FLAGS, agentStatus, launchctl, plistPath } from '../daemon/launchd.mjs';
 import { nodePath, scriptPath } from '../hooks/install.mjs';
 import { homeDir } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
-import { openWindow } from '../server/browser.mjs';
+import { TOKEN_HEADER } from '../server/guard.mjs';
 import { privateDir, readServerFile } from '../server/server-file.mjs';
 import { CliError } from './_output.mjs';
+import { applicationFolders } from './install.mjs';
 
 const START_MS = 20_000;
 const POLL_MS = 200;
@@ -122,32 +125,67 @@ export function appUrl(port, { task, roadmap } = {}) {
   return `http://127.0.0.1:${port}/${route}`;
 }
 
+// POST /api/show on our own server: the status, or null when it did not answer.
+const postShow = (port, token, route) =>
+  new Promise((resolve) => {
+    const body = JSON.stringify(route);
+    const req = http.request({
+      host: '127.0.0.1', port, path: '/api/show', method: 'POST', agent: false, timeout: 20_000,
+      headers: {
+        origin: `http://127.0.0.1:${port}`, [TOKEN_HEADER]: token, 'content-type': 'application/json',
+        'content-length': Buffer.byteLength(body),
+      },
+    }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve(null));
+    req.end(body);
+  });
+
+// The command. `runner(command, args)` runs `open`, like `run`; `ensure` is ensureServer.
+export async function openApp({ env, values, print, json }, { runner = run, ensure = ensureServer } = {}) {
+  if (process.platform !== 'darwin') throw new CliError('the app needs macOS in this version');
+  const { task, roadmap } = values;
+  if (task && roadmap) throw new CliError('app takes --task or --roadmap, not both', 2);
+  const opens = !values['no-open'];
+  // Looked for first: without it there is no reason to start anything.
+  const app = opens ? await installedApp(applicationFolders(env)) : null;
+  if (opens && !app) throw new CliError('Flightdeck.app is not installed: run fdeck install');
+  const { port, started } = await ensure(env);
+  const url = appUrl(port, { task, roadmap });
+  if (opens) {
+    const { code } = await runner('/usr/bin/open', ['-a', app]);
+    if (code !== 0) throw new CliError(`could not open Flightdeck.app (open exit ${code ?? 'unknown'}): run fdeck install`);
+    // The app may still be starting: the daemon holds this until it listens.
+    if (task || roadmap) {
+      const server = readServerFile(homeDir(env));
+      const status = server?.port === port ? await postShow(port, server.token, task ? { task } : { roadmap }) : null;
+      if (status !== 200) {
+        throw new CliError(`the app opened but was not told where to go (${status ?? 'no answer'}): ` +
+          'if you just upgraded, restart the daemon (fdeck daemon install, or stop yours and run fdeck app)');
+      }
+    }
+  }
+  const window = opens ? 'app' : null;
+  if (values.json) json({ type: 'app', url, started, window });
+  else print(`${window ? 'opened' : 'serving'} ${url}${started ? ' (daemon started)' : ''}`);
+  return 0;
+}
+
 export default {
-  summary: 'open the app in its own window, starting the daemon if needed',
+  summary: 'open the Flightdeck app, starting the daemon if needed',
   usage: 'fdeck app [--task <id> | --roadmap <id>] [--no-open] [--json]',
   options: { 'no-open': { type: 'boolean' }, task: { type: 'string' }, roadmap: { type: 'string' } },
   details: [
-    'Opens an app-mode window in Chrome, else Edge, else a tab of the default browser. Install it from the browser',
-    '("Install app"; in Safari, File > Add to Dock) for a window and Dock icon of its own.',
+    'Opens Flightdeck.app, which fdeck install puts in /Applications (or ~/Applications).',
     'The server listens on 127.0.0.1 only and answers only programs run by the same macOS user as the daemon.',
     'It runs inside the daemon: without a LaunchAgent (fdeck daemon install), fdeck app leaves a daemon running in',
     'the background until you log out or end that process.',
-    '--no-open starts the server and prints its address.',
+    '--no-open starts the server and prints its address, and opens nothing.',
     '--task opens one task, by T-nn or the id in the app\'s address; --roadmap one roadmap, by that id.',
-    '--json fields: type "app", url, started, window ("chrome", "edge", "default", or null with --no-open)',
+    '--json fields: type "app", url, started, window ("app", or null with --no-open)',
   ],
-  async run(ctx) {
-    if (process.platform !== 'darwin') throw new CliError('the app needs macOS in this version');
-    const { task, roadmap } = ctx.values;
-    if (task && roadmap) throw new CliError('app takes --task or --roadmap, not both', 2);
-    const { port, started } = await ensureServer(ctx.env);
-    const url = appUrl(port, { task, roadmap });
-    const window = ctx.values['no-open'] ? null : await openWindow(url);
-    if (ctx.values.json) ctx.json({ type: 'app', url, started, window });
-    else {
-      ctx.print(`${window ? 'opened' : 'serving'} ${url}${started ? ' (daemon started)' : ''}`);
-      if (window === 'default') ctx.print('For a window of its own, use "Install app" in your browser (Safari: File > Add to Dock).');
-    }
-    return 0;
-  },
+  run: (ctx) => openApp(ctx),
 };
