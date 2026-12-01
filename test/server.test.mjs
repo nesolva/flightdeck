@@ -588,6 +588,80 @@ test('the daemon is started through its LaunchAgent only when that agent serves 
   assert.deepEqual([calls.at(-1), spawned.length], ['kickstart', 1]);
 });
 
+// startDaemon with nothing real started: `spawned` gets the environment each daemon of its own would have had.
+function starter({ kickstart = 0 } = {}) {
+  const calls = [];
+  const spawned = [];
+  const options = {
+    uid: 501,
+    runner: async (args) => {
+      calls.push(args[0]);
+      return { code: args[0] === 'kickstart' ? kickstart : 0, stdout: '' };
+    },
+    launch: (command, args, { env }) => {
+      spawned.push(env);
+      return { unref() {} };
+    },
+  };
+  return { calls, spawned, options };
+}
+
+test('a daemon started on its own gets its PATH first and then the stored PATH folders it lacks, once each', async () => {
+  const base = tempDir();
+  const env = { FLIGHTDECK_HOME: base, FLIGHTDECK_LAUNCH_AGENTS: tempDir(), PATH: '/usr/bin:/bin', LANG: 'C' };
+  const before = { ...env };
+  write(path.join(base, 'app.json'), { path: '/opt/acme/bin:/usr/bin:/opt/acme tools/bin:/opt/acme/bin:/bin' });
+  const { spawned, options } = starter();
+  assert.equal(await startDaemon(env, options), 'process');
+  assert.deepEqual(spawned, [{ ...before, PATH: '/usr/bin:/bin:/opt/acme/bin:/opt/acme tools/bin' }]);
+  assert.deepEqual(env, before, 'the environment given is left as it was');
+});
+
+test('the stored PATH is neither read nor merged through the LaunchAgent, only if its kickstart fails', async (t) => {
+  const base = tempDir();
+  const env = { FLIGHTDECK_HOME: base, FLIGHTDECK_LAUNCH_AGENTS: tempDir(), PATH: '/usr/bin' };
+  const before = { ...env };
+  const stored = path.join(base, 'app.json');
+  write(stored, { path: '/opt/acme/bin' });
+  write(plistPath(env), plistText({ env }));
+  const reads = t.mock.method(fs, 'readFileSync');
+  const readStored = () => reads.mock.calls.filter((call) => call.arguments[0] === stored).length;
+
+  const loaded = starter();
+  assert.equal(await startDaemon(env, loaded.options), 'launchd');
+  assert.deepEqual([loaded.calls.at(-1), loaded.spawned, readStored()], ['kickstart', [], 0]);
+  assert.deepEqual(env, before);
+
+  const failing = starter({ kickstart: 1 });
+  assert.equal(await startDaemon(env, failing.options), 'process');
+  assert.deepEqual(failing.spawned, [{ ...before, PATH: '/usr/bin:/opt/acme/bin' }]);
+});
+
+test('with no usable stored PATH the daemon starts with the environment given, and takes absolute folders only', async () => {
+  const start = async (content, given = { PATH: '/usr/bin' }) => {
+    const base = tempDir();
+    if (content !== undefined) write(path.join(base, 'app.json'), content);
+    const env = { FLIGHTDECK_HOME: base, FLIGHTDECK_LAUNCH_AGENTS: tempDir(), ...given };
+    const { spawned, options } = starter();
+    assert.equal(await startDaemon(env, options), 'process');
+    const { FLIGHTDECK_HOME, FLIGHTDECK_LAUNCH_AGENTS, ...rest } = spawned[0];
+    return rest;
+  };
+  const unusable = [
+    undefined, '{ "path": "/opt/ac', 'null', { node: '/opt/acme/node' }, { path: 7 }, { path: ['/opt/acme/bin'] },
+    { path: '' }, { path: 'bin:./tools:..::~/bin' },
+  ];
+  for (const content of unusable) {
+    assert.deepEqual(await start(content), { PATH: '/usr/bin' }, JSON.stringify(content));
+  }
+  assert.deepEqual(await start({ path: 'bin::/opt/acme/bin:./tools' }), { PATH: '/usr/bin:/opt/acme/bin' });
+  // With none of its own there is nothing to put first, and no empty entry, which would mean the current folder.
+  for (const given of [{}, { PATH: '' }]) {
+    assert.deepEqual(await start({ path: '/opt/acme/bin' }, given), { PATH: '/opt/acme/bin' });
+  }
+  assert.deepEqual(await start(undefined, {}), {});
+});
+
 test('only an app stream gets notify and show, and every app stream follows the board as the web app does', async (t) => {
   const ws = await workspace();
   const { server } = await serving(ws);

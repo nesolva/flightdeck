@@ -42,8 +42,8 @@ const RECORD_GAP_MS = 1000;
 
 // `restart`: how this process starts again when the app asks (runDaemon's); without it, the app cannot restart it.
 // `notify(note)`: how a notification is told, in place of the app's event stream.
-// `launchApp()`: starts Flightdeck.app (app.mjs's), once the server listens and again when an event finds it not
-// listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
+// `launchApp({ home })`: starts Flightdeck.app (app.mjs's) on this data dir, once the server listens and again when an
+// event finds it not listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
 // `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
   env = process.env, now = Date.now, notify = null, pid = process.pid, restart = null, launchApp = null, openSession,
@@ -67,7 +67,7 @@ export function createDaemon({
   const log = (message) => logLine(home, `daemon: ${message}`);
   const app = createAppChannel({
     deliver: (name, data) => (serving ? server[name](data) : 0),
-    launch: launchApp, ready: () => serving, now, log,
+    launch: launchApp && (() => launchApp({ home })), ready: () => serving, now, log,
   });
   const tell = notify ?? ((note) => app.send('notify', note));
   // The same trouble every 30 seconds is logged once, until it changes or goes away.
@@ -321,7 +321,7 @@ export function createDaemon({
       privateDir(home);
       // Before the server: the app needs this when there is none.
       try {
-        writeAppFile(home, { node: nodePath(), script: scriptPath() });
+        writeAppFile(home, { node: nodePath(), script: scriptPath(), searchPath: env.PATH });
       } catch (error) {
         log(`app.json not written (${error.code ?? error.name})`);
       }

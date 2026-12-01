@@ -27,11 +27,12 @@ export async function installedApp(folders = APP_FOLDERS) {
   return null;
 }
 
-// Starts the installed app without bringing it forward, and asks it for no window. `app` is null when none is installed.
-export async function launchApp({ folders = APP_FOLDERS, runner = run } = {}) {
+// Starts the installed app without bringing it forward, asks it for no window and names the data dir it is for. `app` is
+// null when none is installed.
+export async function launchApp({ home, folders = APP_FOLDERS, runner = run }) {
   const app = await installedApp(folders);
   if (!app) return { app: null, code: null };
-  const { code } = await runner('/usr/bin/open', ['-g', '-a', app, '--args', '--background']);
+  const { code } = await runner('/usr/bin/open', ['-g', '-a', app, '--args', '--background', '--home', home]);
   return { app, code };
 }
 

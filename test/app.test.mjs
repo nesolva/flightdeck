@@ -57,7 +57,8 @@ async function workspace() {
   write(path.join(repo, '.git', 'HEAD'), 'ref: refs/heads/main\n');
   write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'),
     '# Checkout: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n| T-01 Work | acme-api | blocked | |\n');
-  const home = path.join(base, 'home');
+  // With a space, as a real one may have: it has to reach the app as one argument.
+  const home = path.join(base, 'acme data');
   write(path.join(home, 'config.json'), { roots: [path.join(base, 'projects')] });
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: tempDir() };
   assert.equal(await main(['reindex'], { env, cwd: repo, stdout: { write() {} }, stderr: { write() {} } }), 0);
@@ -139,7 +140,8 @@ async function serving(ws, { folders, opens = async () => ({ code: 0 }) } = {}) 
   const calls = [];
   const runner = (...call) => (calls.push(call), opens());
   const daemon = createDaemon({
-    env: ws.env, now: () => clock.at, launchApp: folders ? () => launchApp({ folders, runner }) : null,
+    env: ws.env, now: () => clock.at,
+    launchApp: folders ? (given) => launchApp({ ...given, folders, runner }) : null,
   });
   daemons.push(daemon);
   assert.equal((await daemon.open()).ok, true);
@@ -147,25 +149,25 @@ async function serving(ws, { folders, opens = async () => ({ code: 0 }) } = {}) 
   return { daemon, server, calls, pass: (ms) => (clock.at += ms), now: () => clock.at };
 }
 
-const background = (app) => ['/usr/bin/open', ['-g', '-a', app, '--args', '--background']];
+const background = (app, home) => ['/usr/bin/open', ['-g', '-a', app, '--args', '--background', '--home', home]];
 const MINUTE = 60 * 1000;
 const count = (text, pattern) => text.match(pattern)?.length ?? 0;
 
-test('the daemon launches the app at start and once for what waits, and hands it over when its stream connects', { skip }, async () => {
+test('the daemon launches the app with its data dir at start and once for what waits, and hands it over when its stream connects', { skip }, async () => {
   const ws = await workspace();
   const [stranger, mine] = [tempDir(), tempDir()];
   // Another app of the same name comes first: only the bundle id picks ours.
   bundle(stranger, { id: 'com.acme.other' });
   const app = bundle(mine);
   const d = await serving(ws, { folders: [stranger, mine] });
-  assert.deepEqual(d.calls, [background(app)]);
+  assert.deepEqual(d.calls, [background(app, ws.home)]);
 
   d.pass(2 * MINUTE);
   // Text from a session goes as event data: the arguments above never carry any of it.
   ws.asks('--args $(acme) "quoted"', d.now() - 10 * MINUTE);
   await d.daemon.tick();
   await show(d.server, { task: 'T-01' });
-  assert.deepEqual(d.calls, [background(app), background(app)]);
+  assert.deepEqual(d.calls, [background(app, ws.home), background(app, ws.home)]);
 
   const first = appStream(d.server.port);
   const [note, route] = await first.take(2);
@@ -244,7 +246,7 @@ test('with no app installed the daemon never launches the app, holds nothing and
   stream.close();
   await gone(d.server);
   await show(d.server, {});
-  assert.deepEqual(d.calls, [background(app)]);
+  assert.deepEqual(d.calls, [background(app, ws.home)]);
 });
 
 test('the daemon goes on when the app is missing a launch: a failing open is logged and what waited still arrives', { skip }, async () => {
@@ -266,13 +268,23 @@ test('the daemon goes on when the app is missing a launch: a failing open is log
   assert.equal((await appStream(d.server.port).take(1))[0].name, 'notify');
 });
 
-test('app.json holds only node and script, for its owner alone, and stays after the daemon stops', { skip }, async () => {
-  const ws = await workspace();
-  const d = await serving(ws);
-  await d.daemon.stop();
-  const file = path.join(ws.home, 'app.json');
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { node: nodePath(), script: scriptPath() });
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+test('app.json holds node, script and the daemon\'s PATH, for its owner alone, and stays after it stops', { skip }, async () => {
+  const only = { node: nodePath(), script: scriptPath() };
+  const cases = [
+    ['/opt/acme/bin:/usr/bin', { ...only, path: '/opt/acme/bin:/usr/bin' }],
+    ['', only],
+    [undefined, only],
+  ];
+  for (const [given, expected] of cases) {
+    const ws = await workspace();
+    if (given === undefined) delete ws.env.PATH;
+    else ws.env.PATH = given;
+    const d = await serving(ws);
+    await d.daemon.stop();
+    const file = path.join(ws.home, 'app.json');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), expected);
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  }
 });
 
 test('the daemon still starts when the app is missing app.json because it cannot be written', { skip }, async () => {
@@ -299,7 +311,7 @@ function command(env) {
   return { calls, state, run };
 }
 
-test('fdeck app opens the app and then tells it which task or roadmap to show', { skip }, async () => {
+test('fdeck app opens the app on its data dir and then tells it which task or roadmap to show', { skip }, async () => {
   const ws = await workspace();
   const apps = tempDir();
   const installed = bundle(apps);
@@ -308,9 +320,11 @@ test('fdeck app opens the app and then tells it which task or roadmap to show', 
   const cli = command({ ...ws.env, FLIGHTDECK_APPLICATIONS: apps });
 
   assert.deepEqual(await cli.run({}), { type: 'app', url: d.server.url, started: false, window: 'app' });
-  assert.deepEqual(cli.calls, [['/usr/bin/open', ['-a', installed]]]);
+  const opened = ['/usr/bin/open', ['-a', installed, '--args', '--home', ws.home]];
+  assert.deepEqual(cli.calls, [opened]);
   assert.equal((await cli.run({ task: 'T-01' })).url, `${d.server.url}#/t/T-01`);
   await cli.run({ roadmap: 'acme-plan' });
+  assert.deepEqual(cli.calls, [opened, opened, opened]);
   // The plain run before them told the app nothing.
   assert.deepEqual((await stream.take(2)).map((event) => event.data),
     [{ task: 'T-01', roadmap: null }, { task: null, roadmap: 'acme-plan' }]);

@@ -1,5 +1,6 @@
 // `server.json`: { port, token, pid } of the running server, mode 0600. The port is also remembered after it stops.
-// `app.json`: { node, script }, what Flightdeck.app runs to start a server that does not answer. It stays after a stop.
+// `app.json`: { node, script }, what Flightdeck.app runs to start a server that does not answer, and `path`, the PATH of
+// the daemon that wrote it, for a daemon started with a shorter one. It stays after a stop.
 import fs from 'node:fs';
 import path from 'node:path';
 import { peek, put } from '../collect/cache.mjs';
@@ -34,8 +35,17 @@ function writePrivate(home, file, value) {
 export const writeServerFile = (home, { port, token, pid }) =>
   writePrivate(home, serverFile(home), { port, token, pid });
 
-export const writeAppFile = (home, { node, script }) =>
-  writePrivate(home, path.join(home, 'app.json'), { node, script });
+const appFile = (home) => path.join(home, 'app.json');
+
+// Without a PATH, or with an empty one, there is no `path` key: JSON leaves out what is undefined.
+export const writeAppFile = (home, { node, script, searchPath }) =>
+  writePrivate(home, appFile(home), { node, script, path: searchPath || undefined });
+
+// The folders of the stored PATH. Only absolute ones: a relative one would depend on where the daemon runs.
+export function storedPathFolders(home) {
+  const stored = readJson(appFile(home))?.path;
+  return typeof stored === 'string' ? stored.split(path.delimiter).filter((folder) => path.isAbsolute(folder)) : [];
+}
 
 export const readServerFile = (home) => readJson(serverFile(home));
 
