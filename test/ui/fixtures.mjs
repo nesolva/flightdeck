@@ -29,10 +29,6 @@ function closableRepo(dir) {
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test',
     GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
   const git = (cwd, ...args) => execFileSync(GIT, ['-C', cwd, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-  const write = (file, text) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
-  };
   fs.mkdirSync(dir, { recursive: true });
   git(dir, 'init', '-q', '-b', 'main');
   // One row still to do, so the phase stays open and its merged rows are listed.
@@ -60,13 +56,71 @@ function closableRepo(dir) {
   return worktrees;
 }
 
+// globex-shop, only with `shop`: a roadmap with open questions, a `ready` row, rows that say less than their pull
+// requests do, and merged and open pull requests with checks. A fake `gh` answers for it, until `breakGh()`.
+const SHOP_URL = 'https://github.com/globex/globex-shop';
+const SHOP_ROWS = [
+  // [id, title, status, pull request]
+  ['T-01', 'Cart badge', 'ready', null],
+  ['T-02', 'Search box', 'todo', 2],
+  ['T-03', 'Gift cards', 'blocked', 3],
+  ['T-04', 'Order history', 'merged', 4],
+  ['T-05', 'Coupons', 'in progress', 5],
+];
+const SHOP_PULLS = [
+  // [number, state, the conclusion of its one check]
+  [2, 'MERGED', 'SUCCESS'], [3, 'OPEN', 'SUCCESS'], [4, 'MERGED', 'FAILURE'], [5, 'OPEN', 'FAILURE'], [9, 'MERGED', 'FAILURE'],
+];
+// A session of one task each: the app can open them, since each has a desktop record (`DESKTOP`).
+const SHOP_SESSIONS = ['T-03 Gift cards', 'T-05 Coupons'].map((title, at) => ({
+  id: `0b0b0b0b-0000-4000-8000-00000000000${at + 1}`, repo: 'globex-shop', title, events: ['UserPromptSubmit', 'Stop'],
+}));
+// Session id to the name the Claude app knows it by. The loose session that asks for permission has none.
+const DESKTOP = { [SESSIONS[0].id]: 'local_acme-pay-worker', [SHOP_SESSIONS[0].id]: 'local_globex-gifts', [SHOP_SESSIONS[1].id]: 'local_globex-coupons' };
+
+const write = (file, text) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+
+function shopRepo(root, { bin, base, desktop }) {
+  const dir = path.join(root, 'globex-shop');
+  write(path.join(dir, '.git', 'config'), `[remote "origin"]\n\turl = ${SHOP_URL}.git\n`);
+  write(path.join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  const rows = SHOP_ROWS.map(([id, title, status, pr]) =>
+    `| ${id} ${title} | globex-shop | — | ${status} | ${pr ? `[#${pr}](${SHOP_URL}/pull/${pr})` : ''} | |`);
+  write(path.join(dir, 'docs', 'plan', 'ROADMAP.md'),
+    '# Gift shop: roadmap\n\n## Phases and tasks\n' +
+    `<!-- Release PR: release/storefront-p1 → main, ${SHOP_URL}/pull/9 -->\n` +
+    '### Phase 1: storefront\n| Task | Repo | Depends on | Status | PR | Note |\n|---|---|---|---|---|---|\n' +
+    `${rows.join('\n')}\n\n## Open questions\n- Which courier ships first?\n- Do gift cards expire?\n`);
+  const pulls = SHOP_PULLS.map(([number, state, conclusion]) => ({
+    number, state, title: `Change ${number}`, body: '', headRefName: number === 9 ? 'release/storefront-p1' : `feat/shop-${number}`,
+    headRefOid: 'abc1234', baseRefName: 'main', isDraft: false, mergedAt: state === 'MERGED' ? '2026-01-10T10:00:00Z' : null,
+    updatedAt: '2026-01-10T10:00:00Z', url: `${SHOP_URL}/pull/${number}`, reviewDecision: '',
+    statusCheckRollup: [{ name: 'build', status: 'COMPLETED', conclusion }],
+  }));
+  const data = path.join(base, 'gh');
+  write(path.join(data, 'pulls.json'), JSON.stringify(pulls));
+  write(path.join(bin, 'gh'), `#!/bin/sh
+[ -f '${data}/broken' ] && { echo 'gh is down' >&2; exit 1; }
+case "$PWD" in */globex-shop) /bin/cat '${data}/pulls.json' ;; *) echo '[]' ;; esac
+`);
+  fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  for (const [id, name] of Object.entries(DESKTOP)) {
+    write(path.join(desktop, 'a', `${name}.json`), JSON.stringify({ cliSessionId: id }));
+  }
+  return { breakGh: () => write(path.join(data, 'broken'), '') };
+}
+
 async function hook(env, event, body) {
   await runHook(['claude', event], { env, stdin: Readable.from([JSON.stringify(body)]) });
 }
 
 // `config`: keys added to the fixture's config.json. FLIGHTDECK_TEST_STILL=1 turns both animated-glass switches off,
 // so the T-07 smoke can run against the static glass too.
-export async function startFixtureBoard({ config = {} } = {}) {
+// `shop`: adds globex-shop (above), its fake gh and the desktop records.
+export async function startFixtureBoard({ config = {}, shop: withShop = false } = {}) {
   const still = process.env.FLIGHTDECK_TEST_STILL === '1' ? { appearance: { animateHeaders: false, animateCards: false } } : {};
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-ui-')));
   const root = path.join(base, 'projects');
@@ -83,16 +137,20 @@ export async function startFixtureBoard({ config = {} } = {}) {
   fs.mkdirSync(path.join(base, 'bin'), { recursive: true });
   fs.symlinkSync(GIT, path.join(base, 'bin', 'git'));
   fs.symlinkSync('/usr/bin/du', path.join(base, 'bin', 'du'));
+  const desktop = path.join(base, 'desktop');
+  const shop = withShop ? shopRepo(root, { bin: path.join(base, 'bin'), base, desktop }) : null;
   const home = path.join(base, 'home');
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     roots: [root], exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**'],
     projects: { Acme: ['acme-*'] },
+    // Every tick asks the fake gh again, so breaking it shows on the next one.
+    ...(shop ? { cache: { ghSeconds: 0 } } : {}),
     ...still,
     ...config,
   }));
-  const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: path.join(base, 'bin') };
-  for (const s of SESSIONS) {
+  const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: desktop, PATH: path.join(base, 'bin') };
+  for (const s of [...SESSIONS, ...(shop ? SHOP_SESSIONS : [])]) {
     for (const event of s.events) {
       await hook(env, event, {
         session_id: s.id, cwd: path.join(root, s.repo), hook_event_name: event, prompt_id: 'p-1',
@@ -104,12 +162,25 @@ export async function startFixtureBoard({ config = {} } = {}) {
     }
   }
   if (await main(['reindex'], { env, cwd: root, stdout: quiet, stderr: quiet }) !== 0) throw new Error('reindex failed');
-  const daemon = createDaemon({ env, notify: async () => {} });
+  // The server's only way to open a session. Without it the daemon would run the real /usr/bin/open, so it is always
+  // passed: it keeps each call and answers with `opener.code`.
+  const opens = [];
+  const opener = { code: 0 };
+  const openSession = async (command, args) => {
+    opens.push([command, args]);
+    return { code: opener.code };
+  };
+  const daemon = createDaemon({ env, notify: async () => {}, openSession });
   if (!(await daemon.open()).ok) throw new Error('daemon did not open');
+  // The server reads gh's answers from the cache only: a tick puts them there, as the daemon's timer would.
+  if (shop) await daemon.tick();
   const server = await daemon.serve();
   return {
     url: server.url,
     daemon,
+    opens,
+    opener,
+    shop,
     hook: (event, body) => hook(env, event, { cwd: root, prompt_id: 'p-2', hook_event_name: event, ...body }),
     home,
     root,

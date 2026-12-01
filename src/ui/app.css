@@ -63,6 +63,9 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .btn:hover { background: var(--line2); }
 .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:hover { background: color-mix(in srgb, var(--accent-fill) 88%, black); }
+.btn:active { filter: brightness(.94); }
+.btn[aria-disabled="true"] { cursor: default; opacity: .7; filter: none; }
+.btn.opens { grid-auto-flow: column; justify-content: center; gap: 6px; }
 .btn.w { width: var(--action-w); }
 .btn.wake { width: 88px; }
 
@@ -76,6 +79,13 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .s-q, .st-need { color: var(--ink); }
 .k-idle, .st-todo { color: var(--ink2); }
 .st-prog, .st-need { font-weight: 500; }
+
+/* a row that contradicts its pull request: said under its status, in ink, since colour means the status itself */
+.conflict { color: var(--ink); font-size: var(--text-meta); font-weight: 500; white-space: nowrap; }
+.saying { min-width: 0; }
+.saying .conflict { display: block; margin-top: 2px; }
+/* data read before gh began to fail */
+a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
 
 /* rows: one grid per list, titles over meta lines, ellipsis never wrap */
 .what { min-width: 0; }
@@ -135,6 +145,7 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .qrow:hover { color: var(--ink); }
 .qrow span:last-child { text-align: right; }
 .qrow.focusrow { grid-template-columns: 1fr auto; align-items: center; padding: 8px 0; }
+.qrow.question span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* roadmap (zoom 2) */
 .rhead { display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: var(--cols-gap); align-items: end; }
@@ -160,6 +171,7 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .kv a, .rel a, .oq a, .md a, .ev a { color: var(--accent-ink); }
 .rel { margin: 0; overflow-wrap: anywhere; }
 .rel + .rel { margin-top: 8px; }
+.kv + .rel, .rel + .kv { margin-top: 12px; }
 .oq { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .oq:first-of-type { border-top: 0; padding-top: 0; }
 
@@ -243,6 +255,12 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .prow { display: grid; grid-template-columns: minmax(0, 1fr) 140px 88px; gap: 12px; align-items: center; padding: 8px 10px; }
 .prow + .prow { border-top: 1px solid var(--line); }
 
+/* the answer to "Abrir sesión": over the page, never over a dialog */
+.notice { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100vw - 32px));
+  z-index: 25; padding: 10px 16px; background: var(--raised); border-radius: var(--r-pop); box-shadow: var(--shadow-pop); }
+.notice.fail { color: var(--red); }
+.notice:empty { padding: 0; background: none; box-shadow: none; pointer-events: none; }
+
 /* empty state, loading and launch */
 .empty { max-width: 560px; margin: 56px auto 64px; padding: 0 20px; }
 .empty h1 { margin-bottom: 6px; }
@@ -272,8 +290,10 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
   .cards, .cards.two { grid-template-columns: minmax(0, 1fr); }
   .searchbox { width: 140px; }
   .nrow { grid-template-columns: minmax(0, 1fr) var(--action-w); }
-  .nrow .state { grid-column: 1 / -1; }
+  .nrow .saying { grid-column: 1 / -1; }
   .nrow .age { display: none; }
+  .qrow.question { grid-template-columns: minmax(0, 1fr) auto; }
+  .qrow.question span:nth-child(2) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .launch { transition: none; } }
 

@@ -34,12 +34,12 @@ export const NEED_WORDS = {
 };
 
 export const TASK_WORDS = {
-  merged: 'Mergeada', integrated: 'Integrada', 'in progress': 'En progreso', todo: 'Por hacer', ready: 'Lista',
+  merged: 'Mergeada', integrated: 'Integrada', 'in progress': 'En progreso', todo: 'Por hacer', ready: 'Por hacer',
   'needs you': 'Te espera', 'changes asked': 'Cambios pedidos', blocked: 'Bloqueada', cancelled: 'Descartada',
   canceled: 'Descartada', dropped: 'Descartada', deferred: 'Diferida',
 };
 export const TASK_TONES = {
-  'in progress': 'st-prog', 'needs you': 'st-need', 'changes asked': 's-changes', blocked: 's-changes', ready: 's-ready',
+  'in progress': 'st-prog', 'needs you': 'st-need', 'changes asked': 's-changes', blocked: 's-changes',
 };
 export const DONE = new Set(['merged', 'integrated', 'cancelled', 'canceled', 'dropped', 'deferred']);
 
@@ -76,6 +76,14 @@ export function ago(iso, now = Date.now()) {
   if (days < 1) return `hace ${Math.floor(ms / (60 * MINUTE))} h`;
   if (days === 1) return 'ayer';
   return `hace ${days} días`;
+}
+
+// When something was last read: a fixed time, with the day once it is not today's.
+export function readAt(iso, now = Date.now()) {
+  const at = new Date(iso);
+  if (!Number.isFinite(at.getTime())) return '';
+  const time = at.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString('es', { day: 'numeric', month: 'short' })} ${time}`;
 }
 
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
