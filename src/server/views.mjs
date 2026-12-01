@@ -11,7 +11,7 @@ import sessionSection from '../cli/show/30-session.mjs';
 import { firstFailure } from '../collect/localci.mjs';
 import { runScope, runSeconds, taskRuns } from '../collect/task-runs.mjs';
 import { conflictOf } from '../index/conflict.mjs';
-import { isPinned, targetKey } from '../index/snoozes.mjs';
+import { findTarget, isPinned, targetKey } from '../index/snoozes.mjs';
 import { hiddenAsOld } from '../index/state.mjs';
 import { canOpen, taskSession } from './open-session.mjs';
 
@@ -106,6 +106,13 @@ function card(roadmap, needs, pins, known = null) {
 
 const repoNames = (signals) => (signals.repos ? new Set([...signals.repos.values()].map((r) => r.name)) : null);
 
+// What a snoozed item is called now, or null when it is gone or has no name. Its label is only an id.
+function titleNow(target, signals) {
+  const found = findTarget(target, signals);
+  if (target.kind === 'session') return found?.session.title || found?.session.branch || null;
+  return (target.kind === 'task' ? found?.task : found?.roadmap)?.title || null;
+}
+
 // Needs-you first: the list, then the cards in board order (`settle` puts `needs you` roadmaps first).
 export function boardView({ signals, pins, snoozes }, { config, now }) {
   const { roadmaps, sessions, warnings } = signals;
@@ -121,7 +128,9 @@ export function boardView({ signals, pins, snoozes }, { config, now }) {
       .filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }))
       .map((r) => card(r, needsYou, pins, repoNames(signals))),
     loose: sessions.filter((s) => !s.roadmap && s.state !== 'ended').map(publicSession),
-    snoozed: snoozes.map((s) => ({ id: targetId(s.target), label: s.label, kind: s.target.kind, mode: s.mode, until: s.until })),
+    snoozed: snoozes.map((s) => ({
+      id: targetId(s.target), label: s.label, title: titleNow(s.target, signals), kind: s.target.kind, mode: s.mode, until: s.until,
+    })),
     pins: pins.map((pin) => ({ id: targetId(pin.target), label: pin.label, kind: pin.target.kind })),
     warnings,
   };
