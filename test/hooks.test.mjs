@@ -228,6 +228,7 @@ function toolFiles() {
     FLIGHTDECK_HOME: path.join(dir, 'home'),
     FLIGHTDECK_CLAUDE_SETTINGS: files.claude,
     FLIGHTDECK_CURSOR_HOOKS: files.cursor,
+    FLIGHTDECK_APPLICATIONS: path.join(dir, 'Applications'),
   };
   const read = (tool) => fs.readFileSync(files[tool], 'utf8');
   return { dir, files, env, read };

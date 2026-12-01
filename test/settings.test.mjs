@@ -10,7 +10,6 @@ import { after, test } from 'node:test';
 import { main } from '../src/cli/_main.mjs';
 import { put } from '../src/collect/cache.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
-import { notificationArgs } from '../src/daemon/osascript.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { cpuMeter } from '../src/server/settings.mjs';
 
@@ -209,13 +208,18 @@ test('a root added through the API is scanned and watched without a restart', as
   assert.equal(row.repos, 2);
 });
 
-test('with sound on, the notification asks osascript for it through the argument array', () => {
-  const note = { title: 'Flightdeck', subtitle: 'acme-api', body: 'Needs your approval: "quoted" & -dashed' };
-  const quiet = notificationArgs(note);
-  const loud = notificationArgs({ ...note, sound: true });
-  assert.ok(!quiet.join(' ').includes('sound name'));
-  assert.ok(loud.slice(0, loud.indexOf('--')).some((arg) => arg.includes('sound name (item 4 of argv)')));
-  assert.deepEqual(loud.slice(loud.indexOf('--') + 1), [note.body, note.title, note.subtitle, 'default']);
+test('the notification event asks for a sound only with notify.sound on', async () => {
+  for (const sound of [false, true]) {
+    const ws = await workspace({ notify: { sound, states: ['blocked'], afterMinutes: 0 } });
+    // A daemon of its own, which records what it would tell the app. The one serving stops first.
+    await ws.daemon.stop();
+    const sent = [];
+    const daemon = createDaemon({ env: ws.env, notify: async (event) => sent.push(event) });
+    daemons.push(daemon);
+    await daemon.open();
+    await daemon.tick();
+    assert.deepEqual(sent.map((event) => [event.body, event.sound]), [['A task is blocked: Work', sound]]);
+  }
 });
 
 test('with gh and localci missing, Integraciones says so and the rest of the settings answers', async () => {

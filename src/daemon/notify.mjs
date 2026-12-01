@@ -4,6 +4,7 @@ import { needsYou, sessionNeed } from '../index/needs-you.mjs';
 import { transaction } from '../index/db.mjs';
 import { unsnoozed } from '../index/snoozes.mjs';
 import { roadmapState } from '../index/state.mjs';
+import { roadmapId, sessionId, taskKey } from '../server/views.mjs';
 
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
@@ -25,10 +26,29 @@ const LEADS = {
 
 export const sessionState = (session) => sessionNeed(session) ?? (session.state === 'waiting' ? session.reason : session.state);
 
-const note = (state, where, title) => ({ title: 'Flightdeck', subtitle: where, body: `${LEADS[state] ?? state}: ${title}` });
+const note = (state, where, title, target) =>
+  ({ title: 'Flightdeck', subtitle: where, body: `${LEADS[state] ?? state}: ${title}`, target });
+
+// What a click on a notification can act on, with the board's ids: `open` for /api/open, `task` and `roadmap` for the
+// app's screens, `snooze` for /api/snooze. Never a path or a link.
+const target = ({ open = null, task = null, roadmap = null, snooze = null }) => ({ open, task, roadmap, snooze });
+
+// A task's row, as the board names it. An item of no row (a stuck roadmap, a release pull request) leads to its
+// roadmap alone.
+function itemTarget(roadmap, tid) {
+  const row = tid ? roadmap.tasks.find((task) => task.tid === tid) : null;
+  if (!row) return target({ roadmap: roadmapId(roadmap.path) });
+  const key = taskKey(roadmap, row);
+  return target({ open: key, task: key, snooze: key });
+}
 
 // A session's wait started at its last state change, which the mark holds: each change is a new wait.
-function sessionWaits(sessions) {
+function sessionWaits(sessions, roadmaps) {
+  const taskOf = ({ roadmap, task }) => {
+    const mine = task && roadmaps.find((each) => each.path === roadmap?.path);
+    const row = mine?.tasks.find((each) => each.ord === task.ord);
+    return row ? taskKey(mine, row) : null;
+  };
   return sessions.map((session) => {
     const state = sessionState(session);
     const where = [session.repo, session.roadmap && `${session.roadmap.ref}:${session.task.tid}`].filter(Boolean).join(' · ');
@@ -38,7 +58,8 @@ function sessionWaits(sessions) {
       mark: `${state}@${session.since}`,
       since: Date.parse(session.since) || null,
       snoozed: Boolean(session.snoozed),
-      note: note(state, where || session.tool, session.title || session.branch || session.tool),
+      note: note(state, where || session.tool, session.title || session.branch || session.tool,
+        target({ open: sessionId(session), task: taskOf(session), snooze: sessionId(session) })),
     };
   });
 }
@@ -59,7 +80,8 @@ function itemWaits(roadmaps, config, now) {
       mark: item.checks ? `${item.state}:${item.checks.join(',')}` : item.state,
       since: null,
       snoozed: Boolean(roadmap.snoozed?.all || roadmap.snoozed?.tasks.has(item.id)),
-      note: note(item.state, item.id ? `${roadmap.ref}:${item.id}` : roadmap.ref, item.title ?? ''),
+      note: note(item.state, item.id ? `${roadmap.ref}:${item.id}` : roadmap.ref, item.title ?? '',
+        itemTarget(roadmap, item.id)),
       roadmap,
     }));
   });
@@ -70,7 +92,8 @@ function itemWaits(roadmaps, config, now) {
 export function dueNotifications(db, { sessions, roadmaps }, { config, now }) {
   const wanted = new Set(config.notify.states);
   const after = config.notify.afterMinutes * MINUTE;
-  const waits = [...sessionWaits(sessions), ...itemWaits(roadmaps, config, now)].filter((wait) => wanted.has(wait.state));
+  const waits = [...sessionWaits(sessions, roadmaps), ...itemWaits(roadmaps, config, now)]
+    .filter((wait) => wanted.has(wait.state));
   return transaction(db, () => {
     const find = db.prepare('SELECT * FROM notifications WHERE key = ?');
     const start = db.prepare(
