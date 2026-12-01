@@ -12,7 +12,7 @@ import { nodePath, scriptPath } from '../hooks/install.mjs';
 import { homeDir } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
 import { TOKEN_HEADER } from '../server/guard.mjs';
-import { privateDir, readServerFile } from '../server/server-file.mjs';
+import { privateDir, readServerFile, storedPathFolders } from '../server/server-file.mjs';
 import { CliError } from './_output.mjs';
 import { applicationFolders } from './install.mjs';
 
@@ -73,6 +73,14 @@ export async function ownAgentLoaded(env, { runner = launchctl, uid = process.ge
   return plist.includes(`<string>${xml(errors)}</string>`) && (await agentStatus(env, { runner, uid })).loaded;
 }
 
+// Started by Flightdeck.app opened from the Finder, a daemon would get the short PATH macOS gives an app, without gh or
+// localci. The stored folders it lacks go after its own, so a terminal's PATH still decides what is found first.
+function withStoredPath(env, home) {
+  const own = env.PATH ? env.PATH.split(path.delimiter) : [];
+  const missing = [...new Set(storedPathFolders(home))].filter((folder) => !own.includes(folder));
+  return missing.length ? { ...env, PATH: [...own, ...missing].join(path.delimiter) } : env;
+}
+
 export async function startDaemon(env, { runner = launchctl, uid = process.getuid(), launch = spawn } = {}) {
   const home = homeDir(env);
   const errors = path.join(home, 'daemon.err.log');
@@ -83,8 +91,9 @@ export async function startDaemon(env, { runner = launchctl, uid = process.getui
   privateDir(home);
   const output = fs.openSync(errors, 'a', 0o600);
   try {
-    launch(nodePath(), [...NODE_FLAGS, scriptPath(), 'daemon'], { detached: true, stdio: ['ignore', output, output], env })
-      .unref();
+    launch(nodePath(), [...NODE_FLAGS, scriptPath(), 'daemon'], {
+      detached: true, stdio: ['ignore', output, output], env: withStoredPath(env, home),
+    }).unref();
   } finally {
     fs.closeSync(output);
   }
@@ -156,7 +165,7 @@ export async function openApp({ env, values, print, json }, { runner = run, ensu
   const { port, started } = await ensure(env);
   const url = appUrl(port, { task, roadmap });
   if (opens) {
-    const { code } = await runner('/usr/bin/open', ['-a', app]);
+    const { code } = await runner('/usr/bin/open', ['-a', app, '--args', '--home', homeDir(env)]);
     if (code !== 0) throw new CliError(`could not open Flightdeck.app (open exit ${code ?? 'unknown'}): run fdeck install`);
     // The app may still be starting: the daemon holds this until it listens.
     if (task || roadmap) {
