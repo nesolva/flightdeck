@@ -2,6 +2,7 @@
 
 - Date: 2026-11-28
 - Status: accepted
+- Amended: 2026-12-01: one hook may print ([0006](0006-one-hook-may-print-the-answer-the-user-gave.md)).
 - Applies to: flightdeck
 
 ## Context
@@ -9,7 +10,8 @@ The hooks run inside someone's agent session. Printed text would cost tokens, a 
 what a hook receives includes the conversation.
 
 ## Decision
-- A hook prints nothing and exits 0, whatever it is given and even when Flightdeck cannot start.
+- A hook prints nothing and exits 0, whatever it is given and even when Flightdeck cannot start. The one exception is
+  the `ask` hook, which may print an answer the user gave in the app ([0006](0006-one-hook-may-print-the-answer-the-user-gave.md)).
 - It keeps only state: ids, paths, branch, title, times, and the name of the last question or wrap-up tool. Prompt
   text, responses, tool inputs and commands are never written, to a file or to the log.
 - A tool hook is allowed only for the few tools that run about once a turn.

@@ -16,10 +16,14 @@ const HOOKS = {
 // The only tool hook, limited to tools that run about once a turn.
 const MATCHERS = { PostToolUse: CLAUDE_MATCHER };
 const TIMEOUT_SECONDS = 5;
+// The ask hook waits for the user, who may take a long while; Claude's own prompt has no limit either.
+const ASK_TIMEOUT_SECONDS = 86400;
+const ASK_MATCHER = 'AskUserQuestion';
 const QUIET_MS = 10 * 60 * 1000;
 
-// How an entry of ours is recognised, whatever node or install path it was written with.
-const OURS = /^'.*\/bin\/deck\.mjs' hook (claude|cursor) [A-Za-z]+ >\/dev\/null 2>&1 \|\| true$/;
+// How an entry of ours is recognised, whatever node or install path it was written with: the state hooks, which are
+// silent, and the ask hook, whose output must reach Claude.
+const OURS = /^'.*\/bin\/deck\.mjs' hook (claude|cursor) [A-Za-z]+ (>\/dev\/null 2>&1|2>\/dev\/null) \|\| true$/;
 const isOurs = (entry) => typeof entry?.command === 'string' && OURS.test(entry.command);
 
 const quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -43,6 +47,9 @@ export const scriptPath = () => fileURLToPath(new URL('../../bin/deck.mjs', impo
 export const hookCommand = (tool, event, { node, script }) =>
   `${quote(node)} ${quote(script)} hook ${tool} ${event} >/dev/null 2>&1 || true`;
 
+// Stdout stays open: this is the one hook whose output Claude reads.
+export const askCommand = ({ node, script }) => `${quote(node)} ${quote(script)} hook claude ask 2>/dev/null || true`;
+
 export const targets = (env) => [
   { tool: 'claude', file: path.resolve(expandHome(env.FLIGHTDECK_CLAUDE_SETTINGS || path.join(os.homedir(), '.claude', 'settings.json'))) },
   { tool: 'cursor', file: path.resolve(expandHome(env.FLIGHTDECK_CURSOR_HOOKS || path.join(os.homedir(), '.cursor', 'hooks.json'))) },
@@ -50,34 +57,43 @@ export const targets = (env) => [
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
+// What the event should hold of ours: one item per hook.
 function wanted(tool, event, paths) {
   const hook = { command: hookCommand(tool, event, paths), timeout: TIMEOUT_SECONDS };
-  if (tool === 'cursor') return hook;
+  if (tool === 'cursor') return [hook];
   const group = { hooks: [{ type: 'command', ...hook }] };
-  return MATCHERS[event] ? { matcher: MATCHERS[event], ...group } : group;
+  const items = [MATCHERS[event] ? { matcher: MATCHERS[event], ...group } : group];
+  if (event === 'PermissionRequest') {
+    items.push({ matcher: ASK_MATCHER, hooks: [{ type: 'command', command: askCommand(paths), timeout: ASK_TIMEOUT_SECONDS }] });
+  }
+  return items;
 }
 
 // Claude Code nests hooks in matcher groups; Cursor lists them. An "item" is one element of an event's list.
 const entriesIn = (tool, item) => (tool === 'cursor' ? [item] : Array.isArray(item?.hooks) ? item.hooks : []);
 
-function withoutOurs(tool, items) {
-  return items.flatMap((item) => {
+// The event's list with exactly `wants` of ours in it. An item that already is one of them stays where it is; any
+// other item of ours goes (what the user put beside our entry in the same group stays); what is missing is added at
+// the end. The user's own items are never touched.
+function mergeEvent(tool, items, wants) {
+  const missing = [...wants];
+  const next = [];
+  for (const item of items) {
     const entries = entriesIn(tool, item);
+    if (!entries.some(isOurs)) {
+      next.push(item);
+      continue;
+    }
+    const at = missing.findIndex((want) => isDeepStrictEqual(want, item));
+    if (at >= 0) {
+      missing.splice(at, 1);
+      next.push(item);
+      continue;
+    }
     const kept = entries.filter((entry) => !isOurs(entry));
-    if (kept.length === entries.length) return [item];
-    return tool === 'cursor' || !kept.length ? [] : [{ ...item, hooks: kept }];
-  });
-}
-
-// True when the event already holds exactly one entry of ours, the wanted one.
-function upToDate(tool, items, want) {
-  const holding = items.filter((item) => entriesIn(tool, item).some(isOurs));
-  if (holding.length !== 1) return false;
-  const [item] = holding;
-  const ours = entriesIn(tool, item).filter(isOurs);
-  if (ours.length !== 1) return false;
-  if (tool === 'cursor') return isDeepStrictEqual(item, want);
-  return (item.matcher ?? '') === (want.matcher ?? '') && isDeepStrictEqual(ours[0], want.hooks[0]);
+    if (tool !== 'cursor' && kept.length) next.push({ ...item, hooks: kept });
+  }
+  return [...next, ...missing];
 }
 
 export function mergeHooks(config, tool, paths, { remove = false } = {}) {
@@ -92,14 +108,12 @@ export function mergeHooks(config, tool, paths, { remove = false } = {}) {
       if (events.includes(event)) throw new Error(`"hooks.${event}" is not a list`);
       continue;
     }
-    const want = events.includes(event) ? wanted(tool, event, paths) : null;
-    if (want && upToDate(tool, items, want)) continue;
-    const kept = withoutOurs(tool, items);
-    const removed = !isDeepStrictEqual(kept, items);
-    removedAny ||= removed;
-    if (want) hooks[event] = [...kept, want];
-    else if (removed && !kept.length) delete hooks[event];
-    else if (removed) hooks[event] = kept;
+    const wants = events.includes(event) ? wanted(tool, event, paths) : [];
+    const merged = mergeEvent(tool, items, wants);
+    removedAny ||= items.some((item) => entriesIn(tool, item).some(isOurs));
+    if (isDeepStrictEqual(merged, items)) continue;
+    if (merged.length) hooks[event] = merged;
+    else delete hooks[event];
   }
   if (!Object.keys(hooks).length && (removedAny || config.hooks === undefined)) delete next.hooks;
   if (!remove && tool === 'cursor' && next.version === undefined) return { version: 1, ...next };

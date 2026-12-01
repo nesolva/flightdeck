@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // A hook comes first and keeps to itself: no output, no SQLite, and exit 0 whatever happens (exit 2 would block
-// the agent's turn).
+// the agent's turn). Only `hook claude ask` prints, and it writes its answer itself before it returns.
 if (process.argv[2] === 'hook') {
+  // The `ask` hook can wait for hours; when Claude stops it, the connection goes with the process.
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0));
   process.on('uncaughtException', () => process.exit(0));
   process.on('unhandledRejection', () => process.exit(0));
   try {
