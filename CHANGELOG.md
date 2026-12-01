@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.2.0
+
+Fewer false waits, a native Mac app, and a way from an item to its session.
+
+### Before you upgrade
+
+- **`fdeck waiting` changed.** Open questions of roadmaps are no longer waits: they left `fdeck`, `fdeck waiting`, the
+  app's waiting list, every counter and the roadmap states. With only questions left, `fdeck waiting` exits 3, and no
+  `needs-you` object has `kind: "question"` any more. `fdeck waiting --questions` lists them, one per unfinished
+  roadmap; with `--json`, objects of `type: "question"` with `ref`, `count` and `title`.
+- **Flightdeck.app replaces the menu-bar helper, the notifications sent through `osascript`, and the Chrome or Edge
+  window.** **Without `fdeck install` there is no app, no menu bar and no notifications.** Run `fdeck install` and then
+  `fdeck daemon install` after upgrading. `fdeck app` fails until the app is installed, `window` in its `--json` is now
+  `"app"` or null, and `fdeck install --json` adds a line with `tool: "app"`. A web app you added to the Dock from your
+  browser is yours to remove.
+- `**/templates/ROADMAP.md` is now in the default `exclude`. If your `config.json` sets its own `exclude`, it is not
+  changed: add that glob by hand.
+
+### The app
+
+- Flightdeck.app: the board in a window of its own, the menu-bar counter and list, and notifications with Flightdeck's
+  name and icon. Clicking one opens the session when it can, else the task, roadmap or board; those about a session or
+  a task have a one-hour snooze. macOS asks for permission to notify when the first one is due.
+- `fdeck install` copies it to `/Applications`, or to `~/Applications`, and `fdeck install --remove` deletes it. Both
+  only ever replace or delete an app with Flightdeck's own bundle id.
+- It needs macOS 13 or later. It is ad hoc signed and not notarized: a copy downloaded with a browser is blocked by
+  macOS.
+- It has not been tried on an Intel Mac or on macOS 13 to 26.
+
+### Open a session
+
+- "Abrir sesión", on the board, the task screen and the menu bar, asks the Claude app to open the Claude Code session
+  behind an item. The app's local server takes that request as `POST /api/open`.
+
+### What you can trust
+
+- `conflict` (`"merged"`, `"open"` or null) says that a task row contradicts its pull request: in `--json`, as
+  `(PR merged)` or `(PR open)` in text, and next to the row in the app. It changes no status.
+- A check whose job never ran a step no longer counts as failing. `fdeck show` lists it as never started, with a
+  warning per repo; the app shows the warning and leaves the check out of the pull request's list.
+- When `gh` fails, what was last read of a pull request is shown with the time it was read. Nothing decides from it.
+- A `blocked` row that only waits for other open rows of its roadmap, with no gate, is no longer a wait. A pull request
+  with a failing check is listed as `failing`, not as `ready` too.
+- A struck-through open question counts as closed, a release line written as plain text is read, and ids ending in a
+  letter (`T-01b`, phase `p1b`) are recognised.
+- In the app, a row marked `ready` reads "Por hacer". Neither the app nor `fdeck show` lists the checks of a pull
+  request that is not open.
+
+### `fdeck show`
+
+- `fdeck show <roadmap> --all` groups the rows by phase, each phase with its release lines. A row that is not merged
+  shows its dependencies, pull requests and note, and nothing is shortened.
+- Without `--all`, open rows come first, in at most 10 lines of rows as before.
+- When the roadmap, or the task file of a row shown, changed or is gone since it was indexed, a line on stderr says to
+  run `fdeck reindex`.
+- None of these three changes what `--json` prints.
+
 ## 0.1.0
 
 First release.
