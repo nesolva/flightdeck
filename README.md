@@ -7,8 +7,6 @@ Flightdeck runs on your machine. It reads your roadmaps where they already are, 
 hooks, and answers from a local index. It sends no telemetry. Agents ask it through a command line with short
 output, and you get the same information in Flightdeck, a Mac app with a window, a menu-bar counter and notifications.
 
-![The Flightdeck board with sample data: three items waiting, five roadmaps in flight and one finished](docs/screenshot.png)
-
 The app's interface is in Spanish in this version. The command line and the docs are in English.
 
 ## Requirements
