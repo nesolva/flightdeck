@@ -23,6 +23,7 @@ Fewer false waits, a native Mac app, and a way from an item to its session.
 - Flightdeck.app: the board in a window of its own, the menu-bar counter and list, and notifications with Flightdeck's
   name and icon. Clicking one opens the session when it can, else the task, roadmap or board; those about a session or
   a task have a one-hour snooze. macOS asks for permission to notify when the first one is due.
+- The snoozed list names each session, task or roadmap by its title, with its id under it.
 - `fdeck install` copies it to `/Applications`, or to `~/Applications`, and `fdeck install --remove` deletes it. Both
   only ever replace or delete an app with Flightdeck's own bundle id.
 - It needs macOS 13 or later. It is ad hoc signed and not notarized: a copy downloaded with a browser is blocked by

@@ -70,7 +70,12 @@ test('snoozing from the context menu hides the item', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
   await expect(needsRow(page, 'T-02 Pay endpoint')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '1 pospuesto' })).toBeVisible();
+  // Named as the board named it, with its id underneath, so it can be told apart before waking it.
+  await page.getByRole('button', { name: '1 pospuesto' }).click();
+  const snoozed = page.getByRole('dialog', { name: 'Pospuestos' }).locator('.what');
+  await expect(snoozed.locator('.t')).toHaveText('T-02 Pay endpoint');
+  await expect(snoozed.locator('.m')).toHaveText('sesión · claude:0a0a0a0a');
+  await page.keyboard.press('Escape');
 
   // And the keyboard reaches the same menu: Shift+F10 on a focused row.
   await page.locator('.needs a.t').first().focus();

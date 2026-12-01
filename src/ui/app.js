@@ -250,7 +250,8 @@ function snoozedList() {
     : new Date(s.until).toLocaleString('es', { weekday: 'short', hour: '2-digit', minute: '2-digit' }));
   const node = el('div.plist', { role: 'dialog', 'aria-label': 'Pospuestos' },
     el('div.phead', el('span', 'Pospuestos'), el('span.muted.light', 'vuelven solos')),
-    list.map((s) => el('div.prow', el('div.what', el('div.t', s.label), el('div.m', { 'data-kind': s.kind }, { task: 'tarea', roadmap: 'roadmap', session: 'sesión' }[s.kind] ?? s.kind)),
+    list.map((s) => el('div.prow', el('div.what', el('div.t', s.title ?? s.label), el('div.m', { 'data-kind': s.kind },
+      [{ task: 'tarea', roadmap: 'roadmap', session: 'sesión' }[s.kind] ?? s.kind, s.title ? s.label : null].filter(Boolean).join(' · '))),
       el('span.muted', when(s)),
       el('button.btn.wake', { type: 'button', onclick: () => { wake(s.id); toggleSnoozed(); } }, 'Despertar'))));
   return node;
