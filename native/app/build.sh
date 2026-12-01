@@ -1,11 +1,11 @@
 #!/bin/sh
-# Builds vendor/darwin/Flightdeck.app from main.swift, Info.plist and Flightdeck.icns: one binary for arm64 and x64,
+# Builds vendor/darwin.noindex/Flightdeck.app from main.swift, Info.plist and Flightdeck.icns: one binary for arm64 and x64,
 # macOS 13 or later, ad hoc signed. Needs Xcode or its Command Line Tools. Run it after changing any of them and
 # commit the bundle with the source.
 # The icon is docs/design/brand/png/icon-dark-*.png packed with `iconutil -c icns`.
 set -eu
 cd "$(dirname "$0")"
-out=../../vendor/darwin/Flightdeck.app
+out=../../vendor/darwin.noindex/Flightdeck.app
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 app=$tmp/Flightdeck.app

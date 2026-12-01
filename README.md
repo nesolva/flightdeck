@@ -158,7 +158,7 @@ With the app installed, the daemon starts it in the background, without a window
 there is something to notify, so the menu bar comes back after you log in. **Salir** quits it until one of those
 happens or you open it again.
 
-It is a native Swift app for Apple silicon and Intel, shipped in the package (`vendor/darwin/Flightdeck.app`) and built
+It is a native Swift app for Apple silicon and Intel, shipped in the package (`vendor/darwin.noindex/Flightdeck.app`) and built
 from [`native/app/`](native/app/) in the repository. It is ad hoc signed and not notarized. As installed by npm and
 `fdeck install` it carries no quarantine mark; a copy that has one, such as a browser download, is blocked by macOS.
 
