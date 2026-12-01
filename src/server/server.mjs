@@ -26,7 +26,7 @@ const TYPES = {
 };
 // What can be served, by name. A request path is looked up here and never joined to a folder.
 const FILES = new Map(
-  ['app.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js',
+  ['app.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js', 'answer.js',
     'drift.js', 'drift.css', 'settings.js', 'settings.css',
     'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest', ...ICONS.map((name) => `icons/${name}`)]
     .map((name) => [`/${name}`, name]),

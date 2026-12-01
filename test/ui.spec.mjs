@@ -2,7 +2,7 @@
 // It runs the real daemon and server (test/ui/fixtures.mjs), so the page, its token and the API are the real ones.
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { startFixtureBoard } from './ui/fixtures.mjs';
+import { ASKED_SESSION, QUESTIONS, startFixtureBoard } from './ui/fixtures.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -462,5 +462,188 @@ test.describe('older board', () => {
     expect(rewritten.some((p) => p.startsWith('/api/tasks/'))).toBe(true);
     expect(errors).toEqual([]);
     expect(shop.opens).toEqual([]);
+  });
+});
+
+test.describe('answer from the app', () => {
+  let shop;
+  let asked = null;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+  test.afterEach(async () => {
+    // Whatever the test left open goes with its connection.
+    asked?.abort();
+    await asked?.done;
+    asked = null;
+  });
+
+  const row = (page) => needsRow(page, 'Pay endpoint');
+  const dialog = (page) => page.getByRole('dialog');
+  const group = (page, name) => dialog(page).getByRole('group', { name });
+  async function ask(page, questions = QUESTIONS) {
+    asked = shop.ask(ASKED_SESSION, questions);
+    await page.goto(shop.url);
+    await expect(row(page).getByRole('button', { name: 'Responder' })).toBeVisible();
+  }
+  async function fill(page) {
+    await group(page, /retry window/).getByRole('radio', { name: /^24 hours/ }).check();
+    await group(page, /tax lines/).getByRole('checkbox', { name: /^Invoices/ }).check();
+    await group(page, /tax lines/).getByRole('checkbox', { name: /^Credit notes/ }).check();
+    await group(page, /retry job/).locator('input.otext').fill('In a cron job');
+  }
+
+  test('answers a question: a simple, a multiple and an other answer in one send, and Enviar waits for each', async ({ page }) => {
+    await ask(page);
+    await row(page).getByRole('button', { name: 'Responder' }).click();
+    const send = dialog(page).getByRole('button', { name: 'Enviar', exact: true });
+    await expect(group(page, /retry window/)).toBeVisible();
+    await expect(send).toBeDisabled();
+
+    await group(page, /retry window/).getByRole('radio', { name: /^24 hours/ }).check();
+    await group(page, /tax lines/).getByRole('checkbox', { name: /^Invoices/ }).check();
+    await expect(send).toBeDisabled();
+    // "Otra respuesta" chosen with nothing written is no answer; writing it is choosing it.
+    await group(page, /retry job/).locator('input[data-other]').check();
+    await expect(send).toBeDisabled();
+    await group(page, /retry job/).locator('input.otext').fill('In a cron job');
+    await expect(send).toBeEnabled();
+    await group(page, /tax lines/).getByRole('checkbox', { name: /^Credit notes/ }).check();
+    await send.click();
+
+    expect(await asked.done).toEqual({ status: 200, body: { answers: [{ options: [0] }, { options: [0, 2] }, { options: [], other: 'In a cron job' }] } });
+    await expect(dialog(page)).toContainText('Respuesta enviada');
+    // Handed over, not read: the words do not say Claude took it.
+    await expect(dialog(page)).not.toContainText(/tomó|recibió|leyó/);
+  });
+
+  test('a question answered elsewhere: the open panel says so and sends nothing', async ({ page }) => {
+    const posted = [];
+    page.on('request', (request) => request.url().endsWith('/api/answer') && posted.push(request.postDataJSON()));
+    await ask(page);
+    await row(page).getByRole('button', { name: 'Responder' }).click();
+    await fill(page);
+    await expect(dialog(page).getByRole('button', { name: 'Enviar', exact: true })).toBeEnabled();
+
+    // Answered in Claude, which ends the waiting hook: nobody waits for an answer any more.
+    asked.abort();
+    await expect(dialog(page)).toContainText('Esta pregunta ya no está');
+    await expect(dialog(page).getByRole('button', { name: 'Enviar', exact: true })).toHaveCount(0);
+    expect(posted).toEqual([]);
+    await dialog(page).getByRole('button', { name: 'Listo' }).click();
+    await expect(dialog(page)).toHaveCount(0);
+
+    // Answered elsewhere before the board said so: the server refuses the id, and that says the same.
+    asked = shop.ask(ASKED_SESSION, QUESTIONS);
+    await expect(row(page).getByRole('button', { name: 'Responder' })).toBeVisible();
+    await row(page).getByRole('button', { name: 'Responder' }).click();
+    await fill(page);
+    await page.route('**/api/answer', (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"gone"}' }));
+    await dialog(page).getByRole('button', { name: 'Enviar', exact: true }).click();
+    await expect(dialog(page)).toContainText('Esta pregunta ya no está');
+  });
+
+  test('an answer fails: what was picked stays on screen and can be sent again', async ({ page }) => {
+    await ask(page);
+    await row(page).getByRole('button', { name: 'Responder' }).click();
+    await fill(page);
+    await page.route('**/api/answer', (route) => route.abort('failed'));
+    const send = dialog(page).getByRole('button', { name: 'Enviar', exact: true });
+    await send.click();
+    await expect(dialog(page).getByRole('alert')).toContainText('No se pudo enviar');
+    await expect(group(page, /retry window/).getByRole('radio', { name: /^24 hours/ })).toBeChecked();
+    await expect(group(page, /tax lines/).getByRole('checkbox', { name: /^Credit notes/ })).toBeChecked();
+    await expect(group(page, /retry job/).locator('input.otext')).toHaveValue('In a cron job');
+    await expect(send).toBeEnabled();
+
+    await page.unroute('**/api/answer');
+    await send.click();
+    expect((await asked.done).status).toBe(200);
+    await expect(dialog(page)).toContainText('Respuesta enviada');
+  });
+
+  test('question text is only text: markup and Markdown are shown as typed', async ({ page }) => {
+    const evil = [{
+      question: '<img src=x onerror="window.pwned=1"> Ship **now**?', header: '<b>Ship</b>', multiSelect: false,
+      options: [
+        { label: '[Yes](https://example.com/yes)', description: '`code` and <u>markup</u>', preview: '# Heading\n<script>window.pwned=2</script>' },
+        { label: '<img src=y onerror="window.pwned=3">' },
+      ],
+    }];
+    await ask(page, evil);
+    await row(page).getByRole('button', { name: 'Responder' }).click();
+    const panel = dialog(page);
+    await expect(group(page, /Ship/)).toContainText('<img src=x onerror="window.pwned=1"> Ship **now**?');
+    await group(page, /Ship/).getByRole('radio', { name: /Yes/ }).check();
+    await expect(panel.locator('.preview')).toHaveText('# Heading\n<script>window.pwned=2</script>');
+    await expect(panel).toContainText('[Yes](https://example.com/yes)');
+    await expect(panel).toContainText('`code` and <u>markup</u>');
+    await expect(panel.locator('img, a, strong, em, u, b, code, script, h1')).toHaveCount(0);
+    expect(await page.evaluate(() => window.pwned)).toBeUndefined();
+  });
+
+  test('answer by keyboard: open, choose, send, close with Escape, and the focus goes back to the row', async ({ page }) => {
+    await ask(page);
+    const button = row(page).getByRole('button', { name: 'Responder' });
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(group(page, /retry window/)).toBeVisible();
+    // The first choice has the focus; Escape closes with nothing sent and the focus returns to the button.
+    await expect(dialog(page).getByRole('radio').first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(button).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByRole('radio').first()).toBeFocused();
+    await page.keyboard.press('Space');
+    const send = dialog(page).getByRole('button', { name: 'Enviar', exact: true });
+    const tabTo = async (target) => {
+      for (let i = 0; i < 14 && !(await target.evaluate((n) => n === document.activeElement)); i += 1) await page.keyboard.press('Tab');
+      await expect(target).toBeFocused();
+    };
+    await tabTo(group(page, /tax lines/).getByRole('checkbox', { name: /^Invoices/ }));
+    await page.keyboard.press('Space');
+    await tabTo(group(page, /retry job/).getByRole('radio', { name: /^In a worker queue|^In the API/ }).first());
+    await page.keyboard.press('Space');
+    await tabTo(send);
+    await expect(send).toBeEnabled();
+    await page.keyboard.press('Enter');
+    expect(await asked.done).toEqual({ status: 200, body: { answers: [{ options: [0] }, { options: [0] }, { options: [0] }] } });
+    await expect(dialog(page).getByRole('button', { name: 'Listo' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    // The question is answered, so "Responder" is gone: the focus lands on the row itself.
+    await expect(row(page).locator('a.t')).toBeFocused();
+  });
+
+  test('no answer button: a server that says nothing of answerable leaves the row as it was', async ({ page }) => {
+    await page.route('**/api/board', async (route) => {
+      const answer = await route.fetch();
+      const strip = (value) => JSON.parse(JSON.stringify(value, (key, v) => (key === 'answerable' ? undefined : v)));
+      await route.fulfill({ response: answer, json: strip(await answer.json()) });
+    });
+    asked = shop.ask(ASKED_SESSION, QUESTIONS);
+    await page.goto(shop.url);
+    await expect(row(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Responder' })).toHaveCount(0);
+    await expect(page.locator('.needs')).not.toHaveClass(/asks/);
+    await expect(row(page).getByRole('button')).toHaveText(['Abrir sesión']);
+    await expect(row(page).locator('.acts2')).toHaveCount(0);
+  });
+
+  test('the first line of the question shows on hover and on focus, as text', async ({ page }) => {
+    await ask(page);
+    const button = row(page).getByRole('button', { name: 'Responder' });
+    await button.hover();
+    await expect(page.getByRole('tooltip')).toHaveText(/Which retry window should the pay endpoint use\? \(y 2 más\)/);
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+    await button.focus();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    await expect(dialog(page)).toHaveCount(0);
   });
 });
