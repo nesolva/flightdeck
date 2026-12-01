@@ -9,11 +9,14 @@ export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) 
     .all()
     .filter((row) => !roots.length || roots.some((root) => isWithin(root, row.path)))
     .map((row) => {
+      // An older parser stored plain strings: their phase is unknown.
+      const releases = JSON.parse(row.releases).map((each) => (typeof each === 'string' ? { text: each, phase: null } : each));
       const roadmap = {
         ...row,
         ref: `${row.repo}/${row.slug}`,
         questions: JSON.parse(row.questions),
-        releases: JSON.parse(row.releases),
+        releases: releases.map((release) => release.text),
+        releasePhases: releases.map((release) => release.phase),
         phases: JSON.parse(row.phases),
         tasks: (tasks.get(row.path) ?? []).map((task) => ({
           ...task,

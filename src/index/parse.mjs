@@ -2,7 +2,7 @@
 // read makes the roadmap `unparsed`, with the reason.
 
 // Bump when the parsed shape changes, so reindex re-reads files whose mtime did not move.
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 
 const PHASES_HEADING = /^phases and tasks\b/i;
 // What a task id looks like, wherever one is read: a table row, a session title, a pull request.
@@ -33,11 +33,13 @@ function maskCode(line) {
   return line.replace(/(`+)(.+?)\1/g, (_, ticks, body) => ticks + 'x'.repeat(body.length) + ticks);
 }
 
-// Splits a document into lines with HTML comments and fenced code removed. Line numbers are preserved.
+// Splits a document into lines with HTML comments and fenced code removed. Line numbers are preserved, and each
+// comment keeps the index of the line it starts on.
 export function readLines(text) {
   const lines = [];
   const comments = [];
   let comment = null;
+  let commentLine = 0;
   let fence = null;
   for (const raw of text.replace(/^﻿/, '').split(/\r?\n/)) {
     if (comment === null) {
@@ -65,6 +67,7 @@ export function readLines(text) {
         }
         kept += raw.slice(at, open);
         comment = '';
+        commentLine = lines.length;
         at = open + 4;
       } else {
         const close = raw.indexOf('-->', at);
@@ -73,7 +76,7 @@ export function readLines(text) {
           break;
         }
         comment += raw.slice(at, close);
-        comments.push(squash(comment));
+        comments.push({ text: squash(comment), line: commentLine });
         comment = null;
         at = close + 3;
       }
@@ -232,6 +235,8 @@ export function parseRoadmap(text) {
   let title = null;
   let plan = null;
   const sections = [];
+  // The `##` section and the `###` title each line is under.
+  const places = [];
   let section = null;
   let phase = null;
   for (const line of lines) {
@@ -247,6 +252,7 @@ export function parseRoadmap(text) {
       if (section) section.lines.push({ ...line, phase });
       else if (plan === null) plan = /^Plan:\s*(.+?)\s*$/.exec(line.text)?.[1] ?? null;
     }
+    places.push({ section, phase });
   }
   const phasesSection = sections.find((s) => PHASES_HEADING.test(s.title));
   if (!phasesSection) return null;
@@ -292,6 +298,17 @@ export function parseRoadmap(text) {
     error = readable ? 'task tables have no rows' : 'no task table under "Phases and tasks"';
   }
 
+  // A release line belongs where a row would: its `###`, else the title of a `##` other than "Phases and tasks".
+  const phaseOfLine = ({ section: under, phase: h3 }) => h3 ?? (under === phasesSection ? null : (under?.title ?? null));
+  const releases = [
+    ...comments
+      .filter((comment) => /^release\b/i.test(comment.text))
+      .map((comment) => ({ text: comment.text, phase: phaseOfLine(places[comment.line]) })),
+    ...phasesSection.lines
+      .filter((line) => RELEASE_LINE.test(line.text))
+      .map((line) => ({ text: squash(line.text), phase: line.phase })),
+  ];
+
   const sectionNamed = (pattern) => sections.find((s) => pattern.test(s.title))?.lines ?? [];
   const planPath = plan?.split('·').map((part) => part.trim()).find((part) => /^(~|\/)/.test(part)) ?? null;
   return {
@@ -299,10 +316,9 @@ export function parseRoadmap(text) {
     plan,
     planPath,
     goal: firstParagraph(sectionNamed(/^goal\b/i)),
-    releases: [
-      ...comments.filter((comment) => /^release\b/i.test(comment)),
-      ...phasesSection.lines.filter((line) => RELEASE_LINE.test(line.text)).map((line) => squash(line.text)),
-    ],
+    releases: releases.map((release) => release.text),
+    // One per entry of `releases`, in its order.
+    releasePhases: releases.map((release) => release.phase),
     phases: [...new Set(tasks.map((task) => task.phase).filter(Boolean))],
     tasks: error ? [] : tasks,
     questions: listItems(sectionNamed(/^open questions\b/i)).filter(isOpenQuestion),

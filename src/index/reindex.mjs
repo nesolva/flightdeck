@@ -86,7 +86,7 @@ function writeRoadmap(db, file, parsed, mtime) {
     parsed.planPath,
     parsed.error,
     JSON.stringify(parsed.questions),
-    JSON.stringify(parsed.releases),
+    JSON.stringify(parsed.releases.map((text, i) => ({ text, phase: parsed.releasePhases[i] }))),
     JSON.stringify(parsed.phases),
     mtime,
     PARSER_VERSION,

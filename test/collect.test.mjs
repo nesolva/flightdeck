@@ -746,8 +746,8 @@ test('a row that contradicts its pull requests says so, and changes neither its 
   assert.deepEqual(Object.fromEntries(rows.map((r) => [r.id, r.conflict])), expected);
   assert.equal((await lines('show', 'T-01'))[1], 'in progress · acme-api/plan (PR merged)');
   const shown = await lines('show', 'acme-api/plan', '--all');
-  assert.match(shown.find((line) => line.includes('T-02 ')), /^ {2}T-02 {3}blocked {2}Work \(PR open\)$/);
-  assert.match(shown.find((line) => line.includes('T-04 ')), /Work$/);
+  assert.equal(shown.find((line) => line.includes('T-02 ')), `  T-02   blocked  Work · PR ${pull(2).url} (PR open)`);
+  assert.equal(shown.find((line) => line.includes('T-04 ')), `  T-04   changes asked  Work · PR ${pull(4).url} ${pull(5).url}`);
   const waiting = await lines('waiting', '--all');
   assert.ok(waiting.includes('blocked    acme-api/plan:T-02  Work (PR open)'), waiting.join('\n'));
   assert.ok(waiting.includes('failing    acme-api/plan:T-02  PR #2: lint (PR open)'), waiting.join('\n'));

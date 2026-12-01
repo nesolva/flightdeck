@@ -75,6 +75,33 @@ acme-docs/plan:T-02  todo  Search box
 `fdeck help` lists every command. The app's agent, project, repo and status filters have no command-line flags in this version:
 filter the `--json` output instead.
 
+## One roadmap with `fdeck show`
+
+- **Short** (`fdeck show <roadmap>`): open rows come first, those that are not merged, dropped or cancelled
+  (`superseded`, `deferred` and `integrated` are open), then the rest, each group in roadmap order. At most 10 lines of
+  rows, so no open row is left out while a closed one is in. If open rows are still left out, the last line says how many
+  rows and how many of them are open: `… 7 more, 3 of them open: fdeck show <roadmap> --all`.
+- **`--all`** is the way to read where each phase stands without reading the roadmap: every row under its phase, in
+  roadmap order, each phase after its release lines. Rows and release lines with no phase go first, and a phase that has
+  a release line but no row goes last. A row stays on one line. A `merged` one is id, status and title; any other adds
+  its `Depends on` cell, its pull requests (the URL, or the text when there is no link) and its note, as written and in
+  full. Titles and statuses are not shortened either.
+
+With sample data:
+
+```
+Phase 1: one-step payment
+  Release PR: release/checkout-v2-p1 → main
+  T-01   merged  Cart pay button
+  T-02   in progress  Pay endpoint · depends T-01 · PR https://git.example.com/acme/acme-api/pull/13 · note: retries once
+```
+
+**An old index is said, not read again.** When the roadmap, or the task file of a row shown, changed or is gone since it
+was indexed, `fdeck show` (a roadmap or a task) writes one line to stderr that says to run `fdeck reindex`. The output,
+`--json` and the exit code are the same as without it: what is printed is still what the index holds. A roadmap that
+could not be read when indexed already shows as unparsed, and gets no such line. `LOG.md` and other files are not looked
+at, and neither is a task file that did not exist when the roadmap was indexed.
+
 ## What is not waiting on the user
 
 - **Open questions** of a roadmap are not waits. They are not in `fdeck` or `fdeck waiting`, count nowhere and change no

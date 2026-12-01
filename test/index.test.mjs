@@ -277,7 +277,7 @@ test('reindex re-reads only what changed, including task files alone', async () 
   assert.equal(index.get('acme-docs/plan'), undefined);
 
   // Rows an older parser wrote are read again, once. The number is literal, so a forgotten bump fails here.
-  index.db.prepare('UPDATE roadmaps SET parser = 1').run();
+  index.db.prepare('UPDATE roadmaps SET parser = 2').run();
   assert.equal(index.run().parsed, index.db.prepare('SELECT count(*) AS n FROM roadmaps').get().n);
   assert.equal(index.run().parsed, 0);
 });
@@ -372,6 +372,270 @@ test('a long list stops at ten lines and counts what it left out', async () => {
   const run = await fdeck(index.home, root, 'roadmaps');
   assert.equal(run.lines.length, 10);
   assert.equal(run.lines.at(-1), '… 3 more: fdeck roadmaps --all');
+});
+
+// Two phases with their release lines, one line with no phase, one under its own `##`, and a row in every status.
+const LONG_TITLE = 'Take a saved card through the whole payment flow without asking for the number again';
+const LONG_NOTE = `Waits for the sandbox account of the card network. ${'The vendor answers on Fridays. '.repeat(4)}Last line of the note.`;
+const LONG_STATUS = 'superseded by the new payment flow';
+const PHASED = [
+  '# Acme payments: roadmap',
+  '<!-- release: release/acme-p0 · PR #1 · merged -->',
+  '## Phases and tasks',
+  '### Phase 1: charge',
+  '<!--',
+  'release: release/acme-p1 · PR #2',
+  '  last reviewed commit: abc1234',
+  '-->',
+  '| Task | Depends on | Status | PR | Note |',
+  '|---|---|---|---|---|',
+  '| [T-01](tasks/T-01.md) Charge a card | — | merged | [#11](https://git.example.com/acme/acme-pay/pull/11) | shipped early |',
+  `| [T-02](tasks/T-02.md) ${LONG_TITLE} | T-01 (integrated) | in progress | [#12](https://git.example.com/acme/acme-pay/pull/12) | ${LONG_NOTE} |`,
+  '| T-03 Refund | T-01, T-02 | blocked | acme/acme-pay#13 | waits |',
+  '| T-04 Void | | dropped | | not needed |',
+  '| T-05 Retry | | cancelled | | |',
+  `| T-06 Old form | T-02 | ${LONG_STATUS} | | |`,
+  '### Phase 2: report',
+  'Release PR: release/acme-p2 → main',
+  '| Task | Depends on | Status | PR | Note |',
+  '|---|---|---|---|---|',
+  '| T-07 Daily report | | todo | | |',
+  '| T-08 Export | T-07 | ready | | |',
+  '| T-09 Charts | | deferred | | after launch |',
+  '| T-10 Totals | | integrated | [#14](https://git.example.com/acme/acme-pay/pull/14) | |',
+  '| T-11 Filters | | merged | | |',
+  '| API-3a Public totals | T-10 | todo | | |',
+  '| Tidy the logs | T-07 | todo | acme/acme-pay#15 | no id yet |',
+  '## Later',
+  '<!-- release: release/acme-p3 -->',
+].join('\n');
+
+// The one roadmap `text` indexed, and `show` of it.
+async function shown(text, tasks = {}) {
+  const root = tempDir();
+  const dir = path.join(root, 'acme-pay', 'docs', 'payments');
+  fs.mkdirSync(path.join(dir, 'tasks'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'ROADMAP.md'), text);
+  for (const [name, body] of Object.entries(tasks)) fs.writeFileSync(path.join(dir, 'tasks', name), body);
+  const index = await indexed({ root, home: tempDir() });
+  const [{ ref }] = index.load();
+  const show = (...argv) => fdeck(index.home, root, 'show', ...(argv[0]?.startsWith('-') || !argv.length ? [ref] : []), ...argv);
+  return { ...index, ref, show, roadmapFile: path.join(dir, 'ROADMAP.md'), taskPath: (name) => path.join(dir, 'tasks', name) };
+}
+
+test('show --all groups rows by phase, each phase after its release lines', async () => {
+  const { show } = await shown(PHASED);
+  const run = await show('--all');
+  assert.equal(run.code, 0);
+  // Without gh or localci the pull requests written in the roadmap still show.
+  assert.doesNotMatch(run.err, /reindex/);
+  const pull = (n) => `https://git.example.com/acme/acme-pay/pull/${n}`;
+  const body = run.lines.slice(2);
+  assert.deepEqual(body, [
+    '  release: release/acme-p0 · PR #1 · merged',
+    'Phase 1: charge',
+    '  release: release/acme-p1 · PR #2 last reviewed commit: abc1234',
+    '  T-01   merged  Charge a card',
+    `  T-02   in progress  ${LONG_TITLE} · depends T-01 (integrated) · PR ${pull(12)} · note: ${LONG_NOTE}`,
+    '  T-03   blocked  Refund · depends T-01, T-02 · PR acme/acme-pay#13 · note: waits',
+    '  T-04   dropped  Void · note: not needed',
+    '  T-05   cancelled  Retry',
+    `  T-06   ${LONG_STATUS}  Old form · depends T-02`,
+    'Phase 2: report',
+    '  Release PR: release/acme-p2 → main',
+    '  T-07   todo  Daily report',
+    '  T-08   ready  Export · depends T-07',
+    '  T-09   deferred  Charts · note: after launch',
+    `  T-10   integrated  Totals · PR ${pull(14)}`,
+    '  T-11   merged  Filters',
+    '  API-3a  todo  Public totals · depends T-10',
+    '  —      todo  Tidy the logs · depends T-07 · PR acme/acme-pay#15 · note: no id yet',
+    // A phase with a release line and no row.
+    'Later',
+    '  release: release/acme-p3',
+  ]);
+  // Never longer than what it saves reading: the tables and the release lines as written.
+  const written = PHASED.split('\n').filter((line) => /^\||^release|^Release|^<!-- release/.test(line));
+  assert.ok(body.join('\n').length <= written.join('\n').length);
+});
+
+test('show --all groups: a row keeps its pull request mark last', async () => {
+  const index = await shown(PHASED);
+  const [roadmap] = index.load();
+  roadmap.tasks[2].pulls = [{ state: 'MERGED' }];
+  const section = (await import('../src/cli/show/10-index.mjs')).default;
+  const { lines } = section.roadmap({ roadmap, all: true, more: '' });
+  assert.ok(lines.includes('  T-03   blocked  Refund · depends T-01, T-02 · PR acme/acme-pay#13 · note: waits (PR merged)'));
+});
+
+test('a release line takes the phase it is written under, else the title of its own ## section', () => {
+  const roadmap = parseRoadmap([
+    '<!-- release: before any section -->',
+    '## Phases and tasks',
+    '<!-- release: no phase -->',
+    '### Phase 1: pay <!-- release: on the heading -->',
+    '<!--',
+    'release: spans lines',
+    '-->',
+    '| Task | Status |',
+    '|---|---|',
+    '| T-01 Work | todo | <!-- release: after a row -->',
+    '### Phase 2: report',
+    'Release PR: release/x-p2 → main',
+    '## Phase 3',
+    '<!-- release: own section -->',
+    '### Phase 3b',
+    '<!-- release: deeper -->',
+  ].join('\n'));
+  assert.deepEqual(roadmap.releases.map((text, i) => [text, roadmap.releasePhases[i]]), [
+    ['release: before any section', null],
+    ['release: no phase', null],
+    ['release: on the heading', 'Phase 1: pay'],
+    ['release: spans lines', 'Phase 1: pay'],
+    ['release: after a row', 'Phase 1: pay'],
+    ['release: own section', 'Phase 3'],
+    ['release: deeper', 'Phase 3b'],
+    ['Release PR: release/x-p2 → main', 'Phase 2: report'],
+  ]);
+});
+
+test('an older index, with release lines as plain strings, shows them first and with no phase', async () => {
+  const index = await shown(PHASED);
+  const stored = index.load()[0].releases;
+  index.db.prepare('UPDATE roadmaps SET releases = ?').run(JSON.stringify(stored));
+  assert.deepEqual(index.load()[0].releases, stored);
+  const run = await index.show('--all');
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.lines.slice(2, 7), [...stored.map((text) => `  ${text}`), 'Phase 1: charge']);
+});
+
+test('show keeps open rows ahead of closed ones in its ten lines', async () => {
+  const roadmap = (statuses) => [
+    '## Phases and tasks',
+    '| Task | Status |',
+    '|---|---|',
+    ...statuses.map((status, i) => `| T-${i + 10} Work | ${status} |`),
+  ].join('\n');
+  const rows = async (statuses) => {
+    const run = await (await shown(roadmap(statuses))).show();
+    return run.lines.slice(2);
+  };
+  const listed = (lines) => lines.filter((line) => line.startsWith('  T-')).map((line) => line.trim().split(/ {2,}/)[1]);
+
+  // The open ones are last in the roadmap: every one gets in, in roadmap order, then closed ones fill what is left.
+  const mixed = await rows([...Array(9).fill('merged'), 'dropped', 'cancelled', 'superseded', 'deferred', 'integrated']);
+  assert.equal(mixed.length, 10);
+  assert.deepEqual(listed(mixed), ['superseded', 'deferred', 'integrated', ...Array(6).fill('merged')]);
+  assert.match(mixed.at(-1), /^… 5 more: fdeck show \S+ --all$/);
+
+  const crowded = await rows([...Array(3).fill('merged'), ...Array(12).fill('todo')]);
+  assert.equal(crowded.length, 10);
+  assert.deepEqual(listed(crowded), Array(9).fill('todo'));
+  assert.match(crowded.at(-1), /^… 6 more, 3 of them open: fdeck show \S+ --all$/);
+
+  // Ten rows fit: nothing is left out, and open ones still go first.
+  assert.deepEqual(listed(await rows(['merged', ...Array(9).fill('todo')])), [...Array(9).fill('todo'), 'merged']);
+});
+
+test('show --all shortens nothing that the short list cuts', async () => {
+  const { show } = await shown(PHASED);
+  const short = (await show()).lines.find((line) => line.includes('Take a saved card'));
+  assert.ok(short.includes(`  ${LONG_TITLE.slice(0, 69)}…`));
+  assert.ok((await show()).lines.some((line) => line.includes(`  ${LONG_STATUS.slice(0, 19)}…  Old form`)));
+  const all = (await show('--all')).lines.join('\n');
+  assert.ok(all.includes(LONG_TITLE) && all.includes(LONG_STATUS) && all.includes(LONG_NOTE));
+});
+
+// The stderr lines about an old index. Collectors warn there too.
+const said = (run) => run.err.split('\n').filter((line) => line.includes('fdeck reindex'));
+
+// A distinct mtime even on a coarse filesystem clock.
+const edit = (file) => {
+  fs.appendFileSync(file, '\nedited\n');
+  fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+};
+
+test('show says the index is old, once, and prints what the index holds', async () => {
+  const task = '# T-02\n\n## Goal\nCharge once.\n';
+  const index = await shown(PHASED, { 'T-01.md': task, 'T-02.md': task });
+  const forms = [[], ['--all'], ['--json'], ['T-02'], ['T-02', '--json']];
+  const runAll = () => Promise.all(forms.map((argv) => index.show(...argv)));
+  let fresh;
+  const reindexed = async () => {
+    index.run();
+    fresh = await runAll();
+    assert.deepEqual(fresh.map((run) => [run.code, said(run)]), forms.map(() => [0, []]));
+  };
+  await reindexed();
+  const assertOld = async () => (await runAll()).forEach((run, i) => {
+    const form = forms[i].join(' ');
+    assert.equal(said(run).length, 1, form);
+    // Besides that one line, the run is the one it was.
+    assert.deepEqual(
+      [run.code, run.lines, run.err.replace(`${said(run)[0]}\n`, '')], [0, fresh[i].lines, fresh[i].err], form,
+    );
+  });
+
+  // A row's task file: every form lists T-02.
+  edit(index.taskPath('T-02.md'));
+  await assertOld();
+  await reindexed();
+
+  // The roadmap and a task file together are still one line, and a row whose status moved prints as it was.
+  fs.writeFileSync(index.roadmapFile, PHASED.replace('| in progress |', '| merged |'));
+  fs.utimesSync(index.roadmapFile, new Date(), new Date(Date.now() + 9000));
+  edit(index.taskPath('T-02.md'));
+  await assertOld();
+  await reindexed();
+
+  // A file that is gone counts too.
+  fs.rmSync(index.taskPath('T-02.md'));
+  assert.equal(said(await index.show('T-02')).length, 1);
+  index.run();
+  fs.rmSync(index.roadmapFile);
+  assert.equal(said(await index.show()).length, 1);
+});
+
+test('show says the index is old only for the task files of the rows it lists', async () => {
+  const rows = Array.from({ length: 12 }, (_, i) => `| T-${i + 10} Work | ${i ? 'todo' : 'merged'} |`);
+  const index = await shown(['## Phases and tasks', '| Task | Status |', '|---|---|', ...rows].join('\n'), {
+    'T-10.md': '# T-10\n',
+  });
+  edit(index.taskPath('T-10.md'));
+  const warned = async (...argv) => said(await index.show(...argv)).length;
+  // The merged row is past the tenth line: only the forms that list it speak of its file.
+  assert.deepEqual([await warned(), await warned('--all'), await warned('--json')], [0, 1, 1]);
+});
+
+test('show says the index is old after a fixed roadmap, never for one reindex could not read', async () => {
+  const index = await shown('## Phases and tasks\n| Task | State |\n|---|---|\n| T-01 Work | todo |\n');
+  const read = async () => {
+    const run = await index.show();
+    return [said(run).length, run.lines.find((line) => line.startsWith('unparsed:'))];
+  };
+  assert.match((await read()).join(' '), /^0 unparsed: /);
+  edit(index.roadmapFile);
+  assert.match((await read()).join(' '), /^1 unparsed: /);
+
+  // Too large to read: reindex keeps the row with mtime 0, and running it again would say the same.
+  fs.writeFileSync(index.roadmapFile, `## Phases and tasks\n${'<!-- pad -->\n'.repeat(200_000)}`);
+  index.run();
+  assert.match((await read()).join(' '), /^0 unparsed: too large/);
+});
+
+test('show opens any id as <roadmap>:<id>, and --all carries the row that has none', async () => {
+  const index = await indexed();
+  const fixtureRow = await fdeck(index.home, tempDir(), 'show', 'acme-web/redesign:W-01');
+  assert.deepEqual([fixtureRow.code, fixtureRow.lines[0].startsWith('W-01  ')], [0, true]);
+
+  const own = await shown(PHASED);
+  const lettered = await own.show(`${own.ref}:API-3a`);
+  assert.deepEqual([lettered.code, lettered.lines[0]], [0, 'API-3a  Public totals']);
+
+  const lines = (await own.show('--all')).lines;
+  const bare = lines.findIndex((line) => line.includes('Tidy the logs'));
+  assert.equal(lines.slice(0, bare).findLast((line) => !line.startsWith(' ')), 'Phase 2: report');
+  assert.equal(lines[bare], '  —      todo  Tidy the logs · depends T-07 · PR acme/acme-pay#15 · note: no id yet');
 });
 
 const canLockFiles = process.getuid?.() !== 0;

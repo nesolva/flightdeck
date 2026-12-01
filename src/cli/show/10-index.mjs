@@ -1,5 +1,6 @@
 // The roadmap's own rows: what ROADMAP.md says.
 import { conflictOf } from '../../index/conflict.mjs';
+import { openRows } from '../../index/needs-you.mjs';
 import { progress } from '../../index/query.mjs';
 import { conflictMark, roadmapObject } from '../_format.mjs';
 import { capped, truncate } from '../_output.mjs';
@@ -16,6 +17,47 @@ const taskRow = (task) => ({
   note: task.note,
   conflict: conflictOf(task),
 });
+
+const statusText = (task, all) => {
+  if (task.status !== 'other') return task.status;
+  return all ? task.raw_status : truncate(task.raw_status, 20);
+};
+
+const shortLine = (task) =>
+  `  ${(task.tid ?? '—').padEnd(5)}  ${statusText(task, false)}  ${truncate(task.title, 70)}${conflictMark(conflictOf(task))}`;
+
+// A merged row asks nothing more: id, status and title. Any other says on its one line what holds it and where it is.
+function fullLine(task) {
+  const more = task.status === 'merged' ? [] : [
+    task.depends && `depends ${task.depends}`,
+    task.prs.length && `PR ${task.prs.map((pr) => pr.url ?? pr.label).join(' ')}`,
+    task.note && `note: ${task.note}`,
+  ];
+  const parts = [`  ${(task.tid ?? '—').padEnd(5)}  ${statusText(task, true)}  ${task.title}`, ...more.filter(Boolean)];
+  return `${parts.join(' · ')}${conflictMark(conflictOf(task))}`;
+}
+
+// Rows under their phase, in roadmap order, each phase after its release lines; what has no phase goes first. A phase
+// with a release line and no row goes after the ones with rows: the index does not say where it stood.
+function byPhase(roadmap) {
+  const groups = new Map([[null, { releases: [], rows: [] }]]);
+  const group = (phase) => groups.get(phase) ?? groups.set(phase, { releases: [], rows: [] }).get(phase);
+  roadmap.tasks.forEach((task) => group(task.phase).rows.push(fullLine(task)));
+  roadmap.releases.forEach((text, i) => group(roadmap.releasePhases[i]).releases.push(`  ${text}`));
+  return [...groups].flatMap(([phase, { releases, rows }]) => [...(phase === null ? [] : [phase]), ...releases, ...rows]);
+}
+
+// The short list: open rows first, so none is left out while a closed one is in. Returns the rows it shows too.
+function openFirst(roadmap, more) {
+  const open = new Set(openRows(roadmap));
+  const tasks = [...open, ...roadmap.tasks.filter((task) => !open.has(task))];
+  const lines = capped(tasks.map(shortLine), { more });
+  const cut = lines.length < tasks.length;
+  const shown = cut ? tasks.slice(0, lines.length - 1) : tasks;
+  const hiddenOpen = open.size - shown.filter((task) => open.has(task)).length;
+  if (hiddenOpen) lines[lines.length - 1] = `… ${tasks.length - shown.length} more, ${hiddenOpen} of them open: ${more}`;
+  return { lines, shown };
+}
 
 export default {
   task({ roadmap, task, all }) {
@@ -37,10 +79,8 @@ export default {
     if (roadmap.error) lines.push(`unparsed: ${roadmap.error}`, roadmap.path);
     else lines.push(`${merged}/${total} merged, ${inProgress} in progress · project ${roadmap.project}`);
     if (roadmap.goal) lines.push(`goal: ${all ? roadmap.goal : truncate(roadmap.goal, 160)}`);
-    const tasks = roadmap.tasks.map(
-      (t) => `  ${(t.tid ?? '—').padEnd(5)}  ${t.status === 'other' ? truncate(t.raw_status, 20) : t.status}  ${truncate(t.title, 70)}${conflictMark(conflictOf(t))}`,
-    );
-    lines.push(...capped(tasks, { all, more }));
+    const list = all ? { lines: byPhase(roadmap), shown: roadmap.tasks } : openFirst(roadmap, more);
+    lines.push(...list.lines);
     if (roadmap.questions.length) {
       lines.push(`open questions: ${roadmap.questions.length}`);
       const questions = roadmap.questions.map((q) => `  - ${all ? q : truncate(q, 100)}`);
@@ -49,6 +89,8 @@ export default {
     const { questions, ...summary } = roadmapObject(roadmap);
     return {
       lines,
+      // The rows the text lists, for the old-index warning.
+      shown: list.shown,
       data: { ...summary, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions },
       rows: roadmap.tasks.map((task) => ({ type: 'task-row', ref: roadmap.ref, ...taskRow(task) })),
     };
