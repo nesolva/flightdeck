@@ -5,7 +5,7 @@ shows what is waiting on you, what is stuck or forgotten, and what is left to cl
 
 Flightdeck runs on your machine. It reads your roadmaps where they already are, learns session state from small
 hooks, and answers from a local index. It sends no telemetry. Agents ask it through a command line with short
-output, and you get the same information in a local app.
+output, and you get the same information in Flightdeck, a Mac app with a window, a menu-bar counter and notifications.
 
 ![The Flightdeck board with sample data: three items waiting, five roadmaps in flight and one finished](docs/screenshot.png)
 
@@ -14,7 +14,8 @@ The app's interface is in Spanish in this version. The command line and the docs
 ## Requirements
 
 - Node 24 or newer, and git. There are no runtime npm dependencies.
-- macOS. Flightdeck is developed and tested there, and the package installs only on macOS.
+- macOS. Flightdeck is developed and tested there, and the package installs only on macOS. The
+  [Flightdeck app](#the-flightdeck-app) needs macOS 13 or later.
 - Optional: [`gh`](https://cli.github.com) for pull requests and checks, and
   [localci](https://github.com/nesolva/localci) for local test runs. Without them, that information shows as
   unknown.
@@ -25,19 +26,24 @@ The app's interface is in Spanish in this version. The command line and the docs
 npm i -g @nesolva/flightdeck && fdeck install && fdeck daemon install
 ```
 
-- `fdeck install` adds session hooks to `~/.claude/settings.json` and `~/.cursor/hooks.json`. It keeps your own
-  hooks and saves a `.flightdeck-bak` copy before it first changes an existing file.
+- `fdeck install` does two things. It adds session hooks to `~/.claude/settings.json` and `~/.cursor/hooks.json`,
+  keeping your own hooks and saving a `.flightdeck-bak` copy before it first changes an existing file. And it installs
+  Flightdeck.app in `/Applications`, or in `~/Applications` when it can't write there, so it shows up with your other
+  apps. If a `Flightdeck.app` that isn't this one is already there, it leaves it alone and stops with an error.
   `fdeck install --dry-run` shows the changes first.
-- `fdeck daemon install` adds a macOS LaunchAgent that watches your roadmaps, refreshes pull requests and sends
-  notifications.
-- `fdeck app` opens the app in its own window. Choose "Install app" in your browser (in Safari, File > Add to Dock)
-  to give it a Dock icon.
+- `fdeck daemon install` adds a macOS LaunchAgent that watches your roadmaps, refreshes pull requests and decides what
+  to notify.
+- `fdeck app` opens Flightdeck, starting the daemon if it has to. You can also open it from Applications or Spotlight.
+
+**Without `fdeck install` there is no app, no menu-bar item and no notifications.** The npm install alone gives you
+the command line.
 
 Then open a new agent session, so the hooks report it. If you don't run the daemon, run `fdeck reindex` before the
 first command and whenever you want the index updated.
 
 The hooks and the LaunchAgent point at the Node and Flightdeck paths you installed with. If either path changes,
-for example after switching Node versions, run `fdeck install` and `fdeck daemon install` again.
+for example after switching Node versions, run `fdeck install` and `fdeck daemon install` again. Run both after an
+upgrade too: the first one updates the app. If it says Flightdeck is open, quit it and open it again.
 
 ### What it picks up
 
@@ -62,7 +68,7 @@ Repos can be grouped into projects. Flightdeck detects some groups, suggests oth
 
 ## Three zoom levels
 
-1. **Board:** what is waiting on you ("Te esperan"), then one card per roadmap.
+1. **Board:** what is waiting on you ("Te esperan"), the [open questions](#open-questions), then one card per roadmap.
 2. **Roadmap:** its tasks, one line each.
 3. **Task:** one task in full, with its goal, acceptance criteria and result, pull requests and checks, the linked
    session and localci runs, as far as each is known.
@@ -71,7 +77,52 @@ There are also project and repo screens, filters and search. Click to zoom in an
 move between items, Enter opens one, `/` or ⌘K searches, and ⌘, opens the settings ("Ajustes").
 
 In the terminal, the same three levels are `fdeck` (or `fdeck roadmaps`), `fdeck show <roadmap>` and
-`fdeck show <task-id>`.
+`fdeck show <task-id>`. A roadmap lists its open rows first, in at most 10 lines; `fdeck show <roadmap> --all` lists
+every row under its phase.
+
+## Open questions
+
+The open questions of an unfinished roadmap are not something waiting on you. They are not in "Te esperan" or
+`fdeck waiting`, they are not counted in the menu bar, and they don't change a roadmap's state. The board lists them
+apart, under **Preguntas abiertas**, one line per roadmap. In the terminal:
+
+```bash
+fdeck waiting --questions
+```
+
+Each line is one unfinished roadmap, with how many questions it has open and the first one. With sample data:
+
+```
+question   acme-web/storefront-redesign  2 open: Which breakpoint wins on tablets?
+```
+
+`--json` prints `type` (`"question"`), `ref`, `count` and `title` (the first one). Snoozed roadmaps are left out, and
+the command exits 3 when there are none.
+
+## Open a session
+
+**Abrir sesión** asks the Claude app to open the session behind an item. It is a button on each item that can be
+opened, on the board and on the task screen, and it is also in the right-click menu and the menu-bar list. Clicking the
+row, or pressing Enter on it, still opens the detail.
+
+- It is offered only for Claude Code sessions that the Claude desktop app has a record of and has not archived. Cursor
+  sessions don't have it.
+- For a task, it opens a session that is surely linked to it, not one shown as "probably": a live one first, else the
+  one that ended last.
+- Flightdeck can only ask, so it doesn't say that the session opened. If the request fails, it says so.
+- It uses a link that the Claude app doesn't document, so an update of that app may stop it from working.
+
+## When the data is old or doesn't add up
+
+- **`gh` stops answering.** Pull requests become unknown. The app can still show what was last read, with the time
+  ("PR #12 · dato de …"), and the warning, in the command line and at the bottom of the board, says when that was. Old
+  data is only shown: nothing is closed, notified or marked from it.
+- **A row contradicts its pull request**, such as a row that says `todo` whose pull request is merged. The row keeps
+  what the roadmap says, with a note next to it: "pero PR mergeado" or "pero PR abierto" in the app, `(PR merged)` or
+  `(PR open)` in the command line. [docs/agents.md](docs/agents.md) has the exact cases.
+- **A check never started.** When Flightdeck can confirm that a job ran no steps, the check doesn't count as failing,
+  so it is not something waiting on you. `fdeck show` lists it as never started, and a warning for each repo says so,
+  in the command line and at the bottom of the board. The app's list of checks for a pull request leaves it out.
 
 ## Snooze and focus
 
@@ -88,28 +139,47 @@ fdeck snooze <id> tomorrow
 `fdeck snoozed` lists what is snoozed, `fdeck unsnooze <id>` wakes it, and `fdeck pin <id>` pins it
 (`fdeck --focus` shows the pinned items).
 
+## The Flightdeck app
+
+Flightdeck.app is the board in a window of its own, a menu-bar item and the sender of Flightdeck's notifications. It
+shows what the daemon serves on your Mac.
+
+**Menu bar.** The Flightdeck mark, with the number of things waiting on you: what `fdeck waiting` lists.
+
+- Click it to open the window at the first item. A loose session has no screen of its own, so it opens the board.
+- Right-click or Control-click it for the first five items. Each one has **Abrir** and **Posponer 1 hora**, and
+  **Abrir sesión** first when it can be opened.
+- A change normally shows within a few seconds.
+
+**Window.** Open it from the menu bar, from Applications or Spotlight, or with `fdeck app` (`--task` or `--roadmap`
+goes straight there). While it is open Flightdeck has a Dock icon; closing it removes the icon and leaves the menu
+bar. Links to pull requests and other web pages open in your browser. Without a daemon the window says so and offers
+**Iniciar Flightdeck**.
+
+With the app installed, the daemon starts it in the background, without a window, when the daemon starts and when
+there is something to notify, so the menu bar comes back after you log in. **Salir** quits it until one of those
+happens or you open it again.
+
+It is a native Swift app for Apple silicon and Intel, shipped in the package (`vendor/darwin/Flightdeck.app`) and built
+from [`native/app/`](native/app/) in the repository. It is ad hoc signed and not notarized. As installed by npm and
+`fdeck install` it carries no quarantine mark; a copy that has one, such as a browser download, is blocked by macOS.
+
 ## Notifications
 
-The daemon sends a macOS notification when a session has waited for your approval or for an answer for 5 minutes.
-Each wait is announced once. Cursor sends no approval event, so Cursor sessions never show as waiting for approval.
+With the daemon running and the app installed, Flightdeck sends a macOS notification, with its own name and icon, when
+a session has waited for your approval or for an answer for 5 minutes. Each wait is announced once. Cursor sends no
+approval event, so Cursor sessions never show as waiting for approval.
+
+- Clicking a notification opens the session in the Claude app when it can, and otherwise opens Flightdeck at the task,
+  the roadmap or the board.
+- A notification about a session or a task also has a **Posponer 1 hora** action.
+- macOS asks for your permission when the first notification is due. If notifications are off, the menu-bar list says
+  "Avisos desactivados en Ajustes", and you can turn them on in System Settings > Notifications.
 
 In **Ajustes** you can choose what notifies (a question, an approval, a task ready to integrate, changes asked, a
 stuck roadmap), after how many minutes, and whether it plays a sound. The same settings are `notify` in `config.json`.
-`fdeck help daemon` lists every state you can put there. If nothing appears, check System Settings > Notifications.
-
-## Menu bar
-
-On macOS 13 or later the daemon puts the Flightdeck mark in the menu bar, with the number of things waiting on you. It
-shows what `fdeck waiting` lists.
-
-- Click it to open the app at the first item. A loose session has no screen of its own, so it opens the board.
-- Right-click or Control-click it for the first five items. Each one has **Abrir** and **Posponer 1 hora**.
-- A change normally shows within a few seconds.
-
-It is a small Swift program in the package (`vendor/darwin/fdeck-menubar`, for Apple silicon and Intel), built from
-[`native/menubar/main.swift`](native/menubar/main.swift) in the repository. It is ad hoc signed and not notarized. As
-installed by npm it carries no quarantine mark; a copy that has one, such as a browser download, is blocked by macOS.
-It leaves when the daemon stops, and talks only to the daemon's server on your Mac.
+`fdeck help daemon` lists every state you can put there. If nothing appears, check that you ran `fdeck install`, then
+System Settings > Notifications.
 
 ## Close a finished task
 
@@ -168,17 +238,23 @@ Everything Flightdeck writes about your work is in `~/.flightdeck/` (set `FLIGHT
 
 - the index: parsed roadmaps and task files, sessions, snoozes and pins;
 - cached `gh` answers, including pull request titles and descriptions, and cached localci results;
-- your settings, a local log without prompt text, and files the daemon and hooks need to run.
+- your settings, a local log without prompt text, and files the daemon, the hooks and the app need to run (one of
+  them records where Node and Flightdeck are, and the daemon's `PATH`).
+
+Outside that folder, macOS keeps what it keeps for any app: Flightdeck.app's window position and web storage (your
+filters and the **Foco** view), under `~/Library`, and the notifications it delivered, in Notification Center.
 
 It also reads, without changing them:
 
-- the Claude desktop app's session records, from which it keeps the title, folders, and the needs-you and archived
-  flags (the app's format is undocumented, so anything unreadable shows as unknown);
+- the Claude desktop app's session records, from which it keeps the title, folders, the needs-you and archived
+  flags, and the app's own id for the session, used to open it (the app's format is undocumented, so anything
+  unreadable shows as unknown);
 - each repo's `.claude/settings.json` and `settings.local.json`, for added directories that group repos.
 
 Flightdeck sends no telemetry. Network access happens through your own tools: `gh` to read pull requests, and git
 against `origin` when closing a task deletes a remote branch. The app's server listens on `127.0.0.1` only and
-answers only programs run by your own macOS user.
+answers only programs run by your own macOS user. Flightdeck.app talks only to that server; a web link you follow
+opens in your browser.
 
 ## Settings
 
@@ -187,7 +263,7 @@ Change them in **Ajustes** or in `~/.flightdeck/config.json`. A missing key uses
 | Key | Default | What it sets |
 |---|---|---|
 | `roots` | `["~/projects"]` | folders to scan, and the only places closing can delete from |
-| `exclude` | worktrees, `node_modules`, `.planning`, test fixtures | globs to skip |
+| `exclude` | `**/.claude/worktrees/**`, `**/node_modules/**`, `**/.planning/**`, `**/test/fixtures/**`, `**/templates/ROADMAP.md` | globs to skip. Your list replaces the default one |
 | `projects` | none | project name to repo-name globs |
 | `staleDays` | `3` | days without change before a roadmap is stuck |
 | `silentMinutes` | `20` | a working session this quiet shows as silent |
@@ -216,6 +292,8 @@ Run these in order, before removing the package:
 fdeck install --remove
 ```
 
+This takes out the hooks and Flightdeck.app. If it says Flightdeck is still open, quit it from the menu bar. Then:
+
 ```bash
 fdeck daemon uninstall
 ```
@@ -232,15 +310,16 @@ npm uninstall -g @nesolva/flightdeck
 ```
 
 If you moved the data with `FLIGHTDECK_HOME`, delete that folder instead. The `.flightdeck-bak` copies of your hook
-settings, the copied skill file and an app you added to the Dock are yours to remove.
+settings and the copied skill file are yours to remove. `fdeck` doesn't clear what macOS keeps for the app: its data
+under `~/Library` and its entry in System Settings > Notifications.
 
 ## Development
 
 `npm test` runs the unit tests. For the app's smoke test, run `npm ci` and `npx playwright install chromium`, then
 `npm run test:ui`. `node test/ui/fixtures.mjs` serves a board with sample data.
 
-After changing `native/menubar/main.swift`, run `native/menubar/build.sh` (needs Xcode or its Command Line Tools) and
-commit the binary it writes with the source.
+After changing `native/app/main.swift`, `Info.plist`, `build.sh` or the icon, run `npm run build:app` (needs Xcode or
+its Command Line Tools) and commit the app it writes with the source.
 
 ## License
 

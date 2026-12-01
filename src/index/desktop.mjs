@@ -8,6 +8,13 @@ import { expandHome } from './config.mjs';
 import { transaction } from './db.mjs';
 
 export const RECORD = /^local_[\w-]+\.json$/;
+// What the app knows a session by: its record's name. Stricter than RECORD, since it goes into a link.
+export const DESKTOP_ID = /^local_[A-Za-z0-9-]{1,64}$/;
+
+export const desktopId = (record) => {
+  const name = record ? path.basename(record.path, '.json') : '';
+  return DESKTOP_ID.test(name) ? name : null;
+};
 
 export const desktopDir = (env) =>
   path.resolve(

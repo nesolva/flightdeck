@@ -63,15 +63,21 @@ async function readBody(req) {
   return value;
 }
 
-// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), ready() }. The token is new on every start.
+// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), open(body), show(body),
+// ready() }.
+// The token is new on every start.
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
 // `isOwnPeer`: whether a connection comes from this user (peer.mjs). `settings`: the Settings API (settings.mjs).
+// Flightdeck.app marks its event stream with `X-Flightdeck-Client: app`: only those streams get `notify` and `show`.
+// `onAppStream()` runs each time one connects.
 export async function startServer({
   api, settings = null, preferredPort = null, uiDir = UI, pid = process.pid, log = () => {}, isOwnPeer = createPeerCheck(),
+  onAppStream = () => {},
 }) {
   const token = randomBytes(32).toString('base64url');
   const boot = randomBytes(8).toString('hex');
   const streams = new Set();
+  const appStreams = new Set();
   // Asked once per connection: its two ends cannot change hands while it is open.
   const owners = new WeakMap();
   let toldOfStranger = false;
@@ -84,12 +90,20 @@ export async function startServer({
   const page = () =>
     fs.readFileSync(new URL('index.html', uiDir), 'utf8').replaceAll('__TOKEN__', token).replaceAll('__BOOT__', boot);
 
+  // False when the event did not go out.
   const event = (res, name, data) => {
+    if (res.destroyed) return false;
     // A reader that stopped reading is dropped: it reconnects and refetches.
-    if (res.writableLength > STREAM_BACKLOG_BYTES) return res.destroy();
+    if (res.writableLength > STREAM_BACKLOG_BYTES) {
+      res.destroy();
+      return false;
+    }
     res.write(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+    return true;
   };
   const broadcast = (name, data) => streams.forEach((res) => event(res, name, data));
+  // How many app streams got it.
+  const tellApp = (name, data) => [...appStreams].filter((res) => event(res, name, data)).length;
 
   async function stream(req, res) {
     if (streams.size >= MAX_STREAMS) throw new HttpError(503, 'too many event streams');
@@ -102,7 +116,14 @@ export async function startServer({
     // A new `boot` tells an open page that its token is from an earlier start: it reloads.
     event(res, 'hello', { boot, version });
     streams.add(res);
-    res.on('close', () => streams.delete(res));
+    // The header marks the stream and goes nowhere else.
+    const fromApp = req.headers['x-flightdeck-client'] === 'app';
+    if (fromApp) appStreams.add(res);
+    res.on('close', () => {
+      streams.delete(res);
+      appStreams.delete(res);
+    });
+    if (fromApp) onAppStream();
   }
 
   const READS = [
@@ -117,6 +138,8 @@ export async function startServer({
     ['/api/snooze', (body) => api.snooze(body)],
     ['/api/pin', (body) => api.pin(body)],
     ['/api/close', (body) => api.close(body)],
+    ['/api/open', (body) => api.open(body)],
+    ['/api/show', (body) => api.show(body)],
     ...(settings ? [['/api/settings', (body) => settings.write(body)], ['/api/daemon/restart', () => settings.restart()]] : []),
   ]);
 
@@ -125,7 +148,10 @@ export async function startServer({
     if (req.method === 'POST' && WRITES.has(pathname)) {
       return sendJson(res, 200, await WRITES.get(pathname)(await readBody(req)));
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'method not allowed');
+    // Opening and showing have no read, and say so.
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || pathname === '/api/open' || pathname === '/api/show') {
+      throw new HttpError(405, 'method not allowed');
+    }
     if (pathname === '/api/events') return stream(req, res);
     // `/index.html` too, so the template is never served with its placeholders.
     if (pathname === '/' || pathname === '/index.html') return send(res, 200, TYPES.html, page());
@@ -199,6 +225,8 @@ export async function startServer({
     url: `http://${HOST}:${port}/`,
     address: () => server.address(),
     broadcast,
+    notify: (note) => tellApp('notify', note),
+    show: (route) => tellApp('show', route),
     watching: () => streams.size > 0,
     close() {
       clearInterval(ping);

@@ -1,6 +1,6 @@
 {
   "name": "@nesolva/flightdeck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "One board for your gutix roadmaps and coding-agent sessions.",
   "keywords": [
     "gutix",
@@ -40,7 +40,7 @@
   "scripts": {
     "test": "node --test --test-reporter=dot \"test/*.test.mjs\"",
     "test:ui": "playwright test test/ui.spec.mjs",
-    "build:menubar": "native/menubar/build.sh"
+    "build:app": "native/app/build.sh"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1"

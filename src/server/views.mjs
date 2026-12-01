@@ -2,7 +2,7 @@
 // two roadmaps can share a ref and a path does not belong in a URL.
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { needsList } from '../cli/_needs.mjs';
+import { needsList, questionList } from '../cli/_needs.mjs';
 import { roadmapObject } from '../cli/_format.mjs';
 import { sessionObject, shortId } from '../cli/_sessions.mjs';
 import indexSection from '../cli/show/10-index.mjs';
@@ -10,8 +10,10 @@ import fileSection from '../cli/show/20-task-file.mjs';
 import sessionSection from '../cli/show/30-session.mjs';
 import { firstFailure } from '../collect/localci.mjs';
 import { runScope, runSeconds, taskRuns } from '../collect/task-runs.mjs';
-import { isPinned, targetKey } from '../index/snoozes.mjs';
+import { conflictOf } from '../index/conflict.mjs';
+import { findTarget, isPinned, targetKey } from '../index/snoozes.mjs';
 import { hiddenAsOld } from '../index/state.mjs';
+import { canOpen, taskSession } from './open-session.mjs';
 
 const MARKDOWN_BYTES = 2 * 1024 * 1024;
 const RUNS = 10;
@@ -33,7 +35,7 @@ export function targetId(target) {
 
 export const publicSession = (session) => ({ ...sessionObject(session), id: sessionId(session) });
 
-const publicPull = ({ identity, body, ...pull }) => pull;
+const publicPull = ({ identity, body, viaSession, ...pull }) => pull;
 
 // What an API id names in what was just read: { target, label, roadmap?, task?, session? }, or null.
 export function resolveId(id, { roadmaps, sessions }) {
@@ -64,12 +66,15 @@ function needsItems(roadmaps, sessions, pins) {
   return needsList(roadmaps, sessions, [], null, (item, roadmap) => {
     const rows = roadmap && item.id ? roadmap.tasks.filter((t) => t.tid === item.id) : [];
     const { sessionId: raw, ...rest } = item;
+    const own = item.kind === 'session' ? sessions.find((s) => s.sessionId === raw && s.tool === item.tool) : null;
     return {
       ...rest,
-      project: roadmap?.project ?? sessions.find((s) => s.sessionId === raw && s.tool === item.tool)?.project ?? null,
+      project: roadmap?.project ?? own?.project ?? null,
       roadmap: roadmap ? roadmapId(roadmap.path) : null,
       task: rows.length ? taskKey(roadmap, rows[0]) : null,
       session: item.kind === 'session' ? `${item.tool}:${raw}` : null,
+      // A session's item opens that session; a task's, the session of the task `task` names.
+      openable: item.kind === 'session' ? canOpen(own) : Boolean(rows.length && taskSession(roadmap, rows[0])),
       prUrl: item.pr ? [...rows.flatMap((t) => t.pulls ?? []), ...(roadmap?.releasePulls ?? [])]
         .find((p) => p.number === item.pr)?.url ?? null : null,
       pinned: isPinned(pins, { ...item, sessionId: raw }, roadmap?.path ?? null),
@@ -101,17 +106,31 @@ function card(roadmap, needs, pins, known = null) {
 
 const repoNames = (signals) => (signals.repos ? new Set([...signals.repos.values()].map((r) => r.name)) : null);
 
+// What a snoozed item is called now, or null when it is gone or has no name. Its label is only an id.
+function titleNow(target, signals) {
+  const found = findTarget(target, signals);
+  if (target.kind === 'session') return found?.session.title || found?.session.branch || null;
+  return (target.kind === 'task' ? found?.task : found?.roadmap)?.title || null;
+}
+
 // Needs-you first: the list, then the cards in board order (`settle` puts `needs you` roadmaps first).
 export function boardView({ signals, pins, snoozes }, { config, now }) {
   const { roadmaps, sessions, warnings } = signals;
   const needsYou = needsItems(roadmaps, sessions, pins);
   return {
     needsYou,
+    // Apart from what needs you: they are counted nowhere.
+    questions: questionList(roadmaps, null, ({ ref, count, title }, roadmap) => ({
+      roadmap: roadmapId(roadmap.path), ref, project: roadmap.project, count, title,
+      pinned: isPinned(pins, {}, roadmap.path),
+    })),
     cards: roadmaps
       .filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }))
       .map((r) => card(r, needsYou, pins, repoNames(signals))),
     loose: sessions.filter((s) => !s.roadmap && s.state !== 'ended').map(publicSession),
-    snoozed: snoozes.map((s) => ({ id: targetId(s.target), label: s.label, kind: s.target.kind, mode: s.mode, until: s.until })),
+    snoozed: snoozes.map((s) => ({
+      id: targetId(s.target), label: s.label, title: titleNow(s.target, signals), kind: s.target.kind, mode: s.mode, until: s.until,
+    })),
     pins: pins.map((pin) => ({ id: targetId(pin.target), label: pin.label, kind: pin.target.kind })),
     warnings,
   };
@@ -164,6 +183,7 @@ export function roadmapView(roadmap, { signals, pins }) {
     releases: roadmap.releases,
     openQuestions: roadmap.questions,
     releasePulls: (roadmap.releasePulls ?? []).map(publicPull),
+    staleReleasePulls: (roadmap.staleReleasePulls ?? []).map(publicPull),
     markdown: markdownOf(roadmap.path),
     tasks: roadmap.tasks.map((task) => ({
       id: taskKey(roadmap, task),
@@ -176,8 +196,11 @@ export function roadmapView(roadmap, { signals, pins }) {
       depends: task.depends,
       note: task.note,
       pulls: (task.pulls ?? []).map(publicPull),
+      stalePulls: (task.stalePulls ?? []).map(publicPull),
       prKnown: Boolean(task.prKnown),
+      conflict: conflictOf(task),
       sessions: (roadmap.sessions ?? []).filter((s) => s.task?.ord === task.ord && s.state !== 'ended').map(publicSession),
+      openable: Boolean(taskSession(roadmap, task)),
       ...rowFlags(roadmap, task, pins),
     })),
   };
@@ -215,7 +238,9 @@ export async function taskView(roadmap, task, { signals, pins }, { db, config, e
     scope: task.file ? sectionOf(markdownOf(task.file), /^scope\b/i) : null,
     sessions: shown.sessions.map((s) => ({ ...s, id: sessionId(s) })),
     pulls: (task.pulls ?? []).map(publicPull),
+    stalePulls: (task.stalePulls ?? []).map(publicPull),
     prKnown: Boolean(task.prKnown),
+    openable: Boolean(taskSession(roadmap, task)),
     localci: await runsView(context),
     needsYou: needsItems(signals.roadmaps, signals.sessions, pins).filter((i) => i.task === taskKey(roadmap, task)),
     ...rowFlags(roadmap, task, pins),

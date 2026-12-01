@@ -1,16 +1,23 @@
-// What the routes do. Reads come from the index and the caches; the writes are snoozes, pins and closing a task.
+// What the routes do. Reads come from the index and the caches; the writes are snoozes, pins and closing a task. One
+// request goes to the Claude app, to open a session, and one to Flightdeck.app, to show a screen.
 import { find } from '../cli/_find.mjs';
 import { planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { collectSignals } from '../collect/signals.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
+import { isArchived } from '../index/sessions.mjs';
 import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
+import { canOpen, openInApp, taskSession } from './open-session.mjs';
 import { HttpError } from './server.mjs';
 import { repoView } from './repo-view.mjs';
 import { createSnapshot } from './snapshot.mjs';
 import { boardView, publicSession, resolveId, roadmapView, sessionId, targetId, taskView } from './views.mjs';
 
-export function createApi({ db, config, env, home, now = Date.now, publish, watching, log }) {
+// `openSession(command, args)`: how a session is opened, like `run` (the default).
+// `showInApp({ task, roadmap })`: tells Flightdeck.app which screen to show.
+export function createApi({
+  db, config, env, home, now = Date.now, publish, watching, log, openSession, showInApp = () => {},
+}) {
   async function build() {
     const current = config();
     const at = now();
@@ -19,7 +26,8 @@ export function createApi({ db, config, env, home, now = Date.now, publish, watc
     const data = { signals, pins: listPins(db), snoozes: listSnoozes(db) };
     const board = boardView(data, { config: current, now: at });
     // What the board does not show but a roadmap or task does.
-    const details = signals.roadmaps.map((r) => [r.path, r.mtime, r.goal, r.releases, r.tasks, r.releasePulls]);
+    const details = signals.roadmaps.map((r) => [r.path, r.mtime, r.goal, r.releases, r.tasks, r.releasePulls,
+      r.staleReleasePulls, r.tasks.map((task) => Boolean(taskSession(r, task)))]);
     const runs = signals.localci.runs?.map((r) => [r.id, r.state]) ?? null;
     return {
       data: { ...data, board },
@@ -114,6 +122,34 @@ export function createApi({ db, config, env, home, now = Date.now, publish, watc
       const outcome = await closeTarget(target, context, { expect: body.plan });
       if (!outcome.changed) snapshot.invalidate();
       return { dryRun: false, ...outcome };
+    },
+    // { id }: a session (`tool:id`) or a task. Only the id is taken, and it is looked up in what is true now.
+    async open(body) {
+      if (typeof body.id !== 'string') throw new HttpError(400, 'id is required');
+      const data = await read({ fresh: true });
+      const named = resolveId(body.id, data.signals);
+      const refused = () => new HttpError(409, 'there is no session to open in the Claude app');
+      if (!named) throw isArchived(db, body.id) ? refused() : new HttpError(404, 'not found');
+      if (named.roadmap && !named.task) throw new HttpError(400, 'a roadmap cannot be opened: send a session or a task');
+      const session = named.session ?? taskSession(named.roadmap, named.task);
+      if (!canOpen(session)) throw refused();
+      const code = await openInApp(session, openSession);
+      if (code !== 0) {
+        // The code only: what `open` prints holds the link.
+        log(`server: open failed (${code ?? 'no exit code'})`);
+        throw new HttpError(502, 'could not open the Claude app');
+      }
+      return { ok: true, id: body.id };
+    },
+    // { task } or { roadmap }, or neither for the board. Ids as the app routes by them, never an address.
+    async show(body) {
+      const given = [body.task, body.roadmap].filter((value) => value !== undefined);
+      if (given.length > 1) throw new HttpError(400, 'send a task or a roadmap, not both');
+      if (given.some((value) => typeof value !== 'string' || !value || value.includes('://'))) {
+        throw new HttpError(400, 'task and roadmap are ids');
+      }
+      await showInApp({ task: body.task ?? null, roadmap: body.roadmap ?? null });
+      return { ok: true };
     },
     // { id, pinned }
     async pin(body) {

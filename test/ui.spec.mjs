@@ -70,7 +70,12 @@ test('snoozing from the context menu hides the item', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
   await expect(needsRow(page, 'T-02 Pay endpoint')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '1 pospuesto' })).toBeVisible();
+  // Named as the board named it, with its id underneath, so it can be told apart before waking it.
+  await page.getByRole('button', { name: '1 pospuesto' }).click();
+  const snoozed = page.getByRole('dialog', { name: 'Pospuestos' }).locator('.what');
+  await expect(snoozed.locator('.t')).toHaveText('T-02 Pay endpoint');
+  await expect(snoozed.locator('.m')).toHaveText('sesión · claude:0a0a0a0a');
+  await page.keyboard.press('Escape');
 
   // And the keyboard reaches the same menu: Shift+F10 on a focused row.
   await page.locator('.needs a.t').first().focus();
@@ -169,4 +174,293 @@ test('closing with the keyboard, from a finished row\'s menu', async ({ page }) 
   expect(fs.existsSync(board.worktrees['T-13'])).toBe(true);
   await page.keyboard.press('ArrowRight');
   await expectClosed(page, 'T-13');
+});
+
+// ---- on a board with globex-shop (fixtures.mjs): sessions the app can open, and a fake gh ----
+
+const link = (name) => ['/usr/bin/open', [`claude://claude.ai/epitaxy/${name}`]];
+const LOOSE = 'claude:0a0a0a0a-0000-4000-8000-000000000002';
+
+const openStoreTask = async (page, shop, title) => {
+  await page.goto(shop.url);
+  await page.locator('a.card', { hasText: 'Gift shop' }).click();
+  await page.locator('.trow', { hasText: title }).locator('a.t').click();
+  await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+};
+
+test.describe('open session', () => {
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+  test.beforeEach(() => {
+    shop.opens.length = 0;
+    shop.opener.code = 0;
+  });
+
+  test('one POST per click and a notice; the row, by click or Enter, still goes to its detail', async ({ page }) => {
+    const posted = [];
+    page.on('request', (request) => request.url().endsWith('/api/open') && posted.push(request.postDataJSON()));
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    await page.route('**/api/open', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(shop.url);
+    const row = needsRow(page, 'Gift cards');
+    const button = row.getByRole('button', { name: /Abrir sesión|Pidiendo/ });
+    await button.click();
+    // While the request is out the button is busy, keeps the focus and takes no second click.
+    await expect(button).toHaveText('Pidiendo');
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await expect(button).toBeFocused();
+    await button.dispatchEvent('click');
+    release();
+    await expect(page.locator('.notice')).toHaveText('Pediste abrir la sesión en la app de Claude.');
+    await expect(button).toHaveText('Abrir sesión');
+    expect(posted).toHaveLength(1);
+    expect(shop.opens).toEqual([link('local_globex-gifts')]);
+    await expect(page).toHaveURL(shop.url);
+
+    // The rest of the row, and Enter on it, go to the detail and ask for nothing.
+    await row.locator('.what .m').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Gift cards' })).toBeVisible();
+    await page.goBack();
+    await row.locator('a.t').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name: 'Gift cards' })).toBeVisible();
+    expect(posted).toHaveLength(1);
+  });
+
+  test('a 502 or a 409 shows the error and the item stays', async ({ page }) => {
+    await page.goto(shop.url);
+    const row = needsRow(page, 'Gift cards');
+    shop.opener.code = 1;
+    await row.getByRole('button', { name: 'Abrir sesión' }).click();
+    await expect(page.locator('.notice.fail')).toHaveText(/No se pudo pedirle a la app de Claude/);
+    await expect(row.getByRole('button', { name: 'Abrir sesión' })).toBeVisible();
+    expect(shop.opens).toEqual([link('local_globex-gifts')]);
+
+    // The server's own 409: the request is turned into one for a session the app does not know.
+    await page.route('**/api/open', (route) => route.continue({ postData: JSON.stringify({ id: LOOSE }) }));
+    const answer = page.waitForResponse('**/api/open');
+    await row.getByRole('button', { name: 'Abrir sesión' }).click();
+    expect((await answer).status()).toBe(409);
+    await expect(page.locator('.notice.fail')).toHaveText(/ya no hay una sesión/);
+    await expect(row.getByRole('button', { name: 'Abrir sesión' })).toBeVisible();
+    expect(shop.opens).toHaveLength(1);
+  });
+
+  test('with a pull request too, it is in the row menu; the task screen and a roadmap row open as well', async ({ page }) => {
+    await page.goto(shop.url);
+    const row = needsRow(page, 'PR #5: falla build');
+    await expect(row.getByRole('button', { name: 'Abrir sesión' })).toBeVisible();
+    await expect(row.getByRole('link', { name: 'Ver PR' })).toHaveCount(0);
+    await row.click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Abrir PR' })).toBeVisible();
+    await page.getByRole('menuitem', { name: 'Abrir sesión' }).click();
+    await expect.poll(() => shop.opens).toEqual([link('local_globex-coupons')]);
+
+    await openStoreTask(page, shop, 'Coupons');
+    await expect(page.locator('.session').getByRole('link', { name: 'Ver PR' })).not.toHaveClass(/primary/);
+    await page.locator('.session').getByRole('button', { name: 'Abrir sesión' }).click();
+    await expect.poll(() => shop.opens).toHaveLength(2);
+
+    await page.keyboard.press('Escape');
+    await page.locator('.trow', { hasText: 'Gift cards' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Abrir sesión' }).click();
+    await expect.poll(() => shop.opens).toEqual([link('local_globex-coupons'), link('local_globex-coupons'), link('local_globex-gifts')]);
+  });
+
+  test('an item with no session to open looks and works as before', async ({ page }) => {
+    await page.goto(shop.url);
+    const row = needsRow(page, 'Sesión suelta');
+    await expect(row.getByRole('button')).toHaveCount(0);
+    const action = row.getByRole('link', { name: 'Ver proyecto' });
+    await expect(action).toHaveAttribute('tabindex', '-1');
+    await row.click({ button: 'right' });
+    await expect(page.getByRole('menu')).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Abrir sesión' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await action.click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Acme' })).toBeVisible();
+
+    await openStoreTask(page, shop, 'Search box');
+    await expect(page.locator('.session').getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
+    await expect(page.locator('.session').getByRole('link', { name: 'Ver PR' })).toHaveClass(/primary/);
+    expect(shop.opens).toEqual([]);
+  });
+});
+
+test.describe('questions and marks', () => {
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  const taskRow = (page, title) => page.locator('.trow', { hasText: title });
+
+  test('open questions sit apart and uncounted; a contradiction is marked; closed pull requests list no checks', async ({ page }) => {
+    await page.goto(shop.url);
+    const waiting = page.getByRole('heading', { name: /Te esperan/ });
+    await expect(waiting.locator('.n')).toHaveText(String(await page.locator('.needs .nrow').count()));
+    await expect(page.locator('.needs')).not.toContainText('Which courier');
+    // Right below what waits for you, with no count on its heading.
+    await expect(page.locator('main h2').nth(1)).toHaveText('Preguntas abiertas');
+    const questions = page.locator('.qrow.question');
+    await expect(questions).toHaveCount(2);
+    await expect(questions.filter({ hasText: 'Which courier ships first?' })).toContainText('2 abiertas');
+    await expect(needsRow(page, 'Gift cards').locator('.saying')).toHaveText('Bloqueadapero PR abierto');
+
+    await questions.filter({ hasText: 'Which courier ships first?' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Gift shop' })).toBeVisible();
+    await expect(taskRow(page, 'Cart badge').locator('.saying')).toHaveText('Por hacer');
+    await expect(taskRow(page, 'Search box').locator('.saying')).toHaveText('Por hacerpero PR mergeado');
+    await expect(taskRow(page, 'Gift cards').locator('.saying')).toHaveText('Bloqueadapero PR abierto');
+    await expect(taskRow(page, 'Order history').locator('.conflict')).toHaveCount(0);
+    // The merged release pull request had a failing check.
+    const release = page.locator('.side .panel', { hasText: 'Release' });
+    await expect(release).toContainText('#9 mergeado');
+    await expect(release).not.toContainText('Checks');
+
+    await taskRow(page, 'Order history').locator('a.t').click();
+    const pullPanel = page.locator('.side .panel', { hasText: 'Pull request' });
+    await expect(pullPanel).toContainText('#4 mergeado');
+    await expect(pullPanel).not.toContainText(/Checks|falla build/);
+    await openStoreTask(page, shop, 'Gift cards');
+    await expect(pullPanel).toContainText('Checks1 en verde');
+    await expect(page.locator('.kicker')).toContainText('pero PR abierto');
+    expect(shop.opens).toEqual([]);
+  });
+
+  test('once gh fails, what it last said is shown with its time, and nothing else comes of it', async ({ page }) => {
+    shop.shop.breakGh();
+    await shop.daemon.tick();
+    const asOf = (number) => new RegExp(`^PR #${number} · dato de \\d{2}:\\d{2}$`);
+
+    await openStoreTask(page, shop, 'Gift cards');
+    const pullPanel = page.locator('.side .panel', { hasText: 'Pull request' });
+    await expect(pullPanel.locator('.stale')).toHaveText(asOf(3));
+    await expect(pullPanel.locator('.stale')).toHaveAttribute('href', 'https://github.com/globex/globex-shop/pull/3');
+    await expect(pullPanel).not.toContainText(/Checks|sin leer/);
+    await expect(page.locator('.conflict')).toHaveCount(0);
+    await expect(page.locator('.session').getByRole('link', { name: 'Ver PR' })).toHaveCount(0);
+
+    await page.keyboard.press('Escape');
+    await expect(taskRow(page, 'Search box').locator('.stale')).toHaveText(asOf(2));
+    // Said once: the pull request column is left empty rather than repeat it or say there is none.
+    await expect(taskRow(page, 'Search box').locator('> :nth-child(4)')).toHaveText('');
+    await expect(page.locator('.side .panel', { hasText: 'Release' }).locator('.stale')).toHaveText(asOf(9));
+    await expect(page.locator('.conflict')).toHaveCount(0);
+    expect(shop.opens).toEqual([]);
+  });
+});
+
+test.describe('checks that never started', () => {
+  test.use({ serviceWorkers: 'block' });
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  // The open pull request of Gift cards, with the checks the server would have said for it.
+  const detail = async (page, checks) => {
+    await page.route(/\/api\/tasks\//, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.pulls = body.pulls.map((pull) => ({ ...pull, checks }));
+      await route.fulfill({ response, json: body });
+    });
+    await openStoreTask(page, shop, 'Gift cards');
+    return page.locator('.side .panel', { hasText: 'Pull request' }).locator('dd', { hasText: /en verde|no arranc|sin checks|pendientes|falla/ });
+  };
+  const said = { passed: 0, pending: 0, failing: [], notStarted: [] };
+
+  test('a check that did not start is said, and the rest is not shown as all passed', async ({ page }) => {
+    const mixed = await detail(page, { ...said, passed: 3, notStarted: ['lint'] });
+    await expect(mixed).toHaveText('3 en verde, 1 no arrancó');
+    await expect(mixed.locator('.s-ready')).toHaveCount(0);
+  });
+
+  test('only checks that did not start: they are named, not "sin checks"', async ({ page }) => {
+    const none = await detail(page, { ...said, notStarted: ['lint', 'e2e'] });
+    await expect(none).toHaveText('2 no arrancaron');
+    await expect(none.locator('.s-ready')).toHaveCount(0);
+  });
+
+  test('a server that does not send them reads as before, and a failure still comes first', async ({ page }) => {
+    const older = await detail(page, { passed: 3, pending: 0, failing: [] });
+    await expect(older).toHaveText('3 en verde');
+    await expect(older.locator('.s-ready')).toHaveCount(1);
+  });
+
+  test('a failing check keeps the line, with or without ones that did not start', async ({ page }) => {
+    const failing = await detail(page, { ...said, passed: 1, failing: ['build'], notStarted: ['lint'] });
+    await expect(failing).toHaveText('falla build');
+    await expect(failing.locator('.s-fail')).toHaveCount(1);
+  });
+});
+
+// A server of before this release answers with none of these, and lists open questions among what waits for you.
+test.describe('older board', () => {
+  test.use({ serviceWorkers: 'block' });
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  const NEWER = new Set(['questions', 'openable', 'conflict', 'stalePulls', 'staleReleasePulls']);
+  const aged = (value) => {
+    if (Array.isArray(value)) return value.map(aged);
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(Object.entries(value).filter(([key]) => !NEWER.has(key)).map(([key, v]) => [key, aged(v)]));
+  };
+
+  test('with none of the new fields every screen draws, as it did', async ({ page }) => {
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const rewritten = [];
+    await page.route(/\/api\/(board|roadmaps\/|tasks\/)/, async (route) => {
+      const response = await route.fetch();
+      const body = aged(await response.json());
+      if (body.needsYou && body.cards) {
+        body.needsYou.push({ priority: 5, kind: 'question', ref: 'acme-web/redesign', id: null, status: 'question', count: 1,
+          title: 'Which breakpoint wins?', project: 'Acme', roadmap: body.cards[0].id, task: null, session: null, prUrl: null, pinned: false });
+      }
+      rewritten.push(new URL(route.request().url()).pathname);
+      await route.fulfill({ response, json: body });
+    });
+
+    await page.goto(shop.url);
+    await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Preguntas abiertas' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
+    await expect(needsRow(page, 'Which breakpoint wins?').getByRole('link', { name: 'Ver roadmap' })).toBeVisible();
+    await expect(needsRow(page, 'PR #5: falla build').getByRole('link', { name: 'Ver PR' })).toBeVisible();
+
+    await openStoreTask(page, shop, 'Coupons');
+    await expect(page.locator('.session').getByRole('link', { name: 'Ver PR' })).toHaveClass(/primary/);
+    await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.trow')).toHaveCount(5);
+    await expect(page.locator('.conflict, .stale')).toHaveCount(0);
+
+    expect(rewritten.some((p) => p.startsWith('/api/roadmaps/'))).toBe(true);
+    expect(rewritten.some((p) => p.startsWith('/api/tasks/'))).toBe(true);
+    expect(errors).toEqual([]);
+    expect(shop.opens).toEqual([]);
+  });
 });

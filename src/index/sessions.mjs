@@ -6,7 +6,7 @@ import path from 'node:path';
 import { gitHead } from '../hooks/git-head.mjs';
 import { readSessionFiles } from '../hooks/session-files.mjs';
 import { transaction } from './db.mjs';
-import { desktopDir, syncDesktopRecords } from './desktop.mjs';
+import { desktopDir, desktopId, syncDesktopRecords } from './desktop.mjs';
 import { repoResolver } from './claude-projects.mjs';
 import { readCheckout } from './git.mjs';
 import { cachedOpenPulls } from '../collect/gh.mjs';
@@ -83,6 +83,15 @@ function place(row, resolve) {
   };
 }
 
+// An archived session is left out of every read, but its id is still one that was shown: asking to open it is not
+// asking for something unknown. `id` is `tool:id`.
+export function isArchived(db, id) {
+  return Boolean(db.prepare(
+    `SELECT 1 FROM sessions s WHERE s.tool = 'claude' AND 'claude:' || s.session_id = ?
+       AND (SELECT archived FROM desktop_records WHERE cli_id = s.session_id ORDER BY mtime DESC LIMIT 1) = 1`,
+  ).get(id));
+}
+
 // Archived sessions and those of a closed task are left out. Ended ones are returned, for the caller to hide.
 export function loadSessions(db, config, { home, env, now = Date.now() }) {
   foldSessions(db, home);
@@ -125,6 +134,8 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
       return [{
         tool: row.tool,
         sessionId: row.session_id,
+        // The app's own id, to open the session with. It stays inside: `sessionObject` takes it out.
+        desktopId: desktopId(record),
         state,
         reason: state === 'waiting' ? reason : null,
         since: row.since,

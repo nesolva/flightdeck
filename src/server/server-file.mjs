@@ -1,4 +1,6 @@
 // `server.json`: { port, token, pid } of the running server, mode 0600. The port is also remembered after it stops.
+// `app.json`: { node, script }, what Flightdeck.app runs to start a server that does not answer, and `path`, the PATH of
+// the daemon that wrote it, for a daemon started with a shorter one. It stays after a stop.
 import fs from 'node:fs';
 import path from 'node:path';
 import { peek, put } from '../collect/cache.mjs';
@@ -13,15 +15,14 @@ export function privateDir(home) {
   fs.chmodSync(home, 0o700);
 }
 
-// The token goes into a file that was 0600 from its first byte: a leftover temp file would keep its own mode, so it
+// The text goes into a file that was 0600 from its first byte: a leftover temp file would keep its own mode, so it
 // is removed and the new one must not exist.
-export function writeServerFile(home, { port, token, pid }) {
+function writePrivate(home, file, value) {
   privateDir(home);
-  const file = serverFile(home);
   const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.rmSync(temp, { force: true });
-    fs.writeFileSync(temp, `${JSON.stringify({ port, token, pid })}\n`, { flag: 'wx', mode: 0o600 });
+    fs.writeFileSync(temp, `${JSON.stringify(value)}\n`, { flag: 'wx', mode: 0o600 });
     // The umask may have taken bits away from the owner too.
     fs.chmodSync(temp, 0o600);
     fs.renameSync(temp, file);
@@ -29,6 +30,21 @@ export function writeServerFile(home, { port, token, pid }) {
     fs.rmSync(temp, { force: true });
     throw error;
   }
+}
+
+export const writeServerFile = (home, { port, token, pid }) =>
+  writePrivate(home, serverFile(home), { port, token, pid });
+
+const appFile = (home) => path.join(home, 'app.json');
+
+// Without a PATH, or with an empty one, there is no `path` key: JSON leaves out what is undefined.
+export const writeAppFile = (home, { node, script, searchPath }) =>
+  writePrivate(home, appFile(home), { node, script, path: searchPath || undefined });
+
+// The folders of the stored PATH. Only absolute ones: a relative one would depend on where the daemon runs.
+export function storedPathFolders(home) {
+  const stored = readJson(appFile(home))?.path;
+  return typeof stored === 'string' ? stored.split(path.delimiter).filter((folder) => path.isAbsolute(folder)) : [];
 }
 
 export const readServerFile = (home) => readJson(serverFile(home));

@@ -27,11 +27,15 @@ const state = {
   search: '',
   shown: null,
   allNeeds: false,
+  // Ids whose session is being asked for: their button takes no more clicks until the answer.
+  opening: new Set(),
 };
 
 // ---- the parts that live across renders: the title bar and its controls ----
 
 const announce = el('div.sr', { role: 'status', 'aria-live': 'polite' });
+// What came of asking to open a session: seen and announced. Empty, it takes no room.
+const notice = el('div.notice', { role: 'status', 'aria-live': 'polite' });
 const searchInput = el('input.search', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', spellcheck: 'false', autocomplete: 'off' });
 const searchBox = el('label.searchbox', searchInput, el('kbd', { 'aria-hidden': 'true' }, '⌘K'));
 const filterButton = el('button.fbtn', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
@@ -43,12 +47,21 @@ const titlebar = el('header.titlebar', titleLeft, titleCenter, titleRight);
 const content = el('main', { id: 'main', tabindex: '-1' });
 const gearLink = el('a.textbtn.gear', { href: '#/ajustes/general', 'aria-label': 'Ajustes', title: 'Ajustes (⌘,)' });
 gearLink.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.6 1.5h2.8l.4 2.3c.5.2 1 .5 1.4.8l2.2-.8 1.4 2.4-1.8 1.5a6 6 0 0 1 0 1.6l1.8 1.5-1.4 2.4-2.2-.8c-.4.3-.9.6-1.4.8l-.4 2.3H8.6l-.4-2.3c-.5-.2-1-.5-1.4-.8l-2.2.8-1.4-2.4 1.8-1.5a6 6 0 0 1 0-1.6L3.2 6.2l1.4-2.4 2.2.8c.4-.3.9-.6 1.4-.8zM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>';
-root.replaceChildren(titlebar, content, announce);
+root.replaceChildren(titlebar, content, announce, notice);
 
 const say = (words) => {
   announce.textContent = '';
   requestAnimationFrame(() => (announce.textContent = words));
 };
+
+let noticeTimer = null;
+function tell(words, { failed = false } = {}) {
+  clearTimeout(noticeTimer);
+  notice.textContent = '';
+  notice.classList.toggle('fail', failed);
+  requestAnimationFrame(() => (notice.textContent = words));
+  noticeTimer = setTimeout(() => (notice.textContent = ''), failed ? 10_000 : 6000);
+}
 
 // ---- routes ----
 
@@ -152,6 +165,28 @@ async function pin(target) {
   }
 }
 
+// The server only asks the Claude app: nothing says the session did open, so neither do the words.
+const OPEN_FAILED = {
+  404: 'No se pudo abrir: esa sesión ya no está. La pantalla se actualiza sola.',
+  409: 'No se pudo abrir: ya no hay una sesión que la app de Claude pueda abrir.',
+  502: 'No se pudo pedirle a la app de Claude que la abra. Probá de nuevo o buscala en Claude.',
+};
+
+async function openSession(id) {
+  if (state.opening.has(id)) return;
+  state.opening.add(id);
+  render();
+  try {
+    await postJson('/api/open', { id });
+    tell('Pediste abrir la sesión en la app de Claude.');
+  } catch (error) {
+    tell(OPEN_FAILED[error.status] ?? 'No se pudo pedir que se abra. Revisá que Flightdeck siga corriendo y probá de nuevo.', { failed: true });
+  } finally {
+    state.opening.delete(id);
+    render();
+  }
+}
+
 // `task`: { id, tid, where, group, seed } (screens.js `closeInfo`).
 function closeTask(task) {
   closeMenu({ restore: false });
@@ -169,6 +204,7 @@ const snoozeItems = (target) => SNOOZE.map(([mode, label]) => ({ label, action: 
 function menuItems(target) {
   const r = route();
   const items = [
+    target.open ? { label: 'Abrir sesión', action: () => openSession(target.open) } : null,
     target.task && !(r.kind === 'task' && r.id === target.task) ? { label: 'Ver tarea', action: () => go(hrefs.task(target.task)) } : null,
     target.roadmap && !(r.kind === 'roadmap' && r.id === target.roadmap) ? { label: 'Ver roadmap', action: () => go(hrefs.roadmap(target.roadmap)) } : null,
     'sep',
@@ -214,7 +250,8 @@ function snoozedList() {
     : new Date(s.until).toLocaleString('es', { weekday: 'short', hour: '2-digit', minute: '2-digit' }));
   const node = el('div.plist', { role: 'dialog', 'aria-label': 'Pospuestos' },
     el('div.phead', el('span', 'Pospuestos'), el('span.muted.light', 'vuelven solos')),
-    list.map((s) => el('div.prow', el('div.what', el('div.t', s.label), el('div.m', { 'data-kind': s.kind }, { task: 'tarea', roadmap: 'roadmap', session: 'sesión' }[s.kind] ?? s.kind)),
+    list.map((s) => el('div.prow', el('div.what', el('div.t', s.title ?? s.label), el('div.m', { 'data-kind': s.kind },
+      [{ task: 'tarea', roadmap: 'roadmap', session: 'sesión' }[s.kind] ?? s.kind, s.title ? s.label : null].filter(Boolean).join(' · '))),
       el('span.muted', when(s)),
       el('button.btn.wake', { type: 'button', onclick: () => { wake(s.id); toggleSnoozed(); } }, 'Despertar'))));
   return node;
@@ -283,6 +320,8 @@ const view = () => ({
   },
   loading: loadingWave,
   closeTask,
+  opening: state.opening,
+  openSession,
   snoozeMenu: (button, target) => {
     const box = button.getBoundingClientRect();
     openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: 'Posponer' });
@@ -359,7 +398,7 @@ function render() {
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
   // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
   const signature = JSON.stringify([location.hash, r.kind === 'settings' ? settingsStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
-    [...state.hidden], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
+    [...state.hidden], [...state.opening], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
   const started = performance.now();
