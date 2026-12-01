@@ -7,22 +7,54 @@ import { collectSignals } from '../collect/signals.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { isArchived } from '../index/sessions.mjs';
 import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
+import { createAsks, questionsOf } from './asks.mjs';
 import { canOpen, openInApp, taskSession } from './open-session.mjs';
 import { HttpError } from './server.mjs';
 import { repoView } from './repo-view.mjs';
 import { createSnapshot } from './snapshot.mjs';
 import { boardView, publicSession, resolveId, roadmapView, sessionId, targetId, taskView } from './views.mjs';
 
+// How often a waiting question looks at its session: a record that moved on lets it go even when nobody is watching.
+const SWEEP_MS = 2000;
+// The session id as a hook writes it, for a question to name.
+const ASKING = /^claude:[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
 // `openSession(command, args)`: how a session is opened, like `run` (the default).
 // `showInApp({ task, roadmap })`: tells Flightdeck.app which screen to show.
 export function createApi({
   db, config, env, home, now = Date.now, publish, watching, log, openSession, showInApp = () => {},
 }) {
+  // The questions waiting for an answer, in memory. A change in them is a change of the board.
+  let reconciling = false;
+  let sweep = null;
+  const asks = createAsks({
+    now,
+    onChange: () => {
+      if (!reconciling) snapshot.invalidate();
+      if (asks.size() && !sweep) {
+        sweep = setInterval(() => snapshot.read().catch(() => {}), SWEEP_MS);
+        sweep.unref();
+      } else if (!asks.size() && sweep) {
+        clearInterval(sweep);
+        sweep = null;
+      }
+    },
+  });
+
   async function build() {
     const current = config();
     const at = now();
     const load = () => loadRoadmaps(db, current, { now: at });
     const signals = await collectSignals(db, current, load(), { env, home, now: at, cacheOnly: true, reload: load });
+    // The sweep of the board is also where a question learns that its session moved on.
+    reconciling = true;
+    try {
+      asks.reconcile(signals.sessions.map((s) => ({ id: sessionId(s), state: s.state, reason: s.reason, lastEvent: s.lastEvent })));
+    } finally {
+      reconciling = false;
+    }
+    // Whether, not what: the question's text is not part of the board.
+    for (const session of signals.sessions) session.answerable = asks.has(sessionId(session));
     const data = { signals, pins: listPins(db), snoozes: listSnoozes(db) };
     const board = boardView(data, { config: current, now: at });
     // What the board does not show but a roadmap or task does.
@@ -78,7 +110,13 @@ export function createApi({
   return {
     ready: () => snapshot.read(),
     invalidate: () => snapshot.invalidate(),
-    stop: () => snapshot.stop(),
+    async stop() {
+      asks.releaseAll();
+      await snapshot.stop();
+    },
+    // The server calls these three: a held question's end, and the end of the server.
+    dropAsk: (id) => asks.drop(id),
+    releaseAsks: () => asks.releaseAll(),
 
     async board() {
       const { version, data } = await snapshot.read();
@@ -149,6 +187,34 @@ export function createApi({
         throw new HttpError(400, 'task and roadmap are ids');
       }
       await showInApp({ task: body.task ?? null, roadmap: body.roadmap ?? null });
+      return { ok: true };
+    },
+    // { session, questions }: registers a question and returns its id. How it is answered is the caller's `settle`
+    // (`settle(200, { answers })` or `settle(204)`, once).
+    ask(body, settle) {
+      if (typeof body.session !== 'string' || !ASKING.test(body.session)) throw new HttpError(400, 'session is claude:<id>');
+      const questions = questionsOf(body.questions);
+      if (!questions) throw new HttpError(400, 'questions are not a shape that can be answered');
+      const added = asks.add(body.session, questions, settle);
+      if (added.full) throw new HttpError(503, 'too many questions waiting');
+      return added.id;
+    },
+    // { id }: the question that waits in a session.
+    async question(body) {
+      if (typeof body.id !== 'string') throw new HttpError(400, 'id is required');
+      await read();
+      const found = asks.forSession(body.id);
+      if (!found) throw new HttpError(404, 'not found');
+      return found;
+    },
+    // { ask, answers }: 200 says the hook has it, not that Claude took it.
+    async answer(body) {
+      if (typeof body.ask !== 'string') throw new HttpError(400, 'ask is required');
+      // A question whose session moved on is let go first, so that it is not answered after the fact.
+      await read({ fresh: true });
+      const result = asks.answer(body.ask, body.answers);
+      if (result.gone) throw new HttpError(404, 'not found');
+      if (result.invalid) throw new HttpError(400, 'the answers do not fit the questions');
       return { ok: true };
     },
     // { id, pinned }

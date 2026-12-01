@@ -73,6 +73,8 @@ function needsItems(roadmaps, sessions, pins) {
       roadmap: roadmap ? roadmapId(roadmap.path) : null,
       task: rows.length ? taskKey(roadmap, rows[0]) : null,
       session: item.kind === 'session' ? `${item.tool}:${raw}` : null,
+      // Only a session's own row: a question is read and answered by session.
+      answerable: Boolean(own?.answerable),
       // A session's item opens that session; a task's, the session of the task `task` names.
       openable: item.kind === 'session' ? canOpen(own) : Boolean(rows.length && taskSession(roadmap, rows[0])),
       prUrl: item.pr ? [...rows.flatMap((t) => t.pulls ?? []), ...(roadmap?.releasePulls ?? [])]
