@@ -7,6 +7,10 @@ import { createPeerCheck } from './peer.mjs';
 
 const HOST = '127.0.0.1';
 const BODY_BYTES = 8 * 1024;
+// A question carries its options, and four questions can be long.
+const ASK_BODY_BYTES = 40 * 1024;
+// A held answer that was ended is given this long to leave before its connection is cut.
+const FLUSH_MS = 500;
 const MAX_STREAMS = 32;
 const STREAM_BACKLOG_BYTES = 1024 * 1024;
 const PING_MS = 15_000;
@@ -42,7 +46,7 @@ function send(res, status, type, body, headers = {}) {
 
 const sendJson = (res, status, value) => send(res, status, 'application/json; charset=utf-8', JSON.stringify(value));
 
-async function readBody(req) {
+async function readBody(req, limit = BODY_BYTES) {
   if (!/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) {
     throw new HttpError(415, 'send application/json');
   }
@@ -50,7 +54,7 @@ async function readBody(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > BODY_BYTES) throw new HttpError(413, 'body too large');
+    if (size > limit) throw new HttpError(413, 'body too large');
     chunks.push(chunk);
   }
   let value;
@@ -64,7 +68,7 @@ async function readBody(req) {
 }
 
 // `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), open(body), show(body),
-// ready() }.
+// ask(body, settle), question(body), answer(body), dropAsk(id), releaseAsks(), ready() }.
 // The token is new on every start.
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
 // `isOwnPeer`: whether a connection comes from this user (peer.mjs). `settings`: the Settings API (settings.mjs).
@@ -77,6 +81,8 @@ export async function startServer({
   const token = randomBytes(32).toString('base64url');
   const boot = randomBytes(8).toString('hex');
   const streams = new Set();
+  // The responses left open on purpose, one for each question a hook waits on.
+  const held = new Set();
   const appStreams = new Set();
   // Asked once per connection: its two ends cannot change hands while it is open.
   const owners = new WeakMap();
@@ -126,6 +132,30 @@ export async function startServer({
     if (fromApp) onAppStream();
   }
 
+  // `POST /api/ask`: the answer is left open. It ends with the user's answer (200), when the question is let go (204),
+  // or when the hook's connection does, which is also how a hook that was killed takes its question with it.
+  async function ask(req, res) {
+    const body = await readBody(req, ASK_BODY_BYTES);
+    const id = api.ask(body, (status, data) => {
+      held.delete(res);
+      if (res.destroyed || res.headersSent) return;
+      if (status === 204) {
+        res.writeHead(204);
+        res.end();
+      } else {
+        sendJson(res, status, data);
+      }
+    });
+    held.add(res);
+    const gone = () => {
+      held.delete(res);
+      api.dropAsk(id);
+    };
+    res.on('close', gone);
+    // The hook may have gone while its body was read.
+    if (res.socket?.destroyed) gone();
+  }
+
   const READS = [
     [/^\/api\/health$/, () => ({ app: 'flightdeck', pid })],
     [/^\/api\/board$/, () => api.board()],
@@ -140,16 +170,21 @@ export async function startServer({
     ['/api/close', (body) => api.close(body)],
     ['/api/open', (body) => api.open(body)],
     ['/api/show', (body) => api.show(body)],
+    ['/api/question', (body) => api.question(body)],
+    ['/api/answer', (body) => api.answer(body)],
     ...(settings ? [['/api/settings', (body) => settings.write(body)], ['/api/daemon/restart', () => settings.restart()]] : []),
   ]);
 
+  // Writes with no read, and say so.
+  const WRITE_ONLY = new Set(['/api/open', '/api/show', '/api/ask', '/api/question', '/api/answer']);
+
   async function route(req, res) {
     const pathname = req.url.split('?')[0];
+    if (req.method === 'POST' && pathname === '/api/ask') return ask(req, res);
     if (req.method === 'POST' && WRITES.has(pathname)) {
       return sendJson(res, 200, await WRITES.get(pathname)(await readBody(req)));
     }
-    // Opening and showing have no read, and say so.
-    if ((req.method !== 'GET' && req.method !== 'HEAD') || pathname === '/api/open' || pathname === '/api/show') {
+    if ((req.method !== 'GET' && req.method !== 'HEAD') || WRITE_ONLY.has(pathname)) {
       throw new HttpError(405, 'method not allowed');
     }
     if (pathname === '/api/events') return stream(req, res);
@@ -228,8 +263,17 @@ export async function startServer({
     notify: (note) => tellApp('notify', note),
     show: (route) => tellApp('show', route),
     watching: () => streams.size > 0,
-    close() {
+    async close() {
       clearInterval(ping);
+      // A hook is never kept waiting by a stop: its question ends with 204, and gets a moment to leave.
+      const waiting = [...held];
+      api.releaseAsks?.();
+      await Promise.all(waiting.map((res) => (res.writableFinished || res.destroyed
+        ? null : new Promise((done) => {
+          res.once('finish', done);
+          res.once('close', done);
+          setTimeout(done, FLUSH_MS).unref();
+        }))));
       return new Promise((resolve) => {
         server.close(() => resolve());
         // Open event streams would hold `close` for ever.
