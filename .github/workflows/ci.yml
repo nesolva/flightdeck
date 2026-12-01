@@ -63,12 +63,12 @@ jobs:
             console.log(files.length + " files");
           '
       # Only that it compiles and signs: another Swift version on a hosted runner need not give the same bytes.
-      - name: The menu-bar helper builds
+      - name: The app builds
         run: |
           mkdir -p "$RUNNER_TEMP/build/native"
-          cp -R native/menubar "$RUNNER_TEMP/build/native/menubar"
-          cd "$RUNNER_TEMP/build/native/menubar"
+          cp -R native/app "$RUNNER_TEMP/build/native/app"
+          cd "$RUNNER_TEMP/build/native/app"
           sh build.sh
-          codesign --verify --strict "$RUNNER_TEMP/build/vendor/darwin/fdeck-menubar"
-      - name: The committed menu-bar helper is signed
-        run: codesign --verify --strict vendor/darwin/fdeck-menubar
+          codesign --verify --strict --deep "$RUNNER_TEMP/build/vendor/darwin/Flightdeck.app"
+      - name: The committed app is signed
+        run: codesign --verify --strict --deep vendor/darwin/Flightdeck.app
