@@ -437,6 +437,23 @@ test('a task with no PR column finds its pull request by the branch its Result s
   assert.deepEqual(task.pulls.map((p) => p.number), [8]);
 });
 
+test('a row found by branch in two repos says nothing of a merge while one repo is unread or truncated', () => {
+  const api = { identity: 'acme-api', name: 'acme-api', slug: 'acme/acme-api' };
+  const web = { identity: 'acme-web', name: 'acme-web', slug: 'acme/acme-web' };
+  const all = new Map([[api.identity, api], [web.identity, web]]);
+  const merged = { ...pull(8, 'feat/x'), state: 'MERGED' };
+  const conflictWith = (webData) => {
+    const task = { tid: 'T-01', status: 'in progress', repo: 'acme-api, acme-web', prs: [], detail: { branch: 'feat/x' } };
+    attachPulls({ identity: api.identity, tasks: [task], releases: [] }, all,
+      new Map([[api.identity, { pulls: [merged] }], [web.identity, webData]]));
+    return [conflictOf(task), task.pulls.length, task.prKnown];
+  };
+  assert.deepEqual(conflictWith({ pulls: [] }), ['merged', 1, true]);
+  assert.deepEqual(conflictWith({ pulls: null, error: 'gh is down' }), [null, 1, true]);
+  const full = Array.from({ length: 100 }, (_, i) => pull(100 + i, `other-${i}`));
+  assert.deepEqual(conflictWith({ pulls: full, truncated: true }), [null, 1, true]);
+});
+
 test('without gh or localci, one warning each and the roadmap items still show', async () => {
   const ws = await workspace();
   const other = repository(path.join(ws.root, 'acme-web'), { origin: 'https://github.com/acme/acme-web.git' });

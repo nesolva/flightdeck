@@ -8,5 +8,5 @@ export function conflictOf(task) {
   const pulls = (task.pulls ?? []).filter((pull) => !pull.viaSession);
   const some = (...states) => pulls.some((pull) => states.includes(pull.state));
   if (MAY_BE_OPEN.has(task.status) && some('OPEN')) return 'open';
-  return MAY_BE_MERGED.has(task.status) && some('MERGED') && !some('OPEN', 'UNKNOWN') ? 'merged' : null;
+  return MAY_BE_MERGED.has(task.status) && some('MERGED') && !some('OPEN', 'UNKNOWN') && !task.pullsIncomplete ? 'merged' : null;
 }

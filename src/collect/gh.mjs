@@ -226,7 +226,7 @@ const newestOpenFirst = (a, b) =>
 // is false when the data cannot say there is none.
 function pullsOfTask(task, repos, all, data) {
   const references = task.prs.map((pr) => prReference(pr.url) ?? prReference(pr.label)).filter(Boolean);
-  if (references.length) return { pulls: references.map((ref) => resolve(ref, repos, all, data)), prKnown: true };
+  if (references.length) return { pulls: references.map((ref) => resolve(ref, repos, all, data)), prKnown: true, incomplete: false };
   const branches = taskBranches(task.detail);
   const base = task.detail?.baseBranch;
   const found = repos.flatMap((repo) =>
@@ -235,7 +235,8 @@ function pullsOfTask(task, repos, all, data) {
       .map((p) => asPull(p, repo)),
   );
   const complete = repos.length > 0 && repos.every((r) => data.get(r.identity)?.pulls && !data.get(r.identity).truncated);
-  return { pulls: found.sort(newestOpenFirst).slice(0, 1), prKnown: found.length > 0 || complete };
+  // `incomplete`: a repo that could not be read in full may hold an open pull request for the branch.
+  return { pulls: found.sort(newestOpenFirst).slice(0, 1), prKnown: found.length > 0 || complete, incomplete: !complete };
 }
 
 // Adds the open pull request a linked session found to its task. The one from `data` is taken, since it carries what
@@ -281,7 +282,10 @@ export function attachPulls(roadmap, all, data) {
   for (const task of roadmap.tasks) {
     const repos = taskRepos(task, roadmap, all);
     repos.forEach((repo) => involved.set(repo.identity, repo));
-    Object.assign(task, pullsOfTask(task, repos, all, data));
+    const { incomplete, ...found } = pullsOfTask(task, repos, all, data);
+    Object.assign(task, found);
+    // `conflictOf` says nothing of a merge then. A mark on the task, not a pull, and part of no output.
+    Object.defineProperty(task, 'pullsIncomplete', { value: incomplete, writable: true, configurable: true, enumerable: false });
     task.stalePulls = dated(pullsOfTask(task, repos, all, old).pulls);
   }
   const own = all.get(roadmap.identity);
