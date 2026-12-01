@@ -13,7 +13,7 @@ import { recordChanged } from '../src/daemon/freshness.mjs';
 import { changesIndex } from '../src/daemon/watch.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { globMatcher } from '../src/index/glob.mjs';
-import { addSnooze, wakeAt } from '../src/index/snoozes.mjs';
+import { addSnooze, compare, fingerprint, wakeAt } from '../src/index/snoozes.mjs';
 import { roadmapId } from '../src/server/views.mjs';
 
 const MINUTE = 60 * 1000;
@@ -179,6 +179,38 @@ test('losing gh never wakes a change snooze; a check that starts failing does', 
   gh.set([pull(2, 'feat/T-02', ['lint'])]);
   assert.equal(await reread(), 'awake');
   assert.deepEqual(await ws.waiting(), ['failing T-02']);
+});
+
+test('a change snooze ignores localci coming and going, and wakes for what gh or a local failure says', () => {
+  const target = { kind: 'task', path: '/plan/ROADMAP.md', tid: 'T-01' };
+  const read = ({ state = 'OPEN', checks = [], local = [], localKnown = true } = {}) => {
+    const open = { repo: 'acme-api', number: 4, state, reviewDecision: '', checks: { failing: checks }, localFailing: local };
+    const task = { tid: 'T-01', ord: 1, status: 'in progress', title: 'Pay', file: null, raw_status: 'in progress', pulls: [open] };
+    const roadmap = {
+      path: target.path, ref: 'acme-api/plan', tasks: [task], questions: [], releasePulls: [], ghKnown: true, localKnown,
+      sessions: [{ tool: 'claude', sessionId: 's', task: { ord: 1 }, state: 'ended', reason: null, since: 'then' }],
+    };
+    return fingerprint(target, { roadmaps: [roadmap], sessions: roadmap.sessions });
+  };
+  const woke = (before, after) => compare(before, after).woke;
+  const base = read();
+  // The gh part keeps the shape it had: the pull requests, then the tasks that are ready.
+  assert.equal(base.gh, JSON.stringify([[JSON.stringify(['acme-api', 4, 'OPEN', '', []])], ['T-01']]));
+
+  // localci gone, or back with a failure that is not new to the pull request's gh facts.
+  assert.equal(woke(base, read({ localKnown: false })), false);
+  assert.equal(woke(base, read({ local: ['unit'] })), true);
+  const failingLocally = read({ local: ['unit'] });
+  assert.equal(woke(failingLocally, read({ localKnown: false })), false);
+  assert.equal(woke(failingLocally, read({ local: ['unit'] })), false);
+  // The gh part says the same with or without a local failure.
+  assert.equal(failingLocally.gh, base.gh);
+  assert.equal(read({ localKnown: false }).gh, base.gh);
+
+  // What gh says still wakes it.
+  assert.equal(woke(base, read({ checks: ['lint'] })), true);
+  assert.equal(woke(base, read({ state: 'MERGED' })), true);
+  assert.equal(woke(read({ checks: ['lint'] }), read({ checks: [] })), true);
 });
 
 test('losing gh shows no conflict, notifies nothing more, repeats nothing and wakes no snooze', async () => {

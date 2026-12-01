@@ -94,7 +94,14 @@ export function fingerprint(target, data) {
   const { roadmap, task } = found;
   const sessions = (roadmap.sessions ?? []).filter((s) => !task || s.task?.ord === task.ord);
   const pulls = task ? (task.pulls ?? []) : [...roadmap.tasks.flatMap((t) => t.pulls ?? []), ...(roadmap.releasePulls ?? [])];
-  const ready = needsYou(unsnoozed(roadmap))
+  // Whether a pull request is ready is read from gh alone here: localci is the `local` part, and losing it is no change.
+  const withoutLocal = (list) => list.map(({ localFailing, ...pull }) => pull);
+  const ghOnly = {
+    ...unsnoozed(roadmap),
+    tasks: roadmap.tasks.map((t) => ({ ...t, pulls: withoutLocal(t.pulls ?? []) })),
+    releasePulls: withoutLocal(roadmap.releasePulls ?? []),
+  };
+  const ready = needsYou(ghOnly)
     .filter((item) => item.kind === 'ready' && (!task || item.id === task.tid))
     .map((item) => item.id);
   const facts = (pick) => [...new Set(sorted(pulls.map((p) => [p.repo, p.number, ...pick(p)])))];
