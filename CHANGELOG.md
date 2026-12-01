@@ -40,7 +40,7 @@ Fewer false waits, a native Mac app, and a way from an item to its session.
 - `conflict` (`"merged"`, `"open"` or null) says that a task row contradicts its pull request: in `--json`, as
   `(PR merged)` or `(PR open)` in text, and next to the row in the app. It changes no status.
 - A check whose job never ran a step no longer counts as failing. `fdeck show` lists it as never started, with a
-  warning per repo; the app shows the warning and leaves the check out of the pull request's list.
+  warning per repo; the app shows the warning and counts it in the pull request's checks as not started, never as green.
 - When `gh` fails, what was last read of a pull request is shown with the time it was read. Nothing decides from it.
 - A `blocked` row that only waits for other open rows of its roadmap, with no gate, is no longer a wait. A pull request
   with a failing check is listed as `failing`, not as `ready` too.

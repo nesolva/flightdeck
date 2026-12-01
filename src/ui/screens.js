@@ -461,13 +461,19 @@ export function roadmapScreen(board, view, roadmap, plan) {
 
 const pullState = (pull) => (pull.isDraft ? 'borrador' : { OPEN: 'abierto', MERGED: 'mergeado', CLOSED: 'cerrado' }[pull.state] ?? 'sin leer');
 
+// Checks that never started failed nothing, but they did not pass either: said apart, and the passes are not "all green".
 function checks(pull) {
   const c = pull.checks;
   if (!c) return el('span.muted', 'sin leer');
   if (c.failing?.length) return el('span.s-fail', `falla ${c.failing.join(', ')}`);
-  if (c.pending) return el('span', `${c.pending} pendientes${c.passed ? `, ${c.passed} en verde` : ''}`);
-  if (c.passed) return el('span.s-ready', `${c.passed} en verde`);
-  return el('span.muted', 'sin checks');
+  const idle = c.notStarted?.length ?? 0;
+  const said = [
+    c.pending && `${c.pending} pendientes`,
+    c.passed && `${c.passed} en verde`,
+    idle && `${idle} ${idle === 1 ? 'no arrancó' : 'no arrancaron'}`,
+  ].filter(Boolean);
+  if (!said.length) return el('span.muted', 'sin checks');
+  return el(c.pending || idle ? 'span' : 'span.s-ready', said.join(', '));
 }
 
 // The checks of a pull request that is not open are history: none is listed.

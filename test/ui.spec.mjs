@@ -363,6 +363,54 @@ test.describe('questions and marks', () => {
   });
 });
 
+test.describe('checks that never started', () => {
+  test.use({ serviceWorkers: 'block' });
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  // The open pull request of Gift cards, with the checks the server would have said for it.
+  const detail = async (page, checks) => {
+    await page.route(/\/api\/tasks\//, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.pulls = body.pulls.map((pull) => ({ ...pull, checks }));
+      await route.fulfill({ response, json: body });
+    });
+    await openStoreTask(page, shop, 'Gift cards');
+    return page.locator('.side .panel', { hasText: 'Pull request' }).locator('dd', { hasText: /en verde|no arranc|sin checks|pendientes|falla/ });
+  };
+  const said = { passed: 0, pending: 0, failing: [], notStarted: [] };
+
+  test('a check that did not start is said, and the rest is not shown as all passed', async ({ page }) => {
+    const mixed = await detail(page, { ...said, passed: 3, notStarted: ['lint'] });
+    await expect(mixed).toHaveText('3 en verde, 1 no arrancó');
+    await expect(mixed.locator('.s-ready')).toHaveCount(0);
+  });
+
+  test('only checks that did not start: they are named, not "sin checks"', async ({ page }) => {
+    const none = await detail(page, { ...said, notStarted: ['lint', 'e2e'] });
+    await expect(none).toHaveText('2 no arrancaron');
+    await expect(none.locator('.s-ready')).toHaveCount(0);
+  });
+
+  test('a server that does not send them reads as before, and a failure still comes first', async ({ page }) => {
+    const older = await detail(page, { passed: 3, pending: 0, failing: [] });
+    await expect(older).toHaveText('3 en verde');
+    await expect(older.locator('.s-ready')).toHaveCount(1);
+  });
+
+  test('a failing check keeps the line, with or without ones that did not start', async ({ page }) => {
+    const failing = await detail(page, { ...said, passed: 1, failing: ['build'], notStarted: ['lint'] });
+    await expect(failing).toHaveText('falla build');
+    await expect(failing.locator('.s-fail')).toHaveCount(1);
+  });
+});
+
 // A server of before this release answers with none of these, and lists open questions among what waits for you.
 test.describe('older board', () => {
   test.use({ serviceWorkers: 'block' });
