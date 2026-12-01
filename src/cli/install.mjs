@@ -16,7 +16,7 @@ export const applicationFolders = (env) =>
   env.FLIGHTDECK_APPLICATIONS ? [path.resolve(expandHome(env.FLIGHTDECK_APPLICATIONS))] : APP_FOLDERS;
 
 // The bundle this package ships.
-const SHIPPED_APP = fileURLToPath(new URL('../../vendor/darwin/Flightdeck.app', import.meta.url));
+const SHIPPED_APP = fileURLToPath(new URL('../../vendor/darwin.noindex/Flightdeck.app', import.meta.url));
 const NOT_ALLOWED = new Set(['EACCES', 'EPERM', 'EROFS']);
 
 // 'absent', 'ours' or 'other'. A bundle whose id cannot be read is not ours.

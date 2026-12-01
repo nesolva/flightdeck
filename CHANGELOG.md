@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Spotlight and the Apps view could list Flightdeck twice: the installed app and the copy inside the npm package. The
+  package now keeps its copy in a folder that Spotlight skips. The app itself does not change.
+
 ## 0.2.0
 
 Fewer false waits, a native Mac app, and a way from an item to its session.
