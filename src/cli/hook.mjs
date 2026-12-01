@@ -7,6 +7,8 @@ export default {
   details: [
     'Reads the hook payload on stdin and writes sessions/<tool>-<id>.json in the data dir.',
     'Prints nothing and always exits 0. Errors go to flightdeck.log, without payload text.',
+    '`fdeck hook claude ask` is the one exception: it passes Claude\'s question to the Flightdeck app and, when you',
+    'answer there, prints that answer for Claude. With no app running it leaves at once and Claude asks as usual.',
   ],
   positionals: 2,
   async run(ctx) {

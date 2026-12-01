@@ -309,6 +309,10 @@ test('the ask hook is its own group in PermissionRequest, from nothing and from 
   assert.deepEqual(apply(), [], 'a second run writes nothing');
   assert.equal(t.read('claude'), settled);
 
+  // Taking ours out leaves the other groups of the same event exactly where they were.
+  await fdeck(t.env, t.dir, 'install', '--remove');
+  assert.deepEqual(JSON.parse(t.read('claude')).hooks.PermissionRequest, [before.hooks.PermissionRequest[0], before.hooks.PermissionRequest[2]]);
+
   // From nothing: the same two groups of ours, and nothing else is added.
   const fresh = toolFiles();
   write(fresh.files.claude, {});
