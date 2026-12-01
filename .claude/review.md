@@ -10,6 +10,11 @@
   that cannot be answered keeps the item. New deletions get a guard, a reason and a test
   ([decision 0003](../docs/decisions/0003-closing-removes-only-what-was-shown-and-is-safe-elsewhere.md)).
 - No runtime npm dependency, no telemetry, and no network access except through `gh` and git
+  ([decision 0004](../docs/decisions/0004-local-only-with-no-runtime-dependencies.md)). Loopback is not network access:
+  Flightdeck.app, the only native part, reaches Flightdeck's own server there and nothing else, and a web link the user
+  follows goes to their browser.
+- Only `fdeck install`, run in a terminal, writes to an Applications folder, and it replaces or removes only a bundle
+  with Flightdeck's id. The permission to notify is the user's: nothing grants it for them or works around its absence
   ([decision 0004](../docs/decisions/0004-local-only-with-no-runtime-dependencies.md)).
 - Every request passes the server's one check before routing and before its body is read; the server listens on
   loopback only, sends no CORS header and is never framed
