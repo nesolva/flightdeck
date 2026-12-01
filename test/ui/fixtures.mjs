@@ -2,6 +2,7 @@
 // hand: `node test/ui/fixtures.mjs` prints the URL and serves until Ctrl-C. Nothing here comes from a real machine.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
@@ -77,6 +78,18 @@ const SHOP_SESSIONS = ['T-03 Gift cards', 'T-05 Coupons'].map((title, at) => ({
 }));
 // Session id to the name the Claude app knows it by. The loose session that asks for permission has none.
 const DESKTOP = { [SESSIONS[0].id]: 'local_acme-pay-worker', [SHOP_SESSIONS[0].id]: 'local_globex-gifts', [SHOP_SESSIONS[1].id]: 'local_globex-coupons' };
+
+// What Claude asks of the worker on T-02 in the acme-api repository (`ask`, below): a simple question, a multiple one and
+// a simple one with room for another answer. Text and previews are plain data, as an agent sends them.
+export const ASKED_SESSION = `claude:${SESSIONS[0].id}`;
+export const QUESTIONS = [
+  { question: 'Which retry window should the pay endpoint use?', header: 'Retries', multiSelect: false,
+    options: [{ label: '24 hours', description: 'Matches the invoice cycle' }, { label: '48 hours', description: 'Gives the bank a weekend' }] },
+  { question: 'Which receipts should carry the tax lines?', header: 'Tax', multiSelect: true,
+    options: [{ label: 'Invoices' }, { label: 'Refunds', description: 'Only above 10 EUR' }, { label: 'Credit notes', preview: 'tax_lines: true\nround: half-even' }] },
+  { question: 'Where should the retry job run?', multiSelect: false,
+    options: [{ label: 'In the API process' }, { label: 'In a worker queue' }] },
+];
 
 const write = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -175,8 +188,28 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false } 
   // The server reads gh's answers from the cache only: a tick puts them there, as the daemon's timer would.
   if (shop) await daemon.tick();
   const server = await daemon.serve();
+  // What the `ask` hook does: one request that stays open until the question is answered (200) or let go (204).
+  // Returns `{ done, abort }`; `done` is `{ status, body }`.
+  const ask = (session, questions) => {
+    const body = JSON.stringify({ session, questions });
+    let request;
+    const done = new Promise((resolve, reject) => {
+      request = http.request(`${server.url}api/ask`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: server.url.slice(0, -1), 'x-flightdeck-token': server.token },
+      }, (res) => {
+        let text = '';
+        res.on('data', (chunk) => (text += chunk));
+        res.on('end', () => resolve({ status: res.statusCode, body: text ? JSON.parse(text) : null }));
+      });
+      request.on('error', (error) => (error.code === 'ECONNRESET' ? resolve({ status: 0, body: null }) : reject(error)));
+      request.end(body);
+    });
+    return { done, abort: () => request.destroy() };
+  };
   return {
     url: server.url,
+    ask,
     daemon,
     opens,
     opener,

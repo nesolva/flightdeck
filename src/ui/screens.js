@@ -3,6 +3,7 @@
 import {
   DONE, NEED_WORDS, TASK_TONES, TASK_WORDS, TOOLS, age, ago, el, joinDot, plural, readAt, sessionWords, theme,
 } from './dom.js';
+import { hidePeek, peekAnswer } from './answer.js';
 import { STATES, matches } from './filters.js';
 import { glass } from './glass.js';
 import { inline, markdown } from './markdown.js';
@@ -55,6 +56,22 @@ function openButton(id, view, { primary, key }) {
   }, busy ? [el('fd-flap', { mode: 'loop', size: 14, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }), 'Pidiendo'] : 'Abrir sesión');
 }
 
+// "Responder": opens the panel with the session's question. The hover and the focus only bring forward its first line.
+function answerButton(answer, view, { primary }) {
+  const button = el('button.btn.w.answers', {
+    type: 'button', class: primary ? 'primary' : null, 'data-key': answer.keys[0],
+    onclick: () => {
+      hidePeek();
+      view.answerSession(answer);
+    },
+    onpointerenter: () => peekAnswer(answer.session, button),
+    onfocus: () => peekAnswer(answer.session, button),
+    onpointerleave: hidePeek,
+    onblur: hidePeek,
+  }, 'Responder');
+  return button;
+}
+
 // What a needs-you item points at, for its row, its button and its menu.
 function needTarget(item, board) {
   const card = item.roadmap ? cardOf(board, item.roadmap) : null;
@@ -76,13 +93,18 @@ function needTarget(item, board) {
         : { label: 'Ver proyecto', href: nav };
   // An older server says nothing of `openable`: the row is then what it always was.
   const open = item.openable ? item.session ?? item.task : null;
+  // Likewise `answerable`: without it, nothing offers to answer.
+  const answer = item.answerable && item.session
+    ? { session: item.session, where: title, group: item.project, seed: item.session,
+      keys: [`answer:${item.session}`, `need:${item.session}:${item.kind}`] }
+    : null;
   return {
     word: NEED_WORDS[word] ?? [word, 's-q'],
-    title, where, nav, action, open, session, card,
+    title, where, nav, action, open, answer, session, card,
     tool: item.tool ? TOOLS[item.tool] : session ? TOOLS[session.tool] : null,
     since: session?.since ?? card?.updatedAt ?? null,
     menu: {
-      id: item.session ?? item.task ?? item.roadmap, pinned: item.pinned, prUrl: item.prUrl, open,
+      id: item.session ?? item.task ?? item.roadmap, pinned: item.pinned, prUrl: item.prUrl, open, answer,
       task: item.task, roadmap: item.roadmap, copy: item.ref ? `fdeck show ${taskRef(item.ref, item.id)}` : null,
     },
   };
@@ -102,7 +124,8 @@ const NEEDS_ROWS = 8;
 function needsPanel(all, board, now, view) {
   const items = view?.allNeeds || all.length <= NEEDS_ROWS + 1 ? all : all.slice(0, NEEDS_ROWS);
   const rest = all.length - items.length;
-  return [el('div.panel.needs', items.map((item, index) => {
+  const asks = items.some((item) => item.answerable);
+  return [el('div.panel.needs', { class: asks ? 'asks' : null }, items.map((item, index) => {
     const t = needTarget(item, board);
     // With a session to open, that is the action: "Ver PR" stays in the row's menu, and the row still goes to its detail.
     const button = t.open
@@ -110,13 +133,15 @@ function needsPanel(all, board, now, view) {
       : t.action.external
         ? el('a.btn.w', { href: t.action.href, target: '_blank', rel: 'noopener noreferrer', class: index === 0 ? 'primary' : null }, t.action.label)
         : el('a.btn.w', { href: t.action.href, class: index === 0 ? 'primary' : null, tabindex: '-1' }, t.action.label);
+    // "Abrir sesión" stays the main button; with nothing to open, answering is the row's action.
+    const actions = t.answer ? el('div.acts2', answerButton(t.answer, view, { primary: !t.open && index === 0 }), button) : button;
     const row = el('div.nrow', { 'data-href': t.nav },
       el('div.saying', el('span.state', { class: t.word[1] }, t.word[0]), conflictMark(item.conflict)),
       el('div.what', el('a.t', { href: t.nav ?? t.action.href, 'data-nav': '', 'data-key': `need:${t.menu.id}:${item.kind}` }, inline(t.title)),
         el('div.m', t.where)),
       el('span.agent', t.tool ?? '—'),
       el('span.age', t.since ? age(t.since, now) : ''),
-      button);
+      actions);
     row.menuTarget = t.menu;
     return row;
   })),
@@ -551,7 +576,10 @@ export function taskScreen(board, view, task) {
   const phase = task.phase ? task.phase.replace(/^Phase\s+(\S+?):?\s.*$/i, 'Fase $1') : null;
   const close = closeInfo(task, { roadmapTitle: task.roadmapTitle, project: task.project, repo: card?.repo ?? task.repo });
   const open = task.openable ? task.id : null;
-  const target = { id: task.id.includes('.row-') ? null : task.id, pinned: task.pinned, prUrl: pull?.url ?? null, copy: `fdeck show ${task.ref}:${task.tid}`, close, open };
+  const answer = session?.answerable && session.id
+    ? { session: session.id, where: joinDot(task.tid, task.title), group: task.project, seed: session.id, keys: [`answer:${session.id}`, `open:${open}`] }
+    : null;
+  const target = { id: task.id.includes('.row-') ? null : task.id, pinned: task.pinned, prUrl: pull?.url ?? null, copy: `fdeck show ${task.ref}:${task.tid}`, close, open, answer };
   // What the panel says of the pull request: what is known now, then what was last read of those that are not.
   const said = [
     pull ? el('div', pull.url ? el('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, `#${pull.number}`) : `#${pull.number}`, ` ${pullState(pull)}`) : null,
@@ -567,7 +595,8 @@ export function taskScreen(board, view, task) {
     el('div.acts',
       target.id ? el('button.btn', { type: 'button', onclick: (e) => view.snoozeMenu(e.currentTarget, target) }, 'Posponer') : null,
       close && finished ? el('button.btn.w', { type: 'button', onclick: () => view.closeTask(close) }, 'Cerrar tarea…') : null,
-      pull?.url ? el('a.btn', { href: pull.url, target: '_blank', rel: 'noopener noreferrer', class: open ? null : 'primary' }, 'Ver PR') : null,
+      pull?.url ? el('a.btn', { href: pull.url, target: '_blank', rel: 'noopener noreferrer', class: open || answer ? null : 'primary' }, 'Ver PR') : null,
+      answer ? answerButton(answer, view, { primary: !open }) : null,
       open ? openButton(open, view, { primary: true, key: `open:${open}` }) : null));
   sessionPanel.menuTarget = target;
   const criteria = task.criteria.map((c) => {
