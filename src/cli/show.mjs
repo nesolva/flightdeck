@@ -8,8 +8,9 @@ const SECTIONS = new URL('./show/', import.meta.url);
 const moved = (file, mtime) => {
   try {
     return fs.statSync(file).mtimeMs !== mtime;
-  } catch {
-    return true;
+  } catch (error) {
+    // Gone. Any other failure to `stat` says nothing about the file.
+    return error.code === 'ENOENT' || error.code === 'ENOTDIR';
   }
 };
 
@@ -19,7 +20,6 @@ const moved = (file, mtime) => {
 const isIndexOld = (roadmap, tasks) =>
   roadmap.mtime !== 0 &&
   (moved(roadmap.path, roadmap.mtime) || tasks.some((task) => task.file && moved(task.file, task.file_mtime)));
-
 
 // One file per source in `show/`, run in file-name order. Each may export `roadmap(ctx)` and `task(ctx)`,
 // returning `{ lines, data, rows }`: `data` joins the first JSON object, `rows` are further objects.
@@ -34,16 +34,16 @@ export default {
   details: [
     '<roadmap> is its repo/folder ref, its folder name, its repo, or a path.',
     'A task id found in several roadmaps narrows to the current repo, then to unfinished roadmaps.',
-    '--all  nothing cut or shortened. A roadmap lists every row under its phase, each phase with its release lines',
-    '       (what has no phase goes first). A row that is not merged adds its depends, PRs and note on the same line;',
-    '       a merged one is id, status and title.',
-    'Without --all a roadmap lists open rows first (not merged, dropped or cancelled), in at most 10 lines; the last one',
-    'says how many rows, and how many open ones, are left out.',
+    '--all  every item of every list, with no text shortened. A roadmap lists its rows under their phases, each phase',
+    '       with its release lines (what has no phase goes first). A row that is not merged adds its depends, PRs and',
+    '       note on the same line; a merged one is only id, status and title.',
+    'Without --all a roadmap lists open rows first (not merged, dropped or cancelled), in at most 10 lines. When rows',
+    'are left out, the last line says how many, and how many of them are open if any is.',
     'When the roadmap, or the task file of a row shown, changed or is gone since it was indexed, one line on stderr says',
     'to run fdeck reindex. The output is still what the index holds, and the exit code does not change.',
     '--json never shortened. A task is one object: type, ref, state, id, title, status, rawStatus, phase, repo,',
-    '       depends, prs, note, conflict ("merged", "open" or null: the row contradicts its pull request), file,',
-    '       branch, baseBranch, gate, reviewTier, goal, criteria, result, sessions (the',
+    '       depends, prs, note, conflict ("merged" or "open" when the row contradicts its pull request, else null),',
+    '       file, branch, baseBranch, gate, reviewTier, goal, criteria, result, sessions (the',
     '       objects of `fdeck sessions --json`), pulls (number, state, checks { passed, pending, failing }, ...),',
     '       localci (id, suite, kind, state, scope, seconds, tests, passed, failed, reason, failure; "unknown" without',
     '       localci).',
