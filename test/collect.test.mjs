@@ -452,6 +452,10 @@ test('a row found by branch in two repos says nothing of a merge while one repo 
   assert.deepEqual(conflictWith({ pulls: null, error: 'gh is down' }), [null, 1, true]);
   const full = Array.from({ length: 100 }, (_, i) => pull(100 + i, `other-${i}`));
   assert.deepEqual(conflictWith({ pulls: full, truncated: true }), [null, 1, true]);
+  // A merge found in a list that was cut is still a merge.
+  const one = { tid: 'T-01', status: 'in progress', prs: [], detail: { branch: 'feat/x' } };
+  attachPulls({ identity: api.identity, tasks: [one], releases: [] }, all, new Map([[api.identity, { pulls: [merged], truncated: true }]]));
+  assert.equal(conflictOf(one), 'merged');
 });
 
 test('without gh or localci, one warning each and the roadmap items still show', async () => {

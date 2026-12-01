@@ -235,8 +235,15 @@ function pullsOfTask(task, repos, all, data) {
       .map((p) => asPull(p, repo)),
   );
   const complete = repos.length > 0 && repos.every((r) => data.get(r.identity)?.pulls && !data.get(r.identity).truncated);
-  // `incomplete`: a repo that could not be read in full may hold an open pull request for the branch.
-  return { pulls: found.sort(newestOpenFirst).slice(0, 1), prKnown: found.length > 0 || complete, incomplete: !complete };
+  // `incomplete`: a repo that could not be read, or whose list was cut with nothing of the branch in it, may hold an
+  // open pull request for the branch.
+  const unsure = ({ identity }) => {
+    const each = data.get(identity);
+    return !each?.pulls || (each.truncated && !found.some((pull) => pull.identity === identity));
+  };
+  return {
+    pulls: found.sort(newestOpenFirst).slice(0, 1), prKnown: found.length > 0 || complete, incomplete: repos.some(unsure),
+  };
 }
 
 // Adds the open pull request a linked session found to its task. The one from `data` is taken, since it carries what
