@@ -27,12 +27,20 @@ export function createApi({
   // The questions waiting for an answer, in memory. A change in them is a change of the board.
   let reconciling = false;
   let sweep = null;
+  let sweepFailed = null;
+  // Fresh: a rebuild reads the session files, so a change no watcher reported still reaches the question. A failure
+  // is logged once until it changes.
+  const sweepOnce = () => snapshot.read({ fresh: true }).then(() => (sweepFailed = null), (error) => {
+    const code = error.code ?? error.name;
+    if (code !== sweepFailed) log(`server: question sweep failed (${code})`);
+    sweepFailed = code;
+  });
   const asks = createAsks({
     now,
     onChange: () => {
       if (!reconciling) snapshot.invalidate();
       if (asks.size() && !sweep) {
-        sweep = setInterval(() => snapshot.read().catch(() => {}), SWEEP_MS);
+        sweep = setInterval(sweepOnce, SWEEP_MS);
         sweep.unref();
       } else if (!asks.size() && sweep) {
         clearInterval(sweep);
@@ -49,7 +57,7 @@ export function createApi({
     // The sweep of the board is also where a question learns that its session moved on.
     reconciling = true;
     try {
-      asks.reconcile(signals.sessions.map((s) => ({ id: sessionId(s), state: s.state, reason: s.reason, lastEvent: s.lastEvent })));
+      asks.reconcile(signals.sessions.map((s) => ({ id: sessionId(s), state: s.state, reason: s.reason, pending: s.pending, lastEvent: s.lastEvent })));
     } finally {
       reconciling = false;
     }
