@@ -13,6 +13,10 @@ const TOOL = 'AskUserQuestion';
 const TOKEN_HEADER = 'x-flightdeck-token';
 const CONNECT_MS = 800;
 const ANSWER_BYTES = 256 * 1024;
+const PARENT_MS = 500;
+const WRITE_MS = 2000;
+// What a full pipe's tries sleep on between them, without spinning.
+const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = (value) => typeof value === 'string' && value.length > 0;
@@ -126,17 +130,31 @@ export function answerTexts(questions, answers) {
   return result;
 }
 
-// Whole writes to a pipe: it can take part of the text, or say to try again.
-export function writeOut(text, fd = 1) {
+// Whole writes to a pipe: it can take part of the text, or say to try again. A pipe that is not read for WRITE_MS
+// ends the try with the error, and the hook exits as it would on any other.
+export function writeOut(text, fd = 1, { write = fs.writeSync, deadlineMs = WRITE_MS } = {}) {
   const bytes = Buffer.from(text);
+  const end = Date.now() + deadlineMs;
   let done = 0;
   while (done < bytes.length) {
     try {
-      done += fs.writeSync(fd, bytes, done);
+      done += write(fd, bytes, done);
     } catch (error) {
-      if (error.code !== 'EAGAIN') throw error;
+      if (error.code !== 'EAGAIN' || Date.now() > end) throw error;
+      Atomics.wait(PAUSE, 0, 0, 10);
     }
   }
+}
+
+// Claude runs the hook through a shell. When only the shell is stopped, this process is left with the question open:
+// it leaves as soon as its parent is gone.
+function leaveWithParent() {
+  const parent = process.ppid;
+  const timer = setInterval(() => {
+    if (process.ppid !== parent) process.exit(0);
+  }, PARENT_MS);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 async function ask(home, stdin, write, fail) {
@@ -146,7 +164,13 @@ async function ask(home, stdin, write, fail) {
   const questions = questionsOf(toolInput);
   const server = target(home);
   if (!questions || !isText(payload.session_id) || !server) return;
-  const text = await post(server, JSON.stringify({ session: `claude:${payload.session_id}`, questions }), fail);
+  const stopWatching = leaveWithParent();
+  let text;
+  try {
+    text = await post(server, JSON.stringify({ session: `claude:${payload.session_id}`, questions }), fail);
+  } finally {
+    stopWatching();
+  }
   if (text === null) return;
   let answers;
   try {
