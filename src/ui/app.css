@@ -6,7 +6,7 @@
 html { scrollbar-gutter: stable; }
 body { min-height: 100vh; }
 a { color: inherit; text-decoration: none; }
-a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--ink2); }
 .light { font-weight: 400; }
 .small { font-size: var(--text-meta); margin: 0; }
@@ -377,10 +377,13 @@ fieldset.q legend + * { clear: both; }
 .preview { display: none; margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--line); font-family: var(--mono); font-size: var(--text-mono);
   white-space: pre-wrap; max-height: 140px; overflow: auto; }
 .opt:has(input:checked) .preview, .opt:focus-within .preview { display: block; }
-.opt.other { cursor: default; align-items: center; }
-.opt.other input[type="radio"], .opt.other input[type="checkbox"] { margin: 0; }
-.otext { width: 100%; height: var(--control); padding: 0 10px; border: 0; border-radius: var(--r-control); background: var(--line); color: var(--ink); font: inherit; }
+.opt.other { cursor: default; }
+/* The choice sits on the field's first line, which grows with what is written. */
+.opt.other input[type="radio"], .opt.other input[type="checkbox"] { margin: 7px 0 0; }
+.otext { display: block; width: 100%; min-height: var(--control); max-height: 140px; padding: 4px 10px; border: 0; border-radius: var(--r-control); background: var(--line); color: var(--ink); font: inherit; line-height: 20px; resize: vertical; field-sizing: content; }
 .otext::placeholder { color: var(--ink2); }
+/* Where the field grows with its text, the grip is not needed. */
+@supports (field-sizing: content) { .otext { resize: none; } }
 .opt.other:has(input[data-other]:checked) .otext { background: var(--raised); box-shadow: 0 0 0 1px var(--accent-fill); }
 .dlg.wide { scroll-padding-bottom: 72px; }
 .afoot { z-index: 2; flex-wrap: wrap; position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 12px 0 16px; background: var(--raised); }

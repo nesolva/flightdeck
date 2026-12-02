@@ -3,7 +3,7 @@
 import { el, getJson, loadingWave, postJson, theme } from './dom.js';
 import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
 import { repaintAll } from './glass.js';
-import { answerOpen, openAnswer, syncAnswer } from './answer.js';
+import { answerOpen, openAnswer, settlePeek, syncAnswer } from './answer.js';
 import { closeOpen, openClose } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
 import {
@@ -427,6 +427,7 @@ function render() {
   document.title = screen.title && screen.title !== 'Flightdeck' ? `${screen.title} · Flightdeck` : 'Flightdeck';
   content.replaceChildren(...[screen.band ?? null, el('div.wrap', { 'aria-busy': state.detail?.key !== r.key && r.api ? 'true' : null }, screen.body.flat().filter(Boolean))].filter(Boolean));
   content.menuTarget = screen.menu ?? null;
+  settlePeek(content);
   // "Responder" goes away once the question is answered: the focus stays on its row.
   if (focused) {
     const row = focused.startsWith('answer:') ? `[data-key^="need:${CSS.escape(focused.slice(7))}"]` : null;
