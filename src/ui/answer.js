@@ -93,15 +93,8 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
       dialog.remove();
       document.body.classList.remove('dialog-open');
       open = null;
-      // The focus goes back to where it was: that is not a new look at the question, so no peek.
-      returning = true;
-      try {
-        const node = returnKeys.map((key) => document.querySelector(`[data-key="${CSS.escape(key)}"]`)).find(Boolean);
-        const back = node ?? (returnTo?.isConnected ? returnTo : null);
-        back?.focus({ preventScroll: true });
-      } finally {
-        returning = false;
-      }
+      const node = returnKeys.map((key) => document.querySelector(`[data-key="${CSS.escape(key)}"]`)).find(Boolean);
+      focusQuietly(node ?? (returnTo?.isConnected ? returnTo : null));
     },
   };
 
@@ -225,6 +218,16 @@ let peekNode = null;
 let peekButton = null;
 let peeking = null;
 let returning = false;
+
+// A focus the page gives back, after the panel or a re-render, is not a new look at the question: no peek.
+export function focusQuietly(node) {
+  returning = true;
+  try {
+    node?.focus({ preventScroll: true });
+  } finally {
+    returning = false;
+  }
+}
 
 export function hidePeek() {
   peeking = null;

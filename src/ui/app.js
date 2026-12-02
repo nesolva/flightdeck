@@ -3,7 +3,7 @@
 import { el, getJson, loadingWave, postJson, theme } from './dom.js';
 import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
 import { repaintAll } from './glass.js';
-import { answerOpen, openAnswer, settlePeek, syncAnswer } from './answer.js';
+import { answerOpen, focusQuietly, openAnswer, settlePeek, syncAnswer } from './answer.js';
 import { closeOpen, openClose } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
 import {
@@ -431,7 +431,7 @@ function render() {
   // "Responder" goes away once the question is answered: the focus stays on its row.
   if (focused) {
     const row = focused.startsWith('answer:') ? `[data-key^="need:${CSS.escape(focused.slice(7))}"]` : null;
-    (content.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? (row && content.querySelector(row)))?.focus({ preventScroll: true });
+    focusQuietly(content.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? (row && content.querySelector(row)));
   }
   // How long a screen takes to build and lay out, for the render budget (50 ms with 40 roadmaps).
   content.offsetHeight;
