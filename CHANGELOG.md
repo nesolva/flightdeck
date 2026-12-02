@@ -9,8 +9,7 @@ Answer Claude's questions from Flightdeck.
 - **Run `fdeck install` again.** It adds one more hook to `~/.claude/settings.json`, the one that carries your answer
   to Claude. Without it, **Responder** doesn't appear. Your own hooks stay as they are, and `fdeck install --remove`
   takes the new one out with the rest.
-- A Claude Code session that was already open when you install may need to be restarted before it takes the hook.
-  <!-- TODO(gate): say what the Gate saw -->
+- A Claude Code session that was already open when you install takes the hook too: you don't need to restart it.
 - The hooks used to print nothing at all. The new one prints, when you answer in Flightdeck, the answer you gave.
   Everything else about them is the same.
 

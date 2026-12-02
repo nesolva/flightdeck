@@ -142,8 +142,8 @@ your own words, and one **Enviar**. Hovering or focusing the button shows the fi
   sending anything.
 - **It needs `fdeck install` run again** after upgrading, because the answer travels through a hook that only that
   command adds, and the daemon running. Without the daemon nothing changes: Claude asks you in its own window, as
-  before. A session that was already open when you ran `fdeck install` may need to be restarted before it takes the
-  hook; until then it asks in Claude only. <!-- TODO(gate): replace with what the Gate saw in an already-open session -->
+  before. A session that was already open when you ran `fdeck install` takes the hook too: you don't need to restart
+  it.
 - The question is held in memory by the hook and the daemon only while it waits. It is not saved to a file, to the
   index or to the log, and quitting the daemon drops it: Claude's own question stays.
 
