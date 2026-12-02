@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.1
+
+Answering Claude's questions from Flightdeck, smoothed out. You don't need to run `fdeck install` again.
+
+- **Otra respuesta** takes several lines: Enter starts a new line, and ⌘↩ sends.
+- A question you answer or stop in Claude leaves its row within seconds, also when the session ends its turn with a
+  new question in its text.
+- Closing the answer panel takes you back to **Responder** without showing the question's first line again, and that
+  line goes away with the button once the question is answered.
+
 ## 0.3.0
 
 Answer Claude's questions from Flightdeck.
