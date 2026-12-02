@@ -24,11 +24,28 @@ The app's interface is in Spanish in this version. The command line and the docs
 npm i -g @nesolva/flightdeck && fdeck install && fdeck daemon install
 ```
 
-- `fdeck install` does two things. It adds session hooks to `~/.claude/settings.json` and `~/.cursor/hooks.json`,
-  keeping your own hooks and saving a `.flightdeck-bak` copy before it first changes an existing file. And it installs
+- `fdeck install` does two things. It adds session hooks to `~/.claude/settings.json` and `~/.cursor/hooks.json`
+  (one of them is what lets you [answer Claude's questions](#answer-claudes-questions) from the app), keeping your own
+  hooks and saving a `.flightdeck-bak` copy before it first changes an existing file. And it installs
   Flightdeck.app in `/Applications`, or in `~/Applications` when it can't write there, so it shows up with your other
   apps. If a `Flightdeck.app` that isn't this one is already there, it leaves it alone and stops with an error.
   `fdeck install --dry-run` shows the changes first.
+
+  Besides the hooks that report a session's state, it adds one for Claude's questions, in its own group. With
+  `--dry-run`, that group looks like this (the paths are the ones you installed with):
+
+  ```json
+  {
+    "matcher": "AskUserQuestion",
+    "hooks": [
+      {
+        "type": "command",
+        "command": "'/usr/local/bin/node' '/usr/local/lib/node_modules/@nesolva/flightdeck/bin/deck.mjs' hook claude ask 2>/dev/null || true",
+        "timeout": 86400
+      }
+    ]
+  }
+  ```
 - `fdeck daemon install` adds a macOS LaunchAgent that watches your roadmaps, refreshes pull requests and decides what
   to notify.
 - `fdeck app` opens Flightdeck, starting the daemon if it has to. You can also open it from Applications or Spotlight.
@@ -109,6 +126,26 @@ row, or pressing Enter on it, still opens the detail.
   one that ended last.
 - Flightdeck can only ask, so it doesn't say that the session opened. If the request fails, it says so.
 - It uses a link that the Claude app doesn't document, so an update of that app may stop it from working.
+
+## Answer Claude's questions
+
+When Claude Code stops to ask you a question with options, the board's row for that session has **Responder** next to
+**Abrir sesión**. It opens a panel with every question that Claude asked, its options, an **Otra respuesta** field for
+your own words, and one **Enviar**. Hovering or focusing the button shows the first line of the question first.
+**Abrir sesión** stays the main button.
+
+- You can answer questions with options, one or several at once, with one choice or several. You can't answer
+  permission requests, plans, or a turn that ended with a question in its text, and Cursor sessions don't have it: those
+  keep **Abrir sesión**.
+- The answer goes to Claude as if you had picked it there, and Claude goes on with it. The first answer wins: if you
+  answer in Claude, or stop the session, the row loses **Responder** and the panel says the question is gone, without
+  sending anything.
+- **It needs `fdeck install` run again** after upgrading, because the answer travels through a hook that only that
+  command adds, and the daemon running. Without the daemon nothing changes: Claude asks you in its own window, as
+  before. A session that was already open when you ran `fdeck install` may need to be restarted before it takes the
+  hook; until then it asks in Claude only. <!-- TODO(gate): replace with what the Gate saw in an already-open session -->
+- The question is held in memory by the hook and the daemon only while it waits. It is not saved to a file, to the
+  index or to the log, and quitting the daemon drops it: Claude's own question stays.
 
 ## When the data is old or doesn't add up
 
@@ -228,7 +265,9 @@ For each session, the hooks keep one small file in `~/.flightdeck/sessions/`:
 **They do not store prompt text, responses, tool inputs, commands or your email address.** To tell whether a
 session ended by asking you something, the hook looks at the closing message and the wrap-up fields in memory and
 saves only the result. Flightdeck never reads the transcript file; it only checks when it was last modified. The
-hooks print nothing, so they add no tokens to your sessions.
+hooks print nothing, so they add no tokens to your sessions, with one exception: the hook for
+[Claude's questions](#answer-claudes-questions) prints the answer you gave in the app. It sends the question to the
+daemon on your Mac and keeps it in memory while it waits, and does not store it.
 
 ## What else stays on your machine
 
