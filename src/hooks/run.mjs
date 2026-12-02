@@ -8,9 +8,9 @@ import { logLine, readJson, sessionFile, writeJson } from './session-files.mjs';
 const STDIN_TIMEOUT_MS = 1000;
 const STDIN_BYTES = 32 * 1024 * 1024;
 
-class HookError extends Error {}
+export class HookError extends Error {}
 
-function readStdin(stdin) {
+export function readStdin(stdin) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -33,7 +33,7 @@ function readStdin(stdin) {
   });
 }
 
-function parsePayload(input) {
+export function parsePayload(input) {
   let payload;
   try {
     payload = JSON.parse(input);
@@ -57,7 +57,12 @@ async function record(home, tool, event, stdin) {
   if (next) writeJson(file, { ...next, ...gitHead(next.cwd) });
 }
 
-export async function runHook([tool = '', event = ''], { env = process.env, stdin = process.stdin } = {}) {
+export async function runHook([tool = '', event = ''], { env = process.env, stdin = process.stdin, write } = {}) {
+  // The one hook that may print, and only an answer the user gave in the app (decision 0006).
+  if (tool === 'claude' && event === 'ask') {
+    const { runAsk } = await import('./ask.mjs');
+    return runAsk({ env, stdin, write });
+  }
   let home = null;
   try {
     home = homeDir(env);

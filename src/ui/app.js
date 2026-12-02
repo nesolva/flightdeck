@@ -3,6 +3,7 @@
 import { el, getJson, loadingWave, postJson, theme } from './dom.js';
 import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
 import { repaintAll } from './glass.js';
+import { answerOpen, openAnswer, syncAnswer } from './answer.js';
 import { closeOpen, openClose } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
 import {
@@ -91,9 +92,19 @@ async function loadBoard() {
     state.board = await getJson('/api/board');
     state.boardError = null;
     state.hidden.clear();
+    syncAnswer(answerableIn);
   } catch (error) {
     state.boardError = error;
   }
+}
+
+// Whether the board says a session still has a question to answer: null when it does not list the session at all.
+function answerableIn(id) {
+  const seen = [
+    ...state.board.needsYou.filter((i) => i.session === id),
+    ...[...state.board.cards.flatMap((c) => c.sessions), ...state.board.loose].filter((s) => s.id === id),
+  ];
+  return seen.length ? seen.some((s) => s.answerable === true) : null;
 }
 
 async function loadDetail(r) {
@@ -187,6 +198,12 @@ async function openSession(id) {
   }
 }
 
+// `info`: { session, where, group, seed, keys } (screens.js `answerInfo`).
+function answerSession(info) {
+  closeMenu({ restore: false });
+  openAnswer({ session: info.session, where: info.where, group: info.group, seed: info.seed, returnKeys: info.keys, say });
+}
+
 // `task`: { id, tid, where, group, seed } (screens.js `closeInfo`).
 function closeTask(task) {
   closeMenu({ restore: false });
@@ -205,6 +222,7 @@ function menuItems(target) {
   const r = route();
   const items = [
     target.open ? { label: 'Abrir sesión', action: () => openSession(target.open) } : null,
+    target.answer ? { label: 'Responder', action: () => answerSession(target.answer) } : null,
     target.task && !(r.kind === 'task' && r.id === target.task) ? { label: 'Ver tarea', action: () => go(hrefs.task(target.task)) } : null,
     target.roadmap && !(r.kind === 'roadmap' && r.id === target.roadmap) ? { label: 'Ver roadmap', action: () => go(hrefs.roadmap(target.roadmap)) } : null,
     'sep',
@@ -320,6 +338,7 @@ const view = () => ({
   },
   loading: loadingWave,
   closeTask,
+  answerSession,
   opening: state.opening,
   openSession,
   snoozeMenu: (button, target) => {
@@ -408,7 +427,11 @@ function render() {
   document.title = screen.title && screen.title !== 'Flightdeck' ? `${screen.title} · Flightdeck` : 'Flightdeck';
   content.replaceChildren(...[screen.band ?? null, el('div.wrap', { 'aria-busy': state.detail?.key !== r.key && r.api ? 'true' : null }, screen.body.flat().filter(Boolean))].filter(Boolean));
   content.menuTarget = screen.menu ?? null;
-  if (focused) content.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  // "Responder" goes away once the question is answered: the focus stays on its row.
+  if (focused) {
+    const row = focused.startsWith('answer:') ? `[data-key^="need:${CSS.escape(focused.slice(7))}"]` : null;
+    (content.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? (row && content.querySelector(row)))?.focus({ preventScroll: true });
+  }
   // How long a screen takes to build and lay out, for the render budget (50 ms with 40 roadmaps).
   content.offsetHeight;
   const ms = performance.now() - started;
@@ -446,7 +469,7 @@ window.addEventListener('hashchange', () => {
 
 // A click anywhere on a row follows its link, unless it was on a control of its own.
 content.addEventListener('click', (event) => {
-  if (closeOpen()) return;
+  if (closeOpen() || answerOpen()) return;
   if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, [role="menu"]')) return;
   const row = event.target.closest('[data-href]');
   if (row) go(row.dataset.href);
@@ -455,8 +478,8 @@ content.addEventListener('click', (event) => {
 const navigable = () => [...content.querySelectorAll('[data-nav]')].filter((n) => n.offsetParent !== null);
 
 document.addEventListener('keydown', (event) => {
-  // The close dialog handles its own keys.
-  if (closeOpen()) return;
+  // The close and answer dialogs handle their own keys.
+  if (closeOpen() || answerOpen()) return;
   const typing = event.target.closest?.('input, textarea');
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
     event.preventDefault();

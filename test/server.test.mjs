@@ -97,6 +97,21 @@ const good = ({ port, token }) => ({
   origin: `http://127.0.0.1:${port}`, 'x-flightdeck-token': token, 'content-type': 'application/json',
 });
 
+// The three routes of a question. Sent with anything but the right credentials, none of them may register or answer one.
+const ASKING = 'claude:acme-asked';
+const askRoutes = (question = { question: 'Which store?', options: [{ label: 'Acme' }, { label: 'Globex' }] }) => [
+  ['/api/ask', { session: ASKING, questions: [question] }],
+  ['/api/question', { id: ASKING }],
+  ['/api/answer', { ask: 'x', answers: [{ options: [0] }] }],
+];
+
+// Nothing was registered under ASKING: a credentialed read finds no question, and the board marks none.
+async function noQuestionWaits(server) {
+  const asked = await request(server.port, { method: 'POST', target: '/api/question', headers: good(server), body: { id: ASKING } });
+  assert.equal(asked.status, 404);
+  assert.ok(!(await read(server, '/api/board')).includes('"answerable":true'));
+}
+
 // A show sent as the page would is the first and only one the app's stream has had: nothing refused got through.
 async function onlyShows(server, app) {
   const answer = await request(server.port, { method: 'POST', target: '/api/show', headers: good(server), body: { task: 'last' } });
@@ -244,8 +259,13 @@ test('a request that names another host is refused and learns nothing, whatever 
       method: 'POST', target: '/api/show', body: { task: 'refused' }, headers: { ...good(server), host, origin: `http://${host}` },
     });
     assert.equal(shown.status, 403, host);
+    for (const [target, body] of askRoutes()) {
+      const answer = await request(port, { method: 'POST', target, body, headers: { ...good(server), host, origin: `http://${host}` } });
+      assert.equal(answer.status, 403, `${host} ${target}`);
+    }
   }
   assert.deepEqual(ws.opened, []);
+  await noQuestionWaits(server);
   await onlyShows(server, app);
   const absolute = await request(port, { target: 'http://evil.example/' });
   assert.equal(absolute.status, 403);
@@ -282,7 +302,7 @@ test('a write needs this origin and the token from the header, and writes nothin
     // A close, even a dry run, is refused like any other write (T-08).
     for (const [target, body] of [['/api/snooze', { id, mode: '1h' }], ['/api/pin', { id, pinned: true }],
       ['/api/close', { id, dryRun: false, plan: 'x' }], ['/api/close', { id, dryRun: true }], ['/api/open', session],
-      ['/api/show', { task: 'refused' }]]) {
+      ['/api/show', { task: 'refused' }], ...askRoutes()]) {
       const answer = await request(port, { method: 'POST', target: `${target}${query}`, headers, body });
       assert.equal(answer.status, 403, `${name} ${target}`);
     }
@@ -292,7 +312,12 @@ test('a write needs this origin and the token from the header, and writes nothin
   }
   assert.deepEqual(await stored(ws), { snoozes: 0, pins: 0 });
   assert.deepEqual(ws.opened, []);
+  await noQuestionWaits(server);
   await onlyShows(server, app);
+  // The routes of a question have no read at all.
+  for (const target of ['/api/ask', '/api/question', '/api/answer']) {
+    assert.equal((await request(port, { target, headers: good(server) })).status, 405, target);
+  }
   // A GET never writes, with every credential or none.
   assert.equal((await request(port, { target: '/api/snooze', headers: good(server) })).status, 404);
 
@@ -369,9 +394,13 @@ test('a connection that is not this user\'s gets neither the page nor a write, e
     assert.equal(pin.status, 403, name);
     const open = await request(server.port, { method: 'POST', target: '/api/open', headers: good(server), body: session });
     assert.equal(open.status, 403, name);
+    for (const [target, body] of askRoutes()) {
+      assert.equal((await request(server.port, { method: 'POST', target, headers: good(server), body })).status, 403, `${name} ${target}`);
+    }
   }
   assert.deepEqual(ws.opened, []);
   listing = () => line(last.remotePort, last.localPort);
+  await noQuestionWaits(server);
   const page = await request(server.port);
   assert.equal(page.status, 200);
   assert.ok(page.text.includes(server.token));

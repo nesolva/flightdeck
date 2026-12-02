@@ -69,6 +69,15 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .btn.w { width: var(--action-w); }
 .btn.wake { width: 88px; }
 
+/* a row that can be answered: "Responder" beside "Abrir sesión", and every row of the list gives that room */
+:root { --actions-w: calc(var(--action-w) * 2 + 8px); }
+.needs.asks .nrow { grid-template-columns: 150px minmax(0, 1fr) 150px 72px var(--actions-w); }
+.needs.asks .nrow > .btn { justify-self: end; }
+.acts2 { display: flex; gap: 8px; justify-content: flex-end; }
+.btn:disabled { cursor: default; opacity: .45; }
+.btn:disabled:hover { background: var(--line); }
+.btn.primary:disabled:hover { background: var(--accent-fill); }
+
 /* state words: colour only for status */
 .state { font-weight: 600; }
 .s-ask, .k-work, .st-prog { color: var(--accent-ink); }
@@ -283,6 +292,7 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cols, .rhead { grid-template-columns: minmax(0, 1fr); }
   .nrow { grid-template-columns: 130px minmax(0, 1fr) 56px var(--action-w); }
+  .needs.asks .nrow { grid-template-columns: 130px minmax(0, 1fr) 56px var(--actions-w); }
   .nrow .agent, .srow .agent { display: none; }
   .srow { grid-template-columns: 130px minmax(0, 1fr) 56px; }
 }
@@ -290,6 +300,7 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
   .cards, .cards.two { grid-template-columns: minmax(0, 1fr); }
   .searchbox { width: 140px; }
   .nrow { grid-template-columns: minmax(0, 1fr) var(--action-w); }
+  .needs.asks .nrow { grid-template-columns: minmax(0, 1fr) var(--actions-w); }
   .nrow .saying { grid-column: 1 / -1; }
   .nrow .age { display: none; }
   .qrow.question { grid-template-columns: minmax(0, 1fr) auto; }
@@ -344,3 +355,42 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
   .slide.snap .knob, .slide.snap .slabel { transition: none; }
 }
 @keyframes hint-glow { 50% { background: color-mix(in srgb, var(--red) 28%, transparent); } }
+
+/* Answering what Claude asked: the question is what the panel is for, so it is the heaviest thing in it. */
+.dlg.wide { width: min(560px, calc(100vw - 32px)); }
+.answer { padding-bottom: 0; }
+.answer form { display: block; }
+fieldset.q { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.q + fieldset.q { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+/* floated, so a rule above the next question is a whole line and not one broken around its title */
+fieldset.q legend { float: left; width: 100%; padding: 0; font-size: var(--text-h2); font-weight: 600; line-height: 1.4; margin-bottom: 8px; overflow-wrap: anywhere; }
+fieldset.q legend + * { clear: both; }
+.qtag { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--line); color: var(--ink2); font-size: var(--text-meta); font-weight: 500; white-space: nowrap; }
+.qhint { margin: -4px 0 6px; color: var(--ink2); font-size: var(--text-meta); }
+.opt { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; margin: 0 -10px; border-radius: var(--r-row-fill); cursor: pointer; }
+.opt:hover { background: var(--hover); }
+.opt:has(input:checked) { background: var(--accent-soft); }
+.opt input[type="radio"], .opt input[type="checkbox"] { margin: 3px 0 0; accent-color: var(--accent-fill); }
+.otxt { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.olabel { font-weight: 500; }
+.odesc { color: var(--ink2); font-size: var(--text-meta); }
+.preview { display: none; margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--line); font-family: var(--mono); font-size: var(--text-mono);
+  white-space: pre-wrap; max-height: 140px; overflow: auto; }
+.opt:has(input:checked) .preview, .opt:focus-within .preview { display: block; }
+.opt.other { cursor: default; align-items: center; }
+.opt.other input[type="radio"], .opt.other input[type="checkbox"] { margin: 0; }
+.otext { width: 100%; height: var(--control); padding: 0 10px; border: 0; border-radius: var(--r-control); background: var(--line); color: var(--ink); font: inherit; }
+.otext::placeholder { color: var(--ink2); }
+.opt.other:has(input[data-other]:checked) .otext { background: var(--raised); box-shadow: 0 0 0 1px var(--accent-fill); }
+.dlg.wide { scroll-padding-bottom: 72px; }
+.afoot { z-index: 2; flex-wrap: wrap; position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; margin-top: 12px; padding: 12px 0 16px; background: var(--raised); }
+.sendbtn { min-width: var(--action-w); }
+.anote { margin: 8px 0 0; }
+.afoot .anote { flex-basis: 100%; margin: 0 0 8px; }
+.anote:empty { display: none; }
+.anote.fail { color: var(--red); }
+.astate { margin: 4px 0 6px; font-size: 17px; font-weight: 600; }
+.answer .btn.full { margin-top: 18px; }
+/* the first lines of a question, ahead of opening it */
+.peek { position: fixed; z-index: 25; max-width: 320px; padding: 8px 12px; background: var(--raised); border-radius: var(--r-pop); box-shadow: var(--shadow-pop);
+  font-size: var(--text-meta); line-height: 1.45; pointer-events: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }

@@ -279,6 +279,68 @@ test('install only adds, changes nothing the second time, and --remove gives the
   assert.deepEqual({ claude: t.read('claude'), cursor: t.read('cursor') }, original);
 });
 
+const ASK_GROUP = (paths) => ({
+  matcher: 'AskUserQuestion',
+  hooks: [{ type: 'command', command: `'${paths.node}' '${paths.script}' hook claude ask 2>/dev/null || true`, timeout: 86400 }],
+});
+
+test('the ask hook is its own group in PermissionRequest, from nothing and from an install without it', async () => {
+  const t = toolFiles();
+  const paths = { node: '/opt/node/bin/node', script: '/opt/fdeck/bin/deck.mjs' };
+  const apply = () => planInstall(t.env, { paths }).filter((plan) => plan.changed).map(writeSettings);
+
+  // What the previous release wrote: one status group, and a group of someone else's around it.
+  const before = structuredClone(OWN.claude);
+  before.hooks.PermissionRequest = [
+    { hooks: [{ type: 'command', command: 'theirs-first.sh' }] },
+    { hooks: [{ type: 'command', command: hookCommand('claude', 'PermissionRequest', paths), timeout: 5 }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: 'theirs-last.sh' }] },
+  ];
+  write(t.files.claude, before);
+  apply();
+  const upgraded = JSON.parse(t.read('claude'));
+  assert.deepEqual(upgraded.hooks.PermissionRequest.slice(0, 3), before.hooks.PermissionRequest);
+  assert.deepEqual(upgraded.hooks.PermissionRequest[3], ASK_GROUP(paths));
+  assert.equal(upgraded.hooks.PermissionRequest.length, 4);
+  assert.deepEqual(upgraded.hooks.PreToolUse, before.hooks.PreToolUse);
+  assert.deepEqual(upgraded.hooks.Stop[0], before.hooks.Stop[0]);
+
+  const settled = t.read('claude');
+  assert.deepEqual(apply(), [], 'a second run writes nothing');
+  assert.equal(t.read('claude'), settled);
+
+  // Taking ours out leaves the other groups of the same event exactly where they were.
+  await fdeck(t.env, t.dir, 'install', '--remove');
+  assert.deepEqual(JSON.parse(t.read('claude')).hooks.PermissionRequest, [before.hooks.PermissionRequest[0], before.hooks.PermissionRequest[2]]);
+
+  // From nothing: the same two groups of ours, and nothing else is added.
+  const fresh = toolFiles();
+  write(fresh.files.claude, {});
+  planInstall(fresh.env, { paths }).forEach(writeSettings);
+  const groups = JSON.parse(fresh.read('claude')).hooks.PermissionRequest;
+  assert.deepEqual(groups.map((group) => group.matcher), [undefined, 'AskUserQuestion']);
+  assert.deepEqual(groups[1], ASK_GROUP(paths));
+  assert.match(groups[0].hooks[0].command, /hook claude PermissionRequest >\/dev\/null 2>&1 \|\| true$/);
+});
+
+test('the ask hook follows a new node path, is taken out by --remove, and a dry run writes nothing', async () => {
+  const t = toolFiles();
+  const original = t.read('claude');
+  const dry = await fdeck(t.env, t.dir, 'install', '--dry-run');
+  assert.ok(dry.lines.some((line) => line.startsWith('+') && line.includes('hook claude ask')));
+  assert.equal(t.read('claude'), original);
+
+  const apply = (paths) => planInstall(t.env, { paths }).filter((plan) => plan.changed).forEach(writeSettings);
+  apply({ node: '/old/node', script: '/opt/fdeck/bin/deck.mjs' });
+  apply({ node: '/new/node', script: '/opt/fdeck/bin/deck.mjs' });
+  const after = t.read('claude');
+  assert.doesNotMatch(after, /\/old\/node/);
+  assert.equal(after.match(/hook claude ask /g).length, 1);
+
+  await fdeck(t.env, t.dir, 'install', '--remove');
+  assert.equal(t.read('claude'), original);
+});
+
 test('--remove deletes only a file the install created, and only while nothing else is in it', async () => {
   const t = toolFiles();
   await fdeck(t.env, t.dir, 'install');

@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0
+
+Answer Claude's questions from Flightdeck.
+
+### Before you upgrade
+
+- **Run `fdeck install` again.** It adds one more hook to `~/.claude/settings.json`, the one that carries your answer
+  to Claude. Without it, **Responder** doesn't appear. Your own hooks stay as they are, and `fdeck install --remove`
+  takes the new one out with the rest.
+- A Claude Code session that was already open when you install takes the hook too: you don't need to restart it.
+- The hooks used to print nothing at all. The new one prints, when you answer in Flightdeck, the answer you gave.
+  Everything else about them is the same.
+
+### Answer from the app
+
+- When Claude asks a question with options, its row on the board has **Responder** beside **Abrir sesión**. The panel
+  shows all the questions and their options, lets you write your own answer under **Otra respuesta**, and sends them
+  all with one **Enviar**. Hovering or focusing the button shows the first line of the question.
+- Claude takes the answer as if you had picked it in its own window. The first answer wins: if you answer or stop the
+  session in Claude, the row loses the button and the panel says the question is gone.
+- Permission requests, plans, turns that end with a question in their text, and Cursor sessions aren't answerable from
+  Flightdeck. They keep **Abrir sesión**.
+- The question lives in memory, in the hook and in the daemon, while it waits. It is not saved anywhere. Without the
+  daemon running, nothing changes: Claude asks as it always did.
+
 ## 0.2.1
 
 - Spotlight and the Apps view could list Flightdeck twice: the installed app and the copy inside the npm package. The
