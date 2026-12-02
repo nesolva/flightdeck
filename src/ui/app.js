@@ -378,8 +378,17 @@ function titleBar(r, screen) {
   snoozedButton.textContent = `${snoozed} ${snoozed === 1 ? 'pospuesto' : 'pospuestos'}`;
   const count = activeCount(state.filters);
   filterButton.replaceChildren(...['Filtrar', count ? el('span.c', { 'aria-label': `${count} activos` }, String(count)) : null].filter(Boolean));
-  titleRight.replaceChildren(...(r.kind === 'settings' ? []
-    : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, gearLink].filter(Boolean)));
+  placeChildren(titleRight, r.kind === 'settings' ? []
+    : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, gearLink].filter(Boolean));
+}
+
+// Puts these controls in this order, moving only the ones out of place. replaceChildren would
+// take the search box out and back on every render, and a node taken out loses the focus: one letter per click.
+function placeChildren(parent, nodes) {
+  for (const child of [...parent.children]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, i) => {
+    if (parent.children[i] !== node) parent.insertBefore(node, parent.children[i] ?? null);
+  });
 }
 
 function screenFor(r) {

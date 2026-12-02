@@ -56,6 +56,33 @@ test('a deep link with a bare task id renders the task', async ({ page }) => {
   await expect(page).toHaveURL(/#\/t\/[0-9a-f]{16}\.T-02$/);
 });
 
+test('search: a whole query typed without clicking again, its tokens filter the board', async ({ page }) => {
+  await page.goto(board.url);
+  const card = (name) => page.getByRole('link', { name: new RegExp(name) });
+  await expect(card('Legacy cleanup')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Buscar' });
+
+  // Each letter re-renders the board; the box keeps the focus and every letter lands.
+  await page.keyboard.press('/');
+  await page.keyboard.type('cleanup');
+  await expect(search).toHaveValue('cleanup');
+  await expect(search).toBeFocused();
+  await expect(card('Legacy cleanup')).toBeVisible();
+  await expect(card('Checkout v2')).toBeHidden();
+
+  // The caret stays where it was: a token typed at the start goes in front of the word, and it filters.
+  await page.keyboard.press('Home');
+  await page.keyboard.type('proyecto:acme ');
+  await expect(search).toHaveValue('proyecto:acme cleanup');
+  await expect(search).toBeFocused();
+  await expect(card('Legacy cleanup')).toBeHidden();
+
+  // Escape clears it and the whole board is back.
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(card('Checkout v2')).toBeVisible();
+});
+
 test('snoozing from the context menu hides the item', async ({ page }) => {
   await page.goto(board.url);
   const row = needsRow(page, 'T-02 Pay endpoint');
