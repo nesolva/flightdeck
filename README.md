@@ -32,7 +32,7 @@ npm i -g @nesolva/flightdeck && fdeck install && fdeck daemon install
   `fdeck install --dry-run` shows the changes first.
 
   Besides the hooks that report a session's state, it adds one for Claude's questions, in its own group. With
-  `--dry-run`, that group looks like this (the paths are the ones you installed with):
+  `--dry-run`, that group looks like this, among other fields (the paths are the ones you installed with):
 
   ```json
   {
@@ -40,8 +40,7 @@ npm i -g @nesolva/flightdeck && fdeck install && fdeck daemon install
     "hooks": [
       {
         "type": "command",
-        "command": "'/usr/local/bin/node' '/usr/local/lib/node_modules/@nesolva/flightdeck/bin/deck.mjs' hook claude ask 2>/dev/null || true",
-        "timeout": 86400
+        "command": "'/usr/local/bin/node' '/usr/local/lib/node_modules/@nesolva/flightdeck/bin/deck.mjs' hook claude ask 2>/dev/null || true"
       }
     ]
   }
