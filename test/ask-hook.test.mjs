@@ -9,6 +9,8 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { writeOut } from '../src/hooks/ask.mjs';
+import { askCommand } from '../src/hooks/install.mjs';
 import { runHook } from '../src/hooks/run.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/deck.mjs', import.meta.url));
@@ -144,6 +146,11 @@ test('the hook stays silent, exits 0 and prints nothing when it has no answer to
       setTimeout(() => res.socket.destroy(), 10);
     },
     'dropped before any answer': (res) => res.socket.destroy(),
+    'a whole answer on a cut connection': (res) => {
+      res.writeHead(200, { 'content-length': '500' });
+      res.write(JSON.stringify({ answers: fits }));
+      setTimeout(() => res.socket.destroy(), 10);
+    },
     'index out of range': json(200, { answers: [{ options: [2] }, { options: [1] }] }),
     'negative index': json(200, { answers: [{ options: [-1] }, { options: [1] }] }),
     'index is not a number': json(200, { answers: [{ options: ['0'] }, { options: [1] }] }),
@@ -204,20 +211,63 @@ test('the hook does not linger: it leaves at once without a daemon, and with SIG
   assert.deepEqual([refused.code, refused.stdout, refused.stderr], [0, '', '']);
   assert.ok(Date.now() - started < 1000, `took ${Date.now() - started} ms`);
 
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
+    const home = tempHome();
+    let reached;
+    const arrived = new Promise((resolve) => (reached = resolve));
+    const server = await fakeServer((res, entry) => reached(entry));
+    withServer(home, server);
+    let child;
+    const result = spawnHook(home, payload(), { onSpawn: (spawned) => (child = spawned) });
+    const entry = await arrived;
+    assert.equal(entry.gone, false);
+    child.kill(signal);
+    const done = await result;
+    assert.deepEqual([done.code, done.stdout, done.stderr], [0, '', ''], signal);
+    await cut(entry, signal);
+  }
+});
+
+const cut = async (entry, what, ms = 1000) => {
+  for (let waited = 0; waited < ms && !entry.gone; waited += 20) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(entry.gone, true, `the connection to the server was cut (${what})`);
+};
+
+// Claude runs the command as installed, through a shell. Stopping only that shell still ends the wait.
+test('the hook does not outlive the shell that runs it', async () => {
   const home = tempHome();
   let reached;
   const arrived = new Promise((resolve) => (reached = resolve));
-  const server = await fakeServer((res, entry) => reached(entry));
-  withServer(home, server);
-  let child;
-  const result = spawnHook(home, payload(), { onSpawn: (spawned) => (child = spawned) });
+  withServer(home, await fakeServer((res, entry) => reached(entry)));
+  const shell = spawn('/bin/sh', ['-c', askCommand({ node: process.execPath, script: BIN })], {
+    env: { ...process.env, FLIGHTDECK_HOME: home }, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  let stdout = '';
+  shell.stdout.on('data', (chunk) => (stdout += chunk));
+  shell.stdin.end(JSON.stringify(payload()));
   const entry = await arrived;
-  assert.equal(entry.gone, false);
-  child.kill('SIGTERM');
-  const done = await result;
-  assert.deepEqual([done.code, done.stdout, done.stderr], [0, '', '']);
-  for (let tries = 0; tries < 50 && !entry.gone; tries++) await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(entry.gone, true, 'the connection to the server was cut');
+  const exited = new Promise((resolve) => shell.on('exit', resolve));
+  shell.kill('SIGKILL');
+  await exited;
+  await cut(entry, 'shell killed', 3000);
+  assert.equal(stdout, '');
+});
+
+test('an answer that cannot be written in time is not written whole, and the hook goes on', () => {
+  const again = () => Object.assign(new Error('again'), { code: 'EAGAIN' });
+  const taken = [];
+  let calls = 0;
+  // A pipe that takes part of the text, asks to wait, then takes the rest.
+  writeOut('{"a":1}', 1, { write: (fd, bytes, from) => {
+    calls += 1;
+    if (calls === 2) throw again();
+    const part = bytes.subarray(from, calls === 1 ? from + 3 : undefined);
+    taken.push(part.toString());
+    return part.length;
+  } });
+  assert.equal(taken.join(''), '{"a":1}');
+  // A pipe nobody reads: it gives up instead of trying for ever.
+  assert.throws(() => writeOut('{"a":1}', 1, { write: () => { throw again(); }, deadlineMs: 50 }), { code: 'EAGAIN' });
 });
 
 test('the hook keeps no text: the question reaches neither the log nor the disk', async () => {

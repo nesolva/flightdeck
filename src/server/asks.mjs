@@ -3,6 +3,8 @@
 import { randomBytes } from 'node:crypto';
 
 export const MAX_ASKS = 16;
+// How long a question waits for its session to be on the board. One that is not there cannot be answered from it.
+export const MISSING_MS = 10_000;
 export const MAX_QUESTIONS = 4;
 export const MAX_OPTIONS = 8;
 export const QUESTION_BYTES = 8 * 1024;
@@ -118,13 +120,22 @@ export function createAsks({ now = Date.now, newId = () => randomBytes(16).toStr
     releaseAll() {
       [...open.values()].forEach((ask) => finish(ask, 204));
     },
-    // The session's record moved on since the question was asked, and is not asking now. `sessions` are
-    // `{ id, state, reason, lastEvent }`. A question whose session is not there stays: its connection ends it.
+    // Lets a question go when the session's record moved on since it was asked and is not waiting on a question now,
+    // or when the session has not been on the board for MISSING_MS. `sessions` are
+    // `{ id, state, reason, pending, lastEvent }`.
     reconcile(sessions) {
+      const at = now();
       for (const ask of [...open.values()]) {
         const session = sessions.find((s) => s.id === ask.session);
-        const moved = session && Date.parse(session.lastEvent) > ask.at;
-        if (moved && !(session.state === 'waiting' && session.reason === 'asked')) finish(ask, 204);
+        if (!session) {
+          ask.missing ??= at;
+          if (at - ask.missing >= MISSING_MS) finish(ask, 204);
+          continue;
+        }
+        ask.missing = null;
+        const moved = Date.parse(session.lastEvent) > ask.at;
+        const asking = session.state === 'waiting' && session.reason === 'asked' && session.pending === true;
+        if (moved && !asking) finish(ask, 204);
       }
     },
     size: () => open.size,

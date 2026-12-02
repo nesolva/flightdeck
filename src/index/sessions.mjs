@@ -138,6 +138,8 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
         desktopId: desktopId(record),
         state,
         reason: state === 'waiting' ? reason : null,
+        // The turn is still open on a question or an approval. It stays inside: `sessionObject` takes it out.
+        pending: Boolean(row.pending),
         since: row.since,
         lastEvent: row.last_event,
         cwd: row.cwd,

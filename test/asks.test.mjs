@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
-import { createAsks, questionsOf } from '../src/server/asks.mjs';
+import { MAX_ASKS, MISSING_MS, createAsks, questionsOf } from '../src/server/asks.mjs';
 
 const temps = [];
 const daemons = [];
@@ -106,30 +106,44 @@ test('an old ask id of the same session does not answer the new question', () =>
 });
 
 test('an ask is released when the session record moves on, and not by the permission request of the same question', () => {
-  const record = (state, reason, ms) => ({ id: SESSION, state, reason, lastEvent: new Date(ms).toISOString() });
+  const record = (state, reason, ms, pending = false) => ({ id: SESSION, state, reason, pending, lastEvent: new Date(ms).toISOString() });
   // The permission request lands before the question, after it, or both ways round: the question stays.
   for (const requestAt of [900, 1500]) {
     const { asks, add, settled, tick } = bench();
     add();
     tick(1);
-    asks.reconcile([record('waiting', 'asked', requestAt)]);
+    asks.reconcile([record('waiting', 'asked', requestAt, true)]);
     assert.deepEqual(settled, [], `permission request at ${requestAt}`);
     assert.equal(asks.has(SESSION), true);
   }
-  // Answered in the app, interrupted, or ended: the record moved on and is not asking.
-  for (const [state, reason] of [['working', null], ['permission', null], ['waiting', 'idle'], ['waiting', 'done'], ['ended', null]]) {
+  // Answered in the app, interrupted, ended, or a turn that ended asking in its text: the record moved on and is not
+  // asking this question.
+  for (const [state, reason] of [['working', null], ['permission', null], ['waiting', 'idle'], ['waiting', 'done'], ['ended', null], ['waiting', 'asked']]) {
     const { asks, add, settled } = bench();
     add();
     asks.reconcile([record(state, reason, 2000)]);
     assert.deepEqual(settled, [[204, undefined]], `${state} ${reason}`);
     assert.equal(asks.has(SESSION), false);
   }
-  // An older record, another session, or none: nothing moved that this question can tell.
-  const { asks, add, settled } = bench();
+  // An older record, or another session: nothing moved that this question can tell.
+  const { asks, add, settled, tick } = bench();
   add();
   asks.reconcile([record('working', null, 500), { ...record('working', null, 5000), id: 'claude:acme-other' }]);
-  asks.reconcile([]);
   assert.deepEqual(settled, []);
+  // A session that is not on the board cannot be answered from it: after a while its question goes back to Claude,
+  // and one that shows up again in time starts over.
+  asks.reconcile([]);
+  tick(MISSING_MS - 1);
+  asks.reconcile([]);
+  assert.deepEqual(settled, [], 'missing for a moment');
+  asks.reconcile([record('waiting', 'asked', 900, true)]);
+  asks.reconcile([]);
+  tick(MISSING_MS - 1);
+  asks.reconcile([]);
+  assert.deepEqual(settled, [], 'back in time');
+  tick(1);
+  asks.reconcile([]);
+  assert.deepEqual(settled, [[204, undefined]]);
 });
 
 // ---- Through the daemon's server, with its own data folder ----
@@ -250,8 +264,9 @@ test('an answered once question is 404 over the server, a bad answer is 400 and 
   assert.equal((await post(server, '/api/question', { id: SESSION }).done).status, 404);
 });
 
+// Without `run()` nothing watches the session files: the waiting question reads them itself.
 test('an ask is released over the server when the session moves on, not by the permission request of the same question', async () => {
-  const { server, record } = await setup();
+  const { server, record } = await setup({ run: false });
   const held = post(server, '/api/ask', { session: SESSION, questions: QUESTIONS });
   await until(() => answerable(server), 'the question to show');
   // The permission request of this very question comes later: still asking.
@@ -259,20 +274,59 @@ test('an ask is released over the server when the session moves on, not by the p
   const requested = record('waiting', 'asked', true);
   await until(async () => (await board(server)).loose.find((s) => s.id === SESSION)?.since === requested, 'the record to be read');
   assert.equal(await answerable(server), true);
-  // The user answers in the app: the turn goes on.
+  // The user answers in Claude, and the turn ends with a question in its text: a newer record, not this question.
   await new Promise((resolve) => setTimeout(resolve, 20));
-  record('working', null, false);
+  record('waiting', 'asked', false);
   assert.deepEqual(await within(held.done, 5000, 'the release'), { status: 204, json: null });
   assert.equal(await answerable(server), false);
+});
+
+test('a new question of a session replaces its old one, and with every place taken a question is refused', async () => {
+  const { server } = await setup({ run: false });
+  const read = async (id) => {
+    const r = await post(server, '/api/question', { id }).done;
+    return r.status === 200 && r.json.ask;
+  };
+  const first = post(server, '/api/ask', { session: SESSION, questions: QUESTIONS });
+  const firstId = await until(() => read(SESSION), 'the first question');
+  const second = post(server, '/api/ask', { session: SESSION, questions: QUESTIONS }, { abort: true });
+  assert.deepEqual(await within(first.done, 2000, 'the first to be let go'), { status: 204, json: null });
+  const secondId = await until(async () => (await read(SESSION)) !== firstId && read(SESSION), 'the second question');
+  assert.notEqual(secondId, firstId);
+
+  const others = Array.from({ length: MAX_ASKS - 1 }, (_, i) => `claude:acme-f${i}`);
+  const held = others.map((session) => post(server, '/api/ask', { session, questions: QUESTIONS }, { abort: true }));
+  await until(async () => (await Promise.all(others.map(read))).every(Boolean), 'every place taken');
+  const refused = await post(server, '/api/ask', { session: 'claude:acme-late', questions: QUESTIONS }).done;
+  assert.equal(refused.status, 503);
+  assert.equal(await read('claude:acme-late'), false);
+  // The one that was there keeps its question.
+  assert.equal(await read(SESSION), secondId);
+  [second, ...held].forEach((each) => each.cut());
+});
+
+test('a question may be larger than any other request, up to a limit of its own', async () => {
+  const { server } = await setup({ run: false });
+  const padded = (bytes) => ({ session: SESSION, questions: QUESTIONS, pad: 'x'.repeat(bytes) });
+  const tooLarge = await post(server, '/api/ask', padded(48 * 1024), { abort: true }).done;
+  assert.equal(tooLarge.status, 413);
+  assert.equal((await post(server, '/api/question', { id: SESSION }).done).status, 404, 'nothing was kept');
+  assert.equal((await post(server, '/api/question', { id: SESSION, pad: 'x'.repeat(12 * 1024) }).done).status, 413);
+  const held = post(server, '/api/ask', padded(12 * 1024), { abort: true });
+  await until(async () => (await post(server, '/api/question', { id: SESSION }).done).status === 200, 'the question to be kept');
+  held.cut();
 });
 
 test('when the hook goes away its question leaves the board, and stopping the server with one open ends it', async () => {
   const { server, daemon } = await setup({ run: false });
   const first = post(server, '/api/ask', { session: SESSION, questions: QUESTIONS }, { abort: true });
   await until(() => answerable(server), 'the question to show');
+  const { json } = await post(server, '/api/question', { id: SESSION }).done;
   first.cut();
   await until(async () => (await answerable(server)) === false, 'the question to leave the board');
   assert.equal((await post(server, '/api/question', { id: SESSION }).done).status, 404);
+  // An answer sent after that reaches nobody, and says so.
+  assert.equal((await post(server, '/api/answer', { ask: json.ask, answers: [{ options: [0] }, { options: [0] }] }).done).status, 404);
 
   const second = post(server, '/api/ask', { session: SESSION, questions: QUESTIONS });
   await until(() => answerable(server), 'the question to show again');
@@ -320,6 +374,8 @@ test('a session is answerable on the board without a word of the question, and t
   assert.equal(item.answerable, true);
   assert.deepEqual([await cli('waiting', '--json'), await cli('sessions', '--json')], before);
   assert.ok(!before.join('').includes('answerable'));
+  // What the server reads to let a question go stays inside, on the board too.
+  assert.ok(![...before, text].join('').includes('"pending"'));
   const { json } = await post(server, '/api/question', { id: SESSION }).done;
   await post(server, '/api/answer', { ask: json.ask, answers: [{ options: [0] }, { options: [1] }] }).done;
   await held.done;

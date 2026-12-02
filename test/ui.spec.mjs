@@ -493,7 +493,7 @@ test.describe('answer from the app', () => {
     await group(page, /retry window/).getByRole('radio', { name: /^24 hours/ }).check();
     await group(page, /tax lines/).getByRole('checkbox', { name: /^Invoices/ }).check();
     await group(page, /tax lines/).getByRole('checkbox', { name: /^Credit notes/ }).check();
-    await group(page, /retry job/).locator('input.otext').fill('In a cron job');
+    await group(page, /retry job/).locator('.otext').fill('In a cron job');
   }
 
   test('answers a question: a simple, a multiple and an other answer in one send, and Enviar waits for each', async ({ page }) => {
@@ -509,12 +509,16 @@ test.describe('answer from the app', () => {
     // "Otra respuesta" chosen with nothing written is no answer; writing it is choosing it.
     await group(page, /retry job/).locator('input[data-other]').check();
     await expect(send).toBeDisabled();
-    await group(page, /retry job/).locator('input.otext').fill('In a cron job');
+    // An answer of its own can take more than one line: Enter starts the next one and sends nothing.
+    await group(page, /retry job/).locator('.otext').fill('In a cron job');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('run nightly');
     await expect(send).toBeEnabled();
+    await expect(dialog(page)).not.toContainText('Respuesta enviada');
     await group(page, /tax lines/).getByRole('checkbox', { name: /^Credit notes/ }).check();
     await send.click();
 
-    expect(await asked.done).toEqual({ status: 200, body: { answers: [{ options: [0] }, { options: [0, 2] }, { options: [], other: 'In a cron job' }] } });
+    expect(await asked.done).toEqual({ status: 200, body: { answers: [{ options: [0] }, { options: [0, 2] }, { options: [], other: 'In a cron job\nrun nightly' }] } });
     await expect(dialog(page)).toContainText('Respuesta enviada');
     // Handed over, not read: the words do not say Claude took it.
     await expect(dialog(page)).not.toContainText(/tomó|recibió|leyó/);
@@ -556,7 +560,7 @@ test.describe('answer from the app', () => {
     await expect(dialog(page).getByRole('alert')).toContainText('No se pudo enviar');
     await expect(group(page, /retry window/).getByRole('radio', { name: /^24 hours/ })).toBeChecked();
     await expect(group(page, /tax lines/).getByRole('checkbox', { name: /^Credit notes/ })).toBeChecked();
-    await expect(group(page, /retry job/).locator('input.otext')).toHaveValue('In a cron job');
+    await expect(group(page, /retry job/).locator('.otext')).toHaveValue('In a cron job');
     await expect(send).toBeEnabled();
 
     await page.unroute('**/api/answer');
@@ -589,6 +593,7 @@ test.describe('answer from the app', () => {
     await ask(page);
     const button = row(page).getByRole('button', { name: 'Responder' });
     await button.focus();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(group(page, /retry window/)).toBeVisible();
     // The first choice has the focus; Escape closes with nothing sent and the focus returns to the button.
@@ -596,6 +601,8 @@ test.describe('answer from the app', () => {
     await page.keyboard.press('Escape');
     await expect(dialog(page)).toHaveCount(0);
     await expect(button).toBeFocused();
+    // Coming back from the panel is not a new look at the question.
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
 
     await page.keyboard.press('Enter');
     await expect(dialog(page).getByRole('radio').first()).toBeFocused();
@@ -645,5 +652,12 @@ test.describe('answer from the app', () => {
     await button.focus();
     await expect(page.getByRole('tooltip')).toHaveCount(1);
     await expect(dialog(page)).toHaveCount(0);
+    // Answered in Claude while the pointer rests on it: the button goes, and the question's text with it.
+    await button.evaluate((node) => node.blur());
+    await button.hover();
+    await expect(page.getByRole('tooltip')).toHaveCount(1);
+    asked.abort();
+    await expect(page.getByRole('button', { name: 'Responder' })).toHaveCount(0);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
   });
 });

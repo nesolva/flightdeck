@@ -130,7 +130,7 @@ row, or pressing Enter on it, still opens the detail.
 
 When Claude Code stops to ask you a question with options, the board's row for that session has **Responder** next to
 **Abrir sesión**. It opens a panel with every question that Claude asked, its options, an **Otra respuesta** field for
-your own words, and one **Enviar**. Hovering or focusing the button shows the first line of the question first.
+your own words (Enter starts a new line, ⌘↩ sends), and one **Enviar**. Hovering or focusing the button shows the first line of the question first.
 **Abrir sesión** stays the main button.
 
 - You can answer questions with options, one or several at once, with one choice or several. You can't answer

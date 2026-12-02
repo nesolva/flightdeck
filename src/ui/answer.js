@@ -21,7 +21,7 @@ function collect(form) {
   for (const group of form.querySelectorAll('fieldset.q')) {
     const options = [...group.querySelectorAll('input[data-index]:checked')].map((box) => Number(box.dataset.index));
     const box = group.querySelector('input[data-other]');
-    const text = group.querySelector('input.otext').value.trim();
+    const text = group.querySelector('.otext').value.trim();
     const other = box.checked && text ? text : null;
     const multiple = group.dataset.multiple === '1';
     const count = options.length + (other ? 1 : 0);
@@ -42,13 +42,19 @@ function questionBlock(question, at) {
   const multiple = question.multiSelect;
   const name = `q${at}`;
   const other = el('input', { type: multiple ? 'checkbox' : 'radio', name, 'data-other': '' });
-  const text = el('input.otext', { type: 'text', maxlength: OTHER_MAX, spellcheck: 'false', autocomplete: 'off', placeholder: OTHER, 'aria-label': OTHER });
+  // More than one line: Enter starts a new one, and ⌘ or Ctrl with Enter sends.
+  const text = el('textarea.otext', { rows: 1, maxlength: OTHER_MAX, spellcheck: 'false', autocomplete: 'off', placeholder: OTHER, 'aria-label': OTHER });
   // Writing the answer is choosing it.
   text.addEventListener('input', () => {
     if (text.value.trim() && !other.checked) {
       other.checked = true;
       other.dispatchEvent(new Event('change', { bubbles: true }));
     }
+  });
+  text.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    text.form?.requestSubmit();
   });
   return el('fieldset.q', { 'data-multiple': multiple ? '1' : '0' },
     el('legend', question.question, question.header ? el('span.qtag', question.header) : null),
@@ -87,11 +93,8 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
       dialog.remove();
       document.body.classList.remove('dialog-open');
       open = null;
-      for (const key of returnKeys) {
-        const node = document.querySelector(`[data-key="${CSS.escape(key)}"]`);
-        if (node) return node.focus({ preventScroll: true });
-      }
-      if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
+      const node = returnKeys.map((key) => document.querySelector(`[data-key="${CSS.escape(key)}"]`)).find(Boolean);
+      focusQuietly(node ?? (returnTo?.isConnected ? returnTo : null));
     },
   };
 
@@ -99,7 +102,7 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
     event.stopPropagation();
     if (event.key === 'Escape') return dismissAnswer();
     if (event.key !== 'Tab') return;
-    const stops = [...dialog.querySelectorAll('button, input, [tabindex="0"]')].filter((n) => !n.disabled && n.offsetParent !== null);
+    const stops = [...dialog.querySelectorAll('button, input, textarea, [tabindex="0"]')].filter((n) => !n.disabled && n.offsetParent !== null);
     if (!stops.length) return;
     const [first, last] = [stops[0], stops.at(-1)];
     if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
@@ -212,17 +215,39 @@ export function syncAnswer(answerable) {
 const PEEK_MS = 5000;
 const seen = new Map(); // session -> { at, text }
 let peekNode = null;
+let peekButton = null;
 let peeking = null;
+let returning = false;
+
+// A focus the page gives back, after the panel or a re-render, is not a new look at the question: no peek.
+export function focusQuietly(node) {
+  returning = true;
+  try {
+    node?.focus({ preventScroll: true });
+  } finally {
+    returning = false;
+  }
+}
 
 export function hidePeek() {
   peeking = null;
   peekNode?.remove();
   peekNode = null;
+  peekButton = null;
   document.querySelectorAll('[aria-describedby="answer-peek"]').forEach((n) => n.removeAttribute('aria-describedby'));
+}
+
+// The page was rebuilt under the peek: it moves to the same session's new button, or goes when there is none.
+export function settlePeek(root) {
+  if (!peekButton || peekButton.isConnected) return;
+  const again = root.querySelector(`[data-key="${CSS.escape(peekButton.dataset.key ?? '')}"]`);
+  if (again) showPeek(again, peekNode.textContent);
+  else hidePeek();
 }
 
 function showPeek(button, text) {
   peekNode?.remove();
+  peekButton = button;
   peekNode = el('div.peek', { id: 'answer-peek', role: 'tooltip' }, text);
   document.body.append(peekNode);
   const box = button.getBoundingClientRect();
@@ -233,7 +258,7 @@ function showPeek(button, text) {
 }
 
 export async function peekAnswer(session, button) {
-  if (open) return;
+  if (open || returning) return;
   const mine = (peeking = { session });
   let known = seen.get(session);
   if (!known || Date.now() - known.at > PEEK_MS) {
