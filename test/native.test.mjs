@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const dir = fileURLToPath(new URL('../native/app/', import.meta.url));
-const bundle = fileURLToPath(new URL('../vendor/darwin/Flightdeck.app/Contents/', import.meta.url));
+const bundle = fileURLToPath(new URL('../vendor/darwin.noindex/Flightdeck.app/Contents/', import.meta.url));
 
 test('the committed app was built from the source next to it', () => {
   const recorded = fs.readFileSync(`${dir}SOURCE.sha256`, 'utf8').trim().split('\n')
@@ -20,4 +20,11 @@ test('the committed app was built from the source next to it', () => {
     assert.ok(fs.readFileSync(dir + source).equals(fs.readFileSync(bundle + built)),
       `${built} in the app is not native/app/${source}: run native/app/build.sh`);
   }
+});
+
+test('the shipped app sits in a folder that Spotlight skips, so only the installed one is found', () => {
+  const root = fileURLToPath(new URL('../vendor/', import.meta.url));
+  const apps = fs.readdirSync(root, { recursive: true }).map(String).filter((file) => file.endsWith('.app'));
+  assert.equal(apps.length, 1);
+  assert.match(apps[0], /\.noindex\//);
 });
