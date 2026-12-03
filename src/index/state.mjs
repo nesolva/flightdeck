@@ -1,10 +1,9 @@
 // Roadmap states. Computed when read, since `stuck` depends on the current time.
 import { needsYou, waitsOnRow } from './needs-you.mjs';
-
-const CLOSED = new Set(['merged', 'dropped', 'cancelled']);
+import { CLOSED } from './parse.mjs';
 const DAY = 24 * 60 * 60 * 1000;
 
-export const STATE_ORDER = ['needs you', 'stuck', 'in flight', 'unparsed', 'unknown', 'idle', 'done'];
+export const STATE_ORDER = ['needs you', 'stuck', 'in flight', 'unparsed', 'unknown', 'idle', 'replaced', 'done'];
 
 // The latest change to its files, its pull requests or its sessions.
 export function lastChange(roadmap) {
@@ -14,6 +13,8 @@ export function lastChange(roadmap) {
 }
 
 export function roadmapState(roadmap, { now, staleDays }) {
+  // First: a retired roadmap whose table no longer reads is not worth reporting.
+  if (roadmap.replaced) return 'replaced';
   if (roadmap.error) return 'unparsed';
   if (needsYou(roadmap).length) return 'needs you';
   const open = roadmap.tasks.filter((task) => !CLOSED.has(task.status));

@@ -7,7 +7,8 @@ export default {
   summary: 'every roadmap with its state',
   usage: 'fdeck roadmaps [--all] [--json] [--root <dir>]',
   details: [
-    'States: needs you, stuck, in flight, unparsed, unknown (rows integrated, ready or deferred), idle, done.',
+    'States: needs you, stuck, in flight, unparsed, unknown (rows integrated, ready or deferred), idle,',
+    '        replaced (the roadmap says it is deprecated or superseded), done.',
     '--all  every line, including roadmaps done for longer than doneHiddenDays',
     '--json fields: type, ref, state, repo, project, title, total, merged, inProgress, questions, path, error, updatedAt',
     'Exit 3 when there is no roadmap to list.',

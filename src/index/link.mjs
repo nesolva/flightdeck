@@ -1,5 +1,5 @@
 // Which task a session is working on. First match wins.
-import { ID_PATTERN } from './parse.mjs';
+import { CLOSED, ID_PATTERN } from './parse.mjs';
 
 const TITLE_TASK = new RegExp(`^\\s*(${ID_PATTERN})\\b`);
 // An id links only when a row has it, so a look-alike such as `UTF-8` names nothing.
@@ -7,7 +7,7 @@ const NAMED_TASK = new RegExp(`\\b${ID_PATTERN}\\b`, 'g');
 // gutix:ship renames its own sessions `<Mode> <slug> p<n>: <tasks>`.
 const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+\S+\s+p\d+[a-z]?\b/i;
 // A row in one of these has no open pull request any more.
-const NOT_OPEN = new Set(['merged', 'integrated', 'dropped', 'cancelled']);
+const NOT_OPEN = new Set([...CLOSED, 'integrated']);
 
 export const isShipStep = (title) => SHIP_STEP.test(title ?? '');
 // `pull` is one only gh knows about (`openPull`): the row names none yet.
@@ -29,7 +29,7 @@ export function openPull(link, session, pulls) {
 // holds them.
 export function linkSession(session, roadmaps, { pulls = [] } = {}) {
   if (!session.identity) return null;
-  const live = roadmaps.filter((r) => r.identity === session.identity && !r.error && r.state !== 'done');
+  const live = roadmaps.filter((r) => r.identity === session.identity && !r.error && !r.replaced && r.state !== 'done');
   const tasks = live.flatMap((roadmap) => roadmap.tasks.map((task) => ({ roadmap, task })));
   const only = (found, via) => (found.length === 1 ? { ...found[0], via, probably: false } : null);
 

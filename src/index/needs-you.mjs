@@ -2,10 +2,9 @@
 // requests (`task.pulls`, `roadmap.releasePulls`) and sessions (`roadmap.sessions`) are added by the collectors;
 // without them only rule 2 can match. Open questions are not waits: `openQuestions` gives them apart.
 import { conflictOf } from './conflict.mjs';
-import { ID_PATTERN } from './parse.mjs';
+import { CLOSED, ID_PATTERN } from './parse.mjs';
 
 const ROW_STATUSES = new Set(['needs you', 'changes asked', 'blocked']);
-const CLOSED = new Set(['merged', 'dropped', 'cancelled']);
 // What a dependency no longer holds anything back in.
 const DELIVERED = new Set([...CLOSED, 'integrated']);
 
@@ -35,8 +34,8 @@ export function waitsOnRow(roadmap, task) {
 
 // The open questions of a roadmap, or null. A finished roadmap's questions are history.
 export function openQuestions(roadmap) {
-  const { ref, questions, error, snoozed } = roadmap;
-  if (error || snoozed?.all || !questions.length || !openRows(roadmap).length) return null;
+  const { ref, questions, error, replaced, snoozed } = roadmap;
+  if (error || replaced || snoozed?.all || !questions.length || !openRows(roadmap).length) return null;
   return { ref, count: questions.length, title: questions[0] };
 }
 
@@ -67,7 +66,7 @@ const failingNames = (pull) => [...(pull.checks?.failing ?? []), ...(pull.localF
 
 export function needsYou(roadmap) {
   // `roadmap.snoozed` and `session.snoozed` come from `applySnoozes`.
-  if (roadmap.error || roadmap.snoozed?.all) return [];
+  if (roadmap.error || roadmap.replaced || roadmap.snoozed?.all) return [];
   const { ref } = roadmap;
   const awake = (task) => !roadmap.snoozed?.tasks.has(task.tid);
   const sessions = roadmap.sessions ?? [];

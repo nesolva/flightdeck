@@ -2,9 +2,20 @@
 // read makes the roadmap `unparsed`, with the reason.
 
 // Bump when the parsed shape changes, so reindex re-reads files whose mtime did not move.
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
+// A larger Markdown file is not read.
+export const MAX_BYTES = 2 * 1024 * 1024;
 
 const PHASES_HEADING = /^phases and tasks\b/i;
+// No file without these words holds the heading, so the rest of the Markdown under a root costs one search each.
+const PHASES_WORDS = /phases and tasks/i;
+// A line above the first `##` that retires the whole roadmap.
+const REPLACED_LINE = /^status\s*:.*\b(deprecated|superseded)\b/i;
+// `done` closes a row only alone or with a note after a comma: "done soon" says something else.
+const DONE = /^done\s*(?:$|,)/;
+// The statuses that close a row, and those that park it. Every module reads these.
+export const CLOSED = new Set(['merged', 'dropped', 'cancelled', 'done']);
+export const PARKED = new Set(['deferred']);
 // What a task id looks like, wherever one is read: a table row, a session title, a pull request.
 export const ID_PATTERN = '[A-Z][A-Z0-9]{0,5}-\\d+[a-z]?';
 const TASK_ID = new RegExp(`^${ID_PATTERN}$`);
@@ -119,6 +130,7 @@ const isSeparator = (line) => {
 
 export function normalizeStatus(cell) {
   const text = cell.replace(/[*_~`]/g, '').trim().toLowerCase();
+  if (DONE.test(text)) return 'done';
   const known = KNOWN_STATUSES.find((status) => text === status || new RegExp(`^${status}\\b`).test(text));
   if (!known) return 'other';
   return known === 'canceled' ? 'cancelled' : known;
@@ -178,6 +190,10 @@ function readTaskTable(block, phase) {
     }
     const cell = (index) => (index === -1 ? '' : (cells[index] ?? ''));
     const dash = (value) => (/^(—|–|-)?$/.test(value) ? '' : value);
+    // What follows `done,` says how it ended, so it is kept with the row's note.
+    const outcome = status === 'done' && rawStatus.includes(',')
+      ? rawStatus.slice(rawStatus.indexOf(',') + 1).replace(/\*\*|~~/g, '').trim()
+      : '';
     rows.push({
       ...parseTaskCell(cell(at.task)),
       repo: dash(cell(at.repo)),
@@ -185,7 +201,7 @@ function readTaskTable(block, phase) {
       status,
       rawStatus,
       prs: parsePrs(cell(at.pr)),
-      note: dash(cell(at.note)),
+      note: [outcome, dash(cell(at.note))].filter(Boolean).join(' · '),
       phase,
     });
   }
@@ -229,6 +245,7 @@ function firstParagraph(lines) {
 
 // Returns null for a file that is not a gutix roadmap (no `## Phases and tasks` heading).
 export function parseRoadmap(text) {
+  if (!PHASES_WORDS.test(text)) return null;
   const { lines, comments } = readLines(text);
   lines.forEach((line, index) => (line.number = index + 1));
 
@@ -256,6 +273,8 @@ export function parseRoadmap(text) {
   }
   const phasesSection = sections.find((s) => PHASES_HEADING.test(s.title));
   if (!phasesSection) return null;
+  const preamble = lines.slice(0, lines.findIndex((line) => heading(line.text)?.level === 2));
+  const replaced = preamble.some((line) => REPLACED_LINE.test(line.text.replace(/[*_]/g, '').trim()));
 
   // Task tables are recognised by their header, wherever they are: some roadmaps keep extra tracks under their
   // own `##` headings. `Phases and tasks` goes first, so its row wins when an id repeats elsewhere.
@@ -322,6 +341,7 @@ export function parseRoadmap(text) {
     phases: [...new Set(tasks.map((task) => task.phase).filter(Boolean))],
     tasks: error ? [] : tasks,
     questions: listItems(sectionNamed(/^open questions\b/i)).filter(isOpenQuestion),
+    replaced,
     error,
   };
 }
