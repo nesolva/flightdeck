@@ -97,12 +97,20 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
   foldSessions(db, home);
   const rows = db.prepare('SELECT * FROM sessions').all();
   const claude = rows.filter((r) => r.tool === 'claude');
+  let listed = true;
   if (claude.length) {
     const live = claude.filter((r) => r.state !== 'ended');
     const oldest = Math.min(now, ...(live.length ? live : claude).map((r) => Date.parse(r.since) || now));
-    syncDesktopRecords(db, desktopDir(env), { modifiedAfter: oldest - DAY });
+    listed = syncDesktopRecords(db, desktopDir(env), { modifiedAfter: oldest - DAY });
   }
   const recordOf = db.prepare('SELECT * FROM desktop_records WHERE cli_id = ? ORDER BY mtime DESC LIMIT 1');
+  const namedRecord = db.prepare('SELECT cli_id, title FROM desktop_records WHERE record_id = ? ORDER BY mtime DESC LIMIT 1');
+  // The session that started this one, listed or not. With the records folder unreadable, nobody's is known.
+  const parentOf = (record) => {
+    if (!listed || !record?.parent_id) return null;
+    const parent = namedRecord.get(record.parent_id);
+    return { id: parent?.cli_id ?? null, title: parent?.title ?? null };
+  };
   const closed = closedLookup(db);
   const repos = db.prepare('SELECT * FROM repos').all();
   const resolve = repoResolver(repos);
@@ -136,6 +144,7 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
         sessionId: row.session_id,
         // The app's own id, to open the session with. It stays inside: `sessionObject` takes it out.
         desktopId: desktopId(record),
+        parent: parentOf(record),
         state,
         reason: state === 'waiting' ? reason : null,
         // The turn is still open on a question or an approval. It stays inside: `sessionObject` takes it out.

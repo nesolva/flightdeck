@@ -1,5 +1,6 @@
 // Claude desktop session records. They are the app's own undocumented files: only ever read,
-// and anything missing or in another shape reads as unknown. Of the app's text, only the title is kept.
+// and anything missing or in another shape reads as unknown. Of the app's text, only the title is kept, and of
+// `spawnedFrom` only the id of the record it names.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -36,6 +37,8 @@ export function parseRecord(source) {
     .flatMap((update) => list(update.directories))
     .filter(text);
   const needsUser = record?.turnWrapUp?.needsUser;
+  // The record of the session that started this one.
+  const parent = text(record?.spawnedFrom?.sessionId);
   return {
     cliId: text(record?.cliSessionId),
     title: text(record?.title),
@@ -43,6 +46,7 @@ export function parseRecord(source) {
     archived: record?.isArchived === true,
     cwd: text(record?.originCwd) ?? text(record?.cwd),
     added: [...new Set(added)],
+    parentId: parent && DESKTOP_ID.test(parent) ? parent : null,
   };
 }
 
@@ -60,9 +64,10 @@ function listRecords(dir) {
 
 // There are hundreds of records and they add up to far more than a read can parse, so each is kept in the index
 // and parsed again only when its file changed. `modifiedAfter` leaves older, never-seen records for a reindex.
+// False when the folder could not be listed: what the index holds was then left as it was.
 export function syncDesktopRecords(db, dir, { modifiedAfter = 0 } = {}) {
   const files = listRecords(dir);
-  if (!files) return;
+  if (!files) return false;
   const known = new Map(db.prepare('SELECT path, mtime FROM desktop_records').all().map((r) => [r.path, r.mtime]));
   const fresh = [];
   for (const file of files) {
@@ -81,18 +86,20 @@ export function syncDesktopRecords(db, dir, { modifiedAfter = 0 } = {}) {
   }
   const present = new Set(files);
   const gone = [...known.keys()].filter((file) => !present.has(file));
-  if (!fresh.length && !gone.length) return;
+  if (!fresh.length && !gone.length) return true;
   transaction(db, () => {
     const save = db.prepare(
-      `INSERT OR REPLACE INTO desktop_records (path, mtime, cli_id, title, needs_user, archived, cwd, added)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO desktop_records (path, mtime, cli_id, title, needs_user, archived, cwd, added, record_id, parent_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const r of fresh) {
-      save.run(r.file, r.mtime, r.cliId, r.title, r.needsUser ? 1 : 0, r.archived ? 1 : 0, r.cwd, JSON.stringify(r.added));
+      save.run(r.file, r.mtime, r.cliId, r.title, r.needsUser ? 1 : 0, r.archived ? 1 : 0, r.cwd, JSON.stringify(r.added),
+        path.basename(r.file, '.json'), r.parentId);
     }
     const drop = db.prepare('DELETE FROM desktop_records WHERE path = ?');
     gone.forEach((file) => drop.run(file));
   });
+  return true;
 }
 
 const real = (dir) => {

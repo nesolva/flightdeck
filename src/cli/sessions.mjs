@@ -23,7 +23,8 @@ export default {
     '--all  every line, ended sessions included',
     '--json fields: type, tool, sessionId, state, reason, since, lastEvent, cwd, branch, repo, project, title,',
     '       link (title, branch, pr or checkout), probably, roadmap, task, pr (the number of the open pull request',
-    '       gh lists for its task, else null)',
+    '       gh lists for its task, else null), parent (the session that started it, as { id, title } from the',
+    '       Claude desktop app, else null; id or title is null when unknown)',
     'Exit 3 when there is no session to list.',
   ],
   async run(ctx) {
