@@ -226,7 +226,7 @@ test('open questions are listed apart and change no state, and a finished roadma
   reindex(db, config, [root], { prune: true });
   const roadmaps = loadRoadmaps(db, config);
   assert.deepEqual(Object.fromEntries(roadmaps.map((r) => [r.ref, r.state])), {
-    'acme-cli/plan': 'done', 'acme-web/plan': 'idle', 'acme-api/plan': 'in flight', 'acme-docs/plan': 'stuck',
+    'acme-cli/plan': 'done', 'acme-web/plan': 'idle', 'acme-api/plan': 'in flight', 'acme-docs/plan': 'idle',
     'globex-shop/plan': 'unparsed',
   });
   assert.deepEqual(needsList(roadmaps, []), []);

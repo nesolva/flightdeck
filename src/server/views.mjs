@@ -94,6 +94,7 @@ function card(roadmap, needs, pins, known = null) {
   return {
     id,
     ...summary,
+    quiet: roadmap.quiet ?? null,
     slug: roadmap.slug,
     // One status per task, for the card's progress segments, and the phase of the first unfinished one.
     segments: roadmap.tasks.map((t) => t.status),
@@ -121,6 +122,7 @@ export function boardView({ signals, pins, snoozes }, { config, now }) {
   const needsYou = needsItems(roadmaps, sessions, pins);
   return {
     needsYou,
+    staleDays: config.staleDays,
     // Apart from what needs you: they are counted nowhere.
     questions: questionList(roadmaps, null, ({ ref, count, title }, roadmap) => ({
       roadmap: roadmapId(roadmap.path), ref, project: roadmap.project, count, title,

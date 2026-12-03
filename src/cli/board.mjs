@@ -1,7 +1,7 @@
 import { roadmapLine, roadmapObject } from './_format.mjs';
 import { listPins } from '../index/snoozes.mjs';
 import { readIndex } from './_index.mjs';
-import { needsLine, needsList } from './_needs.mjs';
+import { needsLines, needsList } from './_needs.mjs';
 import { capped } from './_output.mjs';
 
 export default {
@@ -31,7 +31,7 @@ export default {
       ctx.print('nothing needs you and nothing is in flight');
       return 3;
     }
-    const lines = [...items.map(needsLine), ...inFlight.map(roadmapLine)];
+    const lines = [...needsLines(items), ...inFlight.map(roadmapLine)];
     capped(lines, { all: ctx.values.all, more: `${ctx.typed} --all` }).forEach(ctx.print);
     return 0;
   },

@@ -306,8 +306,8 @@ test('an untouched unfinished roadmap is stuck, and an old done one is hidden', 
   const index = await indexed();
   const states = (now) => Object.fromEntries(index.load({ now }).map((r) => [r.slug, r.state]));
   const later = Date.now() + (DEFAULTS.staleDays + 1) * DAY;
-  // The redesign's open question is not a wait: it ages like the rest.
-  assert.partialDeepStrictEqual(states(later), { 'checkout-v2': 'stuck', plan: 'stuck', shipped: 'done', redesign: 'stuck' });
+  // The redesign's open question is not a wait: it ages like the rest. A plan never started does not age.
+  assert.partialDeepStrictEqual(states(later), { 'checkout-v2': 'stuck', plan: 'idle', shipped: 'done', redesign: 'stuck' });
 
   const old = Date.now() + (DEFAULTS.doneHiddenDays + 1) * DAY;
   const hidden = index.load({ now: old }).filter((r) => hiddenAsOld(r, { now: old, doneHiddenDays: DEFAULTS.doneHiddenDays }));
