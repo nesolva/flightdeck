@@ -14,6 +14,7 @@ export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) 
       const roadmap = {
         ...row,
         ref: `${row.repo}/${row.slug}`,
+        replaced: row.replaced === 1,
         questions: JSON.parse(row.questions),
         releases: releases.map((release) => release.text),
         releasePhases: releases.map((release) => release.phase),
