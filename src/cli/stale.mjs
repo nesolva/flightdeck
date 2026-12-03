@@ -1,4 +1,4 @@
-import { openRows } from '../index/needs-you.mjs';
+import { activeRows } from '../index/needs-you.mjs';
 import { roadmapLine, roadmapObject } from './_format.mjs';
 import { readIndex } from './_index.mjs';
 import { CliError, capped } from './_output.mjs';
@@ -11,7 +11,7 @@ export default {
   options: { days: { type: 'string' } },
   details: [
     'Nothing changed in its files, pull requests or sessions for N days (default: staleDays). Longest first, whatever',
-    'the state: a roadmap that needs you can be stuck too.',
+    'the state: one that needs you, or never started, is listed too. Deferred rows do not keep one unfinished.',
     '--json fields: those of `fdeck roadmaps --json` (type "roadmap"), plus idleDays',
     'Exit 3 when none is.',
   ],
@@ -22,7 +22,7 @@ export default {
     const { config, roadmaps, now } = await readIndex(ctx);
     const days = Number(ctx.values.days ?? config.staleDays);
     const stale = roadmaps
-      .filter((r) => !r.error && openRows(r).length && now - r.updated >= days * DAY)
+      .filter((r) => !r.error && activeRows(r).length && now - r.updated >= days * DAY)
       .sort((a, b) => a.updated - b.updated)
       .map((roadmap) => ({ roadmap, idleDays: Math.floor((now - roadmap.updated) / DAY) }));
     if (ctx.values.json) {

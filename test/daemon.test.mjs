@@ -469,7 +469,7 @@ test('a notification target names what a click acts on with the board\'s ids, ne
 
   // Weeks with nothing moving: the roadmap itself is told.
   sent.length = 0;
-  ws.setRows([['T-02', 'todo']]);
+  ws.setRows([['T-01', 'merged'], ['T-02', 'todo']]);
   await ws.fdeck('reindex');
   gh.set([]);
   await ws.forgetCache();
