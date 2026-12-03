@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.4.0
+
+The board tells the truth: what moves, what stopped, and what is waiting on you.
+
+### Before you upgrade
+
+- Run `fdeck install` and `fdeck daemon install` again, as after any upgrade. Then run `fdeck reindex` once, so
+  sessions already recorded learn which session started them.
+- **More files can show up.** Any Markdown file with the `## Phases and tasks` heading outside a code block is now a
+  roadmap, not only `ROADMAP.md`. If a template or an example of yours appears, add it to `exclude`.
+- Scripts that read `--json`: `state` can be `replaced`, the order of states changed, `fdeck waiting` has `gate` items
+  and `child asked` lines, and a plan never started is `idle`, no longer `stuck`.
+
+### Roadmaps
+
+- Roadmaps under any file name are found, several in one folder too, each on its own.
+- A roadmap whose `Status:` line says deprecated or superseded is **replaced**: it asks nothing and sits with the
+  finished ones, tagged "Reemplazado".
+- A task row can read `done` (or `done, <note>`) and counts as closed. A `deferred` row stays listed but no longer keeps
+  a roadmap open or waiting on you.
+
+### What is stuck, and what waits on you
+
+- **Sin movimiento** replaces "Trancado": roadmaps where work started and nothing changed for `staleDays`, in their own
+  quiet section, each saying why. In the command line the state is still `stuck`.
+- Plans nobody started are under **Sin empezar**, however old they are.
+- A task in progress with a gate in its task file and no session on it now shows as waiting on you (**Paso tuyo**,
+  `gate` in `fdeck waiting`). It sends no notification.
+- A session started by another one appears under it in **Te esperan** and `fdeck waiting` when it asks. A permission
+  request stays on its own.
+- `fdeck sessions --json` says which session started each one (`parent`).
+
 ## 0.3.1
 
 Answering Claude's questions from Flightdeck, smoothed out. You don't need to run `fdeck install` again.
