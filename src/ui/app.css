@@ -152,9 +152,22 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
 .quiet h2 { color: var(--ink2); }
 .qrow { display: grid; grid-template-columns: minmax(0, 1fr) 240px 120px; gap: var(--grid-gap); padding: 8px 0; border-top: 1px solid var(--line); }
 .qrow:hover { color: var(--ink); }
-.qrow span:last-child { text-align: right; }
+.qrow > span:last-child { text-align: right; }
 .qrow.focusrow { grid-template-columns: 1fr auto; align-items: center; padding: 8px 0; }
 .qrow.question span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* one grid for every roadmap that is not in flight, so their columns line up across the sections */
+.qrow.road { grid-template-columns: minmax(0, 1fr) 180px 420px; align-items: baseline; }
+.road > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* why it does not move is never cut: it wraps */
+.road.still > .say { white-space: normal; }
+.road .name { display: flex; align-items: baseline; gap: 8px; }
+.road .name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.road .tag { flex: none; padding: 0 6px; border: 1px solid var(--line2); border-radius: var(--r-check); font-size: var(--text-meta); }
+
+/* a child session's wait, indented under its parent's; a gate's own words are the step, so they are in ink */
+.nrow.child { padding-left: 44px; }
+.nrow.child.deep { padding-left: 72px; }
+.what .gate { color: var(--ink); }
 
 /* roadmap (zoom 2) */
 .rhead { display: grid; grid-template-columns: minmax(0, 1fr) var(--side); gap: var(--cols-gap); align-items: end; }
@@ -294,6 +307,7 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
   .nrow { grid-template-columns: 130px minmax(0, 1fr) 56px var(--action-w); }
   .needs.asks .nrow { grid-template-columns: 130px minmax(0, 1fr) 56px var(--actions-w); }
   .nrow .agent, .srow .agent { display: none; }
+  .qrow.road { grid-template-columns: minmax(0, 1fr) 150px minmax(0, 300px); }
   .srow { grid-template-columns: 130px minmax(0, 1fr) 56px; }
 }
 @media (max-width: 640px) {
@@ -305,6 +319,11 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
   .nrow .age { display: none; }
   .qrow.question { grid-template-columns: minmax(0, 1fr) auto; }
   .qrow.question span:nth-child(2) { display: none; }
+  .qrow.road { grid-template-columns: minmax(0, 1fr) auto; }
+  .road .at { display: none; }
+  /* the why does not fit beside a title: it takes its own line, whole */
+  .qrow.road.still { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .qrow.road.still > .say { text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) { .launch { transition: none; } }
 

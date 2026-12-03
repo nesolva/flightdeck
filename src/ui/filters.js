@@ -2,7 +2,10 @@
 // share one state, and search takes the same tokens: agente:cursor proyecto:acme repo:acme-api estado:trabajando.
 import { TOOLS, el } from './dom.js';
 
-export const STATES = { espera: 'Te espera', trabajando: 'Trabajando', trancado: 'Trancado', 'sin-empezar': 'Sin empezar' };
+export const STATES = { espera: 'Te espera', trabajando: 'Trabajando', 'sin-movimiento': 'Sin movimiento', 'sin-empezar': 'Sin empezar' };
+// A name a status had before: a saved filter or a typed search that uses it still works.
+const RENAMED = { trancado: 'sin-movimiento' };
+const stateName = (value) => RENAMED[value] ?? value;
 const KEY = 'fdeck.filters';
 const TOKENS = { agente: 'tools', proyecto: 'projects', repo: 'repos', estado: 'states' };
 const GROUP_ROWS = 6;
@@ -10,7 +13,7 @@ const GROUP_ROWS = 6;
 export function loadFilters() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { tools: new Set(saved.tools), projects: new Set(saved.projects), repos: new Set(saved.repos), states: new Set(saved.states) };
+    return { tools: new Set(saved.tools), projects: new Set(saved.projects), repos: new Set(saved.repos), states: new Set((saved.states ?? []).map(stateName)) };
   } catch {
     return { tools: new Set(), projects: new Set(), repos: new Set(), states: new Set() };
   }
@@ -33,6 +36,7 @@ export function parseSearch(text) {
     else {
       let value = m[2].toLowerCase();
       if (m[1].toLowerCase() === 'agente') value = Object.keys(TOOLS).find((t) => t.startsWith(value) || TOOLS[t].toLowerCase().startsWith(value)) ?? value;
+      if (m[1].toLowerCase() === 'estado') value = stateName(value);
       extra[TOKENS[m[1].toLowerCase()]].add(value);
     }
   }

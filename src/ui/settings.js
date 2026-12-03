@@ -11,7 +11,7 @@ export const PANES = [
 ];
 const NOTIFY = [
   ['asked', 'Un agente te pregunta algo'], ['permission', 'Un agente pide permiso'],
-  ['done', 'Una tarea queda lista para integrar'], ['changes asked', 'Te piden cambios en un PR'], ['stuck', 'Un roadmap se tranca'],
+  ['done', 'Una tarea queda lista para integrar'], ['changes asked', 'Te piden cambios en un PR'], ['stuck', 'Un roadmap queda sin movimiento'],
 ];
 // Stepper stops: − and + move to the neighbour, so a value written by hand still steps.
 const STOPS = {
@@ -434,7 +434,7 @@ function limpieza() {
         : lines('Carpetas de compilación', el('span.pills', pills(s.data.config.buildDirs))), editButton('buildDirs', 'Carpetas de compilación')),
     ),
     fieldError('buildDirs'),
-    label('Avisar como trancado u olvidado'),
+    label('Avisar como sin movimiento u olvidado'),
     group(
       row(lines('Roadmap sin cambios'), stepper('staleDays', { label: 'Días sin cambios', say: (v) => plural(v, 'día', 'días') })),
       row(lines('Sesión sin señales', 'Puede haber muerto'), stepper('silentMinutes', { label: 'Minutos sin señales', say: (v) => `${v} min` })),
