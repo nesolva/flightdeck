@@ -27,7 +27,7 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
 
 - One line per item. Lists stop at 10 lines and print the command that shows the rest (`--all`).
 - `--json` prints one object per line. `fdeck help <command>` documents its fields.
-- `fdeck show <roadmap>` lists open rows first (not merged, dropped or cancelled). With `--all` it groups every row by
+- `fdeck show <roadmap>` lists open rows first (not merged, done, dropped or cancelled). With `--all` it groups every row by
   phase with the phase's release lines, one line per row; a row that is not merged adds its depends, PRs and note.
   Use that instead of reading the roadmap for where each phase stands.
 - `fdeck show` warning on stderr that the index is out of date: a file it shows changed since it was indexed. The output
