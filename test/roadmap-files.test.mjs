@@ -224,4 +224,10 @@ test('roadmap files: unreadable file', { skip: process.getuid?.() === 0 && 'root
   // Readable again with the same mtime: it was never taken for a plain file.
   fs.chmodSync(ws.plan('locked.md'), 0o644);
   assert.partialDeepStrictEqual(ws.run(), { unreadable: 0, roadmaps: 2 });
+
+  // A file already read as not a roadmap is not read again while it is unchanged: locking it shows nothing.
+  write(ws.plan('notes.md'), '# Notes\n');
+  ws.run();
+  fs.chmodSync(ws.plan('notes.md'), 0o000);
+  assert.equal(ws.run().unreadable, 0);
 });
