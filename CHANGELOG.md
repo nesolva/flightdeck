@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+Projects and settings from the command line. You don't need to run `fdeck install` again.
+
+- `fdeck project list|set|rm` lists, sets and removes projects, and `fdeck config get|set` reads and changes one
+  setting. Writes go to `config.json` as from **Ajustes**, and a value Ajustes would refuse is refused.
+- With no daemon running, a write says to run `fdeck reindex`.
+- `fdeck reindex` suggestions name the `fdeck project set` command to run, and skip repos a configured project already
+  holds. In `--json`, a prefix suggestion now says `"source":"prefix"`.
+- Agents: copy the skill again after upgrading.
+
 ## 0.4.0
 
 The board tells the truth: what moves, what stopped, and what is waiting on you.
