@@ -29,12 +29,12 @@ function matchRoadmaps(roadmaps, name, cwd) {
 const tasksNamed = (roadmaps, id) =>
   roadmaps.flatMap((roadmap) => roadmap.tasks.filter((t) => t.tid === id).map((task) => ({ roadmap, task })));
 
-// A task id repeats across roadmaps: prefer the repo we are standing in, then roadmaps that are not done.
+// A task id repeats across roadmaps: prefer the repo we are standing in, then roadmaps neither done nor replaced.
 function narrow(matches, cwd) {
   if (matches.length < 2) return matches;
   const identity = cwdIdentity(cwd);
   let left = matches;
-  for (const keep of [(m) => identity && m.roadmap.identity === identity, (m) => m.roadmap.state !== 'done']) {
+  for (const keep of [(m) => identity && m.roadmap.identity === identity, (m) => !['done', 'replaced'].includes(m.roadmap.state)]) {
     const kept = left.filter(keep);
     if (kept.length) left = kept;
   }

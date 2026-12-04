@@ -7,7 +7,8 @@ import { globMatcher } from './glob.mjs';
 export function scanRoot(root, exclude) {
   const excluded = globMatcher(exclude);
   const repos = [];
-  const roadmaps = [];
+  // Every Markdown file: which of them are roadmaps is told by their text.
+  const candidates = [];
   const unreadableDirs = [];
   const walk = (dir, repo) => {
     let entries;
@@ -31,9 +32,9 @@ export function scanRoot(root, exclude) {
       const rel = path.relative(root, full).split(path.sep).join('/');
       if (excluded(rel)) continue;
       if (entry.isDirectory()) walk(full, repo);
-      else if (entry.isFile() && entry.name === 'ROADMAP.md') roadmaps.push({ path: full, root, repo });
+      else if (entry.isFile() && entry.name.endsWith('.md')) candidates.push({ path: full, root, repo });
     }
   };
   walk(root, null);
-  return { repos, roadmaps, unreadable: unreadableDirs.length, unreadableDirs };
+  return { repos, candidates, unreadable: unreadableDirs.length, unreadableDirs };
 }

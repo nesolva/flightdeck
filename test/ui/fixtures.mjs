@@ -91,6 +91,57 @@ export const QUESTIONS = [
     options: [{ label: 'In the API process' }, { label: 'In a worker queue' }] },
 ];
 
+// A `/api/board` payload with one roadmap in each state, plus an old `needs you` and an old `unparsed` one, and in Te
+// esperan a gate, a parent with a nested child and a child on its own. For test/board-states.spec.mjs, which serves it
+// in place of the server's: the states depend on dates and desktop records that are slow to build on disk.
+export function statesBoard(now = Date.now()) {
+  const at = (days, minutes = 0) => new Date(now - days * 86_400_000 - minutes * 60_000).toISOString();
+  const card = (id, state, title, repo, extra = {}) => ({
+    id, ref: `${repo}/${id}`, slug: id, state, title, repo, repos: [repo], project: repo.startsWith('acme') ? 'Acme' : 'Globex',
+    updatedAt: at(0, 30), merged: 2, total: 5, inProgress: 0, questions: 0, error: null, quiet: null, phase: 'Phase 1: first',
+    segments: ['merged', 'merged', 'in progress', 'todo', 'todo'], needsYou: 0, pinned: false, snoozed: false, sessions: [], ...extra,
+  });
+  const session = (id, title, repo, extra = {}) => ({
+    id: `claude:${id}`, tool: 'claude', title, repo, project: repo.startsWith('acme') ? 'Acme' : 'Globex', branch: null,
+    state: 'waiting', reason: 'asked', since: at(0, 12), lastEvent: at(0, 12), roadmap: null, task: null, ...extra,
+  });
+  const item = (extra) => ({
+    id: null, conflict: null, roadmap: null, task: null, session: null, prUrl: null, openable: false, answerable: false,
+    pinned: false, tool: null, ...extra,
+  });
+  const waits = (kind, status, roadmap, extra) => item({
+    priority: kind === 'session' ? 1 : 2, kind, status, roadmap: roadmap.id, ref: roadmap.ref, project: roadmap.project, ...extra,
+  });
+  const cards = [
+    card('invoices', 'needs you', 'Invoice export', 'acme-api', { needsYou: 1 }),
+    card('checkout', 'in flight', 'Checkout v2', 'acme-web', { needsYou: 3 }),
+    card('search', 'stuck', 'Search rewrite', 'globex-web',
+      { updatedAt: at(20), quiet: { days: 20, inProgress: 5, withoutPull: 3, withoutSession: 4 } }),
+    card('broken', 'unparsed', 'Mobile sync', 'globex-ios', { total: 0, merged: 0, segments: [], error: 'no task table' }),
+    card('audit', 'unknown', 'Audit trail', 'acme-api'),
+    card('loyalty', 'idle', 'Loyalty points', 'acme-web', { updatedAt: at(40), merged: 0, segments: ['todo', 'todo'], total: 2 }),
+    card('billing-v1', 'replaced', 'Billing v1', 'acme-api', { updatedAt: at(9) }),
+    card('onboarding', 'done', 'Onboarding', 'globex-web', { updatedAt: at(2), merged: 5, segments: Array(5).fill('merged') }),
+    card('refunds', 'needs you', 'Refund rules', 'globex-web', { updatedAt: at(12), needsYou: 1 }),
+    card('importer', 'unparsed', 'Catalog importer', 'acme-api', { updatedAt: at(15), total: 0, merged: 0, segments: [], error: 'no task table' }),
+  ];
+  const by = (id) => cards.find((c) => c.id === id);
+  const dispatcher = session('p1', 'Release dispatcher', 'acme-web', { reason: 'idle', roadmap: 'acme-web/checkout' });
+  const worker = session('c1', 'T-03 Pay button', 'acme-web', { roadmap: 'acme-web/checkout', task: 'T-03' });
+  const lone = session('c2', 'Dependency bump', 'acme-api', { state: 'permission', reason: null, branch: 'chore/deps' });
+  by('checkout').sessions.push(dispatcher, worker);
+  const needsYou = [
+    waits('session', 'permission', by('audit'), { tool: 'claude', session: lone.id, title: lone.title, roadmap: null, ref: null, openable: true }),
+    waits('session', 'child asked', by('checkout'), { tool: 'claude', session: dispatcher.id, title: dispatcher.title, openable: true }),
+    waits('session', 'asked', by('checkout'), { tool: 'claude', session: worker.id, id: 'T-03', task: 'checkout.T-03', title: 'T-03 Pay button',
+      openable: true, parent: { id: 'p1', title: dispatcher.title } }),
+    waits('gate', 'gate', by('checkout'), { id: 'T-04', task: 'checkout.T-04', title: 'Go live', gate: 'turn on the live payment keys' }),
+    waits('task', 'needs you', by('invoices'), { id: 'T-02', task: 'invoices.T-02', title: 'Pick the export format' }),
+    waits('task', 'blocked', by('refunds'), { id: 'T-01', task: 'refunds.T-01', title: 'Refund window' }),
+  ];
+  return { version: 1, staleDays: 7, needsYou, questions: [], cards, loose: [lone], snoozed: [], pins: [], warnings: [] };
+}
+
 const write = (file, text) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, text);

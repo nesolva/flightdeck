@@ -1,6 +1,6 @@
 // Pull requests, through `gh pr list`: one call per repo with a live roadmap, cached. Only the last 100
 // are listed, so a pull request that is not there is unknown, never "not merged".
-import { taskBranches } from '../index/parse.mjs';
+import { CLOSED, taskBranches } from '../index/parse.mjs';
 import { cached, peek } from './cache.mjs';
 import { WARM_GRACE_MS } from './keeper.mjs';
 import { firstLine, pool, run } from './run.mjs';
@@ -10,7 +10,6 @@ const FIELDS =
   'number,title,body,headRefName,headRefOid,baseRefName,state,isDraft,mergedAt,updatedAt,url,reviewDecision,statusCheckRollup';
 const FAILING = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'ERROR']);
 const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
-const CLOSED_ROWS = new Set(['merged', 'dropped', 'cancelled']);
 const DAY = 24 * 60 * 60 * 1000;
 // A failed check this quick may never have started. Its run's jobs say so, one call per run, kept long.
 const QUICK_MS = 10_000;
@@ -20,7 +19,7 @@ const JOBS_TTL_MS = 30 * DAY;
 const LEASE_MS = 60_000;
 const JOB_URL = /\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)\/job\/(\d+)/;
 
-export const hasOpenRows = (roadmap) => roadmap.tasks.some((task) => !CLOSED_ROWS.has(task.status));
+export const hasOpenRows = (roadmap) => roadmap.tasks.some((task) => !CLOSED.has(task.status));
 
 // Rows all merged still count for a while: the release pull request outlives them.
 export const isLive = (roadmap, { now, doneHiddenDays }) =>

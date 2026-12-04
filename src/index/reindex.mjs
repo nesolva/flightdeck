@@ -3,12 +3,14 @@ import path from 'node:path';
 import { claudeLinks } from './claude-projects.mjs';
 import { expandHome } from './config.mjs';
 import { transaction } from './db.mjs';
-import { PARSER_VERSION, parseRoadmap, parseTaskFile } from './parse.mjs';
+import { MAX_BYTES, PARSER_VERSION, parseRoadmap, parseTaskFile } from './parse.mjs';
 import { isWithin } from './paths.mjs';
 import { assignProjects, configProject, suggestPrefixGroups } from './projects.mjs';
 import { scanRoot } from './scan.mjs';
 
-const MAX_BYTES = 2 * 1024 * 1024;
+// Per open index, the `.md` files read and found not to be roadmaps, so a daemon reads one again only once it
+// changes. A one-shot command starts with none.
+const notRoadmaps = new WeakMap();
 
 const statFile = (file) => {
   try {
@@ -75,8 +77,9 @@ function refreshTasks(db, roadmap, dir, bounds, force) {
 function writeRoadmap(db, file, parsed, mtime) {
   db.prepare('DELETE FROM roadmaps WHERE path = ?').run(file);
   db.prepare(
-    `INSERT INTO roadmaps (path, dir, slug, repo, title, goal, plan, plan_path, error, questions, releases, phases, mtime, parser)
-     VALUES (?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO roadmaps (path, dir, slug, repo, title, goal, plan, plan_path, error, questions, releases, phases, mtime,
+       parser, replaced)
+     VALUES (?, ?, '', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     file,
     path.dirname(file),
@@ -90,6 +93,7 @@ function writeRoadmap(db, file, parsed, mtime) {
     JSON.stringify(parsed.phases),
     mtime,
     PARSER_VERSION,
+    parsed.replaced ? 1 : 0,
   );
   const insert = db.prepare(
     `INSERT INTO tasks (roadmap, ord, tid, title, link, repo, depends, status, raw_status, prs, note, phase)
@@ -129,7 +133,7 @@ const realOrSame = (value) => {
   }
 };
 
-// Keeps one copy per (repo identity, roadmap folder name) across checkouts. Losers stay, marked, so their
+// Keeps one copy per (repo identity, roadmap folder name, file name) across checkouts. Losers stay, marked, so their
 // mtimes are still known. Two roadmaps of the same checkout are never copies of each other.
 function markDuplicates(db) {
   db.exec('UPDATE roadmaps SET duplicate_of = NULL');
@@ -142,7 +146,7 @@ function markDuplicates(db) {
   const groups = new Map();
   for (const row of rows) {
     const folder = row.dir === row.repo_path ? '.' : path.basename(row.dir);
-    const key = `${row.identity}\0${folder}`;
+    const key = `${row.identity}\0${folder}\0${path.basename(row.path)}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(row);
   }
@@ -172,7 +176,7 @@ function markDuplicates(db) {
 export function reindex(db, config, roots, { prune = false } = {}) {
   const scans = roots.map((root) => scanRoot(root, config.exclude));
   const repos = new Map(scans.flatMap((s) => s.repos).map((repo) => [repo.path, repo]));
-  const candidates = new Map(scans.flatMap((s) => s.roadmaps).map((found) => [found.path, found]));
+  const candidates = new Map(scans.flatMap((s) => s.candidates).map((found) => [found.path, found]));
   // What lies under a folder that could not be read is unknown, not gone: its rows stay.
   const unreadableDirs = scans.flatMap((s) => s.unreadableDirs);
   const unreadableRoots = roots.filter((root) => unreadableDirs.includes(root));
@@ -183,10 +187,14 @@ export function reindex(db, config, roots, { prune = false } = {}) {
     const stats = { parsed: 0, unchanged: 0, unreadable: scans.reduce((n, s) => n + s.unreadable, 0), unreadableRoots };
     const known = new Map(db.prepare('SELECT path, mtime, parser FROM roadmaps').all().map((r) => [r.path, r]));
     const kept = new Set();
+    const plain = notRoadmaps.get(db) ?? new Map();
+    notRoadmaps.set(db, plain);
     for (const [file, found] of candidates) {
       const stat = statFile(file);
       if (!stat) continue;
       const before = known.get(file);
+      const seen = plain.get(file);
+      if (!before && seen?.mtime === stat.mtimeMs && seen.size === stat.size) continue;
       // A roadmap already indexed that cannot be used now stays, marked, and is read again on the next run.
       const keep = (reason) => {
         stats.unreadable += 1;
@@ -196,6 +204,8 @@ export function reindex(db, config, roots, { prune = false } = {}) {
       };
       let fresh = !before || before.mtime !== stat.mtimeMs || before.parser !== PARSER_VERSION;
       if (stat.size > MAX_BYTES) {
+        // A large file never indexed and not named ROADMAP.md is not taken for a roadmap, nor reported.
+        if (!before && path.basename(file) !== 'ROADMAP.md') continue;
         if (!keep('too large to read (over 2 MB)')) continue;
         fresh = false;
       } else if (fresh) {
@@ -209,18 +219,27 @@ export function reindex(db, config, roots, { prune = false } = {}) {
         if (text === null) fresh = false;
         else {
           const parsed = parseRoadmap(text);
-          if (!parsed) continue;
+          if (!parsed) {
+            plain.set(file, { mtime: stat.mtimeMs, size: stat.size });
+            continue;
+          }
           writeRoadmap(db, file, parsed, stat.mtimeMs);
         }
       }
       kept.add(file);
       const place = placement(found, config);
       const dir = path.dirname(file);
+      const name = path.basename(file);
+      const slug = name === 'ROADMAP.md' ? path.basename(dir) : path.basename(name, '.md').toLowerCase();
       db.prepare('UPDATE roadmaps SET slug = ?, repo = ?, repo_path = ?, identity = ?, project = ? WHERE path = ?')
-        .run(path.basename(dir), place.repo, place.repoPath, place.identity, place.project ?? null, file);
+        .run(slug, place.repo, place.repoPath, place.identity, place.project ?? null, file);
       const bounds = [dir, place.repoPath].filter(Boolean);
       const tasksChanged = refreshTasks(db, file, dir, bounds, fresh);
       stats[fresh || tasksChanged ? 'parsed' : 'unchanged'] += 1;
+    }
+
+    for (const file of plain.keys()) {
+      if (inScope(file) && !candidates.has(file)) plain.delete(file);
     }
 
     const removeRoadmap = db.prepare('DELETE FROM roadmaps WHERE path = ?');

@@ -1,6 +1,6 @@
 // Reads for the CLI. They come from the index only and never touch the scanned files.
 import { isWithin } from './paths.mjs';
-import { STATE_ORDER, lastChange, roadmapState } from './state.mjs';
+import { STATE_ORDER, lastChange, quietOf, roadmapState } from './state.mjs';
 
 export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) {
   const tasks = Map.groupBy(db.prepare('SELECT * FROM tasks ORDER BY roadmap, ord').all(), (t) => t.roadmap);
@@ -14,6 +14,7 @@ export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) 
       const roadmap = {
         ...row,
         ref: `${row.repo}/${row.slug}`,
+        replaced: row.replaced === 1,
         questions: JSON.parse(row.questions),
         releases: releases.map((release) => release.text),
         releasePhases: releases.map((release) => release.phase),
@@ -36,6 +37,7 @@ export function settle(roadmaps, config, now) {
   for (const roadmap of roadmaps) {
     roadmap.state = roadmapState(roadmap, { now, staleDays: config.staleDays });
     roadmap.updated = lastChange(roadmap);
+    roadmap.quiet = roadmap.state === 'stuck' ? quietOf(roadmap, now) : null;
   }
   return roadmaps.sort(
     (a, b) =>

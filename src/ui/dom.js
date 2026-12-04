@@ -31,6 +31,7 @@ export const NEED_WORDS = {
   'needs you': ['Te espera', 's-q'],
   check: ['Falla un check', 's-fail'],
   question: ['Pregunta abierta', 's-q'],
+  gate: ['Paso tuyo', 's-q'],
 };
 
 export const TASK_WORDS = {
@@ -41,7 +42,7 @@ export const TASK_WORDS = {
 export const TASK_TONES = {
   'in progress': 'st-prog', 'needs you': 'st-need', 'changes asked': 's-changes', blocked: 's-changes',
 };
-export const DONE = new Set(['merged', 'integrated', 'cancelled', 'canceled', 'dropped', 'deferred']);
+export const DONE = new Set(['merged', 'done', 'integrated', 'cancelled', 'canceled', 'dropped', 'deferred']);
 
 // A session's state, as said on a row: [word, tone].
 export function sessionWords(session) {

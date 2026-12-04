@@ -62,7 +62,8 @@ upgrade too: the first one updates the app. If it says Flightdeck is open, quit 
 ### What it picks up
 
 Flightdeck scans the folders in `roots` (default `~/projects`). A roadmap is any Markdown file with a
-`## Phases and tasks` heading and a table that has `Task` and `Status` columns, wherever it lives:
+`## Phases and tasks` heading outside code blocks and comments, wherever it lives and whatever its name, with a table
+that has `Task` and `Status` columns:
 
 ```markdown
 # Checkout v2: roadmap
@@ -74,15 +75,25 @@ Flightdeck scans the folders in `roots` (default `~/projects`). A roadmap is any
 | [T-02](tasks/T-02.md) Pay endpoint | acme-api | in progress | |
 ```
 
-A linked task file can add a `**Branch:**` line and `## Goal`, `## Acceptance criteria` and `## Result` sections.
-The roadmap files stay the source of truth, and Flightdeck never edits them.
+A linked task file can add `**Branch:**` and `**Gate:**` lines and `## Goal`, `## Acceptance criteria` and
+`## Result` sections. The roadmap files stay the source of truth, and Flightdeck never edits them.
+
+- Each file is its own roadmap, also when several share a folder. A `ROADMAP.md` is named after its folder; any other
+  file after itself, in lower case without `.md`.
+- A file with the heading and no table that can be read is listed as unparsed, not skipped. So is a template or an
+  example that carries the heading outside a code block: add it to `exclude` if you don't want it.
+- A line that starts with `Status:` before the first `##` heading and says `deprecated` or `superseded` makes the
+  roadmap **replaced**: it is never waiting on you or in flight.
+- A row is closed when its status is `merged`, `dropped`, `cancelled` or `done` (also `done, <note>`). A `deferred`
+  row stays listed, but doesn't keep the roadmap open.
 
 Repos can be grouped into projects. Flightdeck detects some groups, suggests others for you to confirm, and the
 `projects` setting overrides both.
 
 ## Three zoom levels
 
-1. **Board:** what is waiting on you ("Te esperan"), the [open questions](#open-questions), then one card per roadmap.
+1. **Board:** what is waiting on you ("Te esperan"), the [open questions](#open-questions), then the roadmaps, in
+   [sections](#board-sections) by whether they move.
 2. **Roadmap:** its tasks, one line each.
 3. **Task:** one task in full, with its goal, acceptance criteria and result, pull requests and checks, the linked
    session and localci runs, as far as each is known.
@@ -93,6 +104,28 @@ move between items, Enter opens one, `/` or ⌘K searches, and ⌘, opens the se
 In the terminal, the same three levels are `fdeck` (or `fdeck roadmaps`), `fdeck show <roadmap>` and
 `fdeck show <task-id>`. A roadmap lists its open rows first, in at most 10 lines; `fdeck show <roadmap> --all` lists
 every row under its phase.
+
+## Board sections
+
+The board, and the project and repo screens, put each roadmap by what it is doing:
+
+| Section | What is in it |
+|---|---|
+| **En vuelo** | roadmaps that are moving, and ones that wait on you or can't be read but changed within `staleDays` |
+| **Sin movimiento** | work started, then nothing changed for `staleDays`; each says why: how many tasks are in progress, without a pull request or without a session, and for how many days. Also unreadable roadmaps that old |
+| **Sin empezar** | plans with nothing started, however old, and plans with only waiting or `todo` tasks left that changed lately |
+| **Terminados** | done roadmaps, and replaced ones, tagged "Reemplazado" |
+
+A roadmap that waits on you but has not changed for `staleDays` has no card: its waits stay in **Te esperan**. In the
+command line, a roadmap with no movement has the state `stuck`. In the search box, `estado:sin-movimiento` filters to
+those (`estado:trancado` still works).
+
+Two things show in **Te esperan** in their own way:
+
+- **Paso tuyo:** a task in progress with a `**Gate:**` in its task file and no session working on it. It is a step only
+  you can do. A session Flightdeck can't link, such as a cloud one, doesn't count, so check the gate's text.
+- **Child sessions:** a session started by another one that is still open is indented under it, which says "Un hijo
+  pregunta" when it asks nothing itself. A permission request is never nested.
 
 ## Open questions
 
@@ -211,7 +244,8 @@ approval event, so Cursor sessions never show as waiting for approval.
   "Avisos desactivados en Ajustes", and you can turn them on in System Settings > Notifications.
 
 In **Ajustes** you can choose what notifies (a question, an approval, a task ready to integrate, changes asked, a
-stuck roadmap), after how many minutes, and whether it plays a sound. The same settings are `notify` in `config.json`.
+roadmap with no movement), after how many minutes, and whether it plays a sound. A gate ("Paso tuyo") never notifies.
+The same settings are `notify` in `config.json`.
 `fdeck help daemon` lists every state you can put there. If nothing appears, check that you ran `fdeck install`, then
 System Settings > Notifications.
 
@@ -283,8 +317,8 @@ filters and the **Foco** view), under `~/Library`, and the notifications it deli
 It also reads, without changing them:
 
 - the Claude desktop app's session records, from which it keeps the title, folders, the needs-you and archived
-  flags, and the app's own id for the session, used to open it (the app's format is undocumented, so anything
-  unreadable shows as unknown);
+  flags, which session started it, and the app's own id for the session, used to open it (the app's format is
+  undocumented, so anything unreadable shows as unknown);
 - each repo's `.claude/settings.json` and `settings.local.json`, for added directories that group repos.
 
 Flightdeck sends no telemetry. Network access happens through your own tools: `gh` to read pull requests, and git
@@ -301,7 +335,7 @@ Change them in **Ajustes** or in `~/.flightdeck/config.json`. A missing key uses
 | `roots` | `["~/projects"]` | folders to scan, and the only places closing can delete from |
 | `exclude` | `**/.claude/worktrees/**`, `**/node_modules/**`, `**/.planning/**`, `**/test/fixtures/**`, `**/templates/ROADMAP.md` | globs to skip. Your list replaces the default one |
 | `projects` | none | project name to repo-name globs |
-| `staleDays` | `3` | days without change before a roadmap is stuck |
+| `staleDays` | `3` | days without change before a started roadmap is "Sin movimiento" (`stuck`) |
 | `silentMinutes` | `20` | a working session this quiet shows as silent |
 | `notify` | `permission` and `asked`, after 5 min, no sound | notifications |
 | `appearance` | system theme, animated headers, still cards | theme and motion |

@@ -31,8 +31,8 @@ permission  no task  claude 0a0a0a0a: acme-web
 asked      acme-api/checkout-v2:T-02  claude 0a0a0a0a: T-02 Pay endpoint
 ```
 
-A task id that several roadmaps use is narrowed to the current repo, then to unfinished roadmaps. If several still
-match, the command lists them and exits 2:
+A task id that several roadmaps use is narrowed to the current repo, then to roadmaps that are neither `done` nor
+`replaced`. If several still match, the command lists them and exits 2:
 
 ```
 "T-02" matches 2; pick one: fdeck show <roadmap>:<id>
@@ -75,9 +75,53 @@ acme-docs/plan:T-02  todo  Search box
 `fdeck help` lists every command. The app's agent, project, repo and status filters have no command-line flags in this version:
 filter the `--json` output instead.
 
+## Roadmaps
+
+A roadmap is any Markdown file with a `## Phases and tasks` heading outside code blocks and HTML comments, wherever it
+is under `roots` (minus `exclude`) and whatever its name. Each file is its own roadmap, also when several share a
+folder. The name after the slash in `<repo>/<name>` is the folder's name for a `ROADMAP.md`, else the file name in
+lower case without `.md`. A file with the heading and no task table that can be read is `unparsed`, not skipped.
+
+So **a note, a template or a task file that carries that heading as a real heading becomes a roadmap**. When you quote
+it, put it in a code block.
+
+## Roadmap states
+
+`state` in `fdeck roadmaps` and in `--json`. The list is sorted in this order, so what moves comes before what does not:
+
+| State | Meaning |
+|---|---|
+| `needs you` | something in it is in `fdeck waiting` |
+| `in flight` | a session is working or a row is `in progress`, with a change within `staleDays` |
+| `stuck` | no movement: work started or was delivered, then nothing in its files, pull requests or sessions changed for `staleDays` days |
+| `unparsed` | its task table cannot be read; the line says why |
+| `unknown` | none `in progress`, and its open rows don't say what is running (`integrated` or `ready`, for example) |
+| `idle` | never started, whatever its age; or only `todo` and waiting rows are left and something changed within `staleDays` |
+| `replaced` | the roadmap says it is deprecated or superseded |
+| `done` | every row is closed or parked |
+
+- **Never started** means that no row is `merged`, `done` or `integrated`, and every open row is `todo` or only waits
+  for other rows. Such a plan is `idle`, never `stuck`, and not `in flight` either until a row says otherwise.
+- **Closed** rows are `merged`, `dropped`, `cancelled` and `done` (also `done, <note>`; the note is kept with the
+  row's note). `deferred` is **parked**: the row stays listed, but it does not keep a roadmap open, and neither the
+  row nor a failing check on its pull request is a wait.
+- **`replaced`** takes a line that starts with `Status:` before the first `##` heading and says `deprecated` or
+  `superseded`. Such a roadmap is never `needs you` or `in flight`, adds no waits and no open questions, gets no
+  sessions linked to it, and `fdeck show <task-id>` prefers another roadmap with that id. A row's `superseded` status
+  is something else: that row is still open.
+- **Why a roadmap is `stuck`:** `fdeck show <roadmap>` lists the rows still open, and `fdeck stale` how many days it
+  has been quiet. The app also counts, as `quiet`, its rows `in progress` with no open pull request or no live
+  session. No `fdeck --json` object carries `quiet`.
+- The `N/M merged` count in `fdeck roadmaps` and `fdeck show` counts `merged` rows only, so a `done` roadmap can read
+  `0/2 merged`. Go by the state.
+
+The app names the states differently, in Spanish: `stuck` is **Sin movimiento** (search `estado:sin-movimiento`),
+never-started and other `idle` roadmaps are under **Sin empezar**, and `done` and `replaced` are under **Terminados**.
+A gate wait reads **Paso tuyo**.
+
 ## One roadmap with `fdeck show`
 
-- **Short** (`fdeck show <roadmap>`): open rows come first, those that are not merged, dropped or cancelled
+- **Short** (`fdeck show <roadmap>`): open rows come first, those that are not merged, done, dropped or cancelled
   (`superseded`, `deferred` and `integrated` are open), then the rest, each group in roadmap order. At most 10 lines of
   rows, so no open row is left out while a closed one is in. If open rows are still left out, the last line says how many
   rows and how many of them are open: `… 7 more, 3 of them open: fdeck show <roadmap> --all`.
@@ -102,6 +146,38 @@ was indexed, `fdeck show` (a roadmap or a task) writes one line to stderr that s
 could not be read when indexed already shows as unparsed, and gets no such line. `LOG.md` and other files are not looked
 at, and neither is a task file that did not exist when the roadmap was indexed.
 
+## Gates and child sessions in `fdeck waiting`
+
+With sample data:
+
+```
+child asked  no task  claude 0b0b0b0b: Dispatch acme
+  asked      no task  claude 0c0c0c0c: Acme worker
+gate       acme-api/checkout-v2:T-01  the user runs the build on Windows
+```
+
+**`gate`** is a step only the user can do: a row `in progress` whose task file has a gate (a `Gate:` line other than
+`none`), with no linked session `working` or `silent` on it. It makes the roadmap `needs you`, not `stuck`. A session
+that Flightdeck cannot link (a cloud session, another tool) does not count, so read the gate text before you take it as
+waiting. A row already listed as `ready` gets no `gate` line, and a gate sends no notification. In text the line is
+`gate  <ref>:<id>  <gate text>`; with `--json`:
+
+```
+{"type":"needs-you","priority":2,"kind":"gate","ref":"acme-api/checkout-v2","id":"T-01","status":"gate","title":"Cart pay button","gate":"the user runs the build on Windows"}
+```
+
+`fdeck snoozed` can say `in progress, gate` for a snoozed row like this.
+
+**Child sessions** (started by another session, as the Claude desktop app records it) are listed under their parent:
+
+- A child that asks is indented under its parent's line, one step per level. Its `--json` item has
+  `"parent":{"id","title"}`.
+- A parent with a child that asks is listed even when it waits on nothing itself, with `status` `child asked`.
+- A child is listed on its own line when it needs a permission (only the user can give it), or when its parent has
+  ended, is archived or is unknown. Children are never left out.
+- `--json` prints each parent followed by its children, so the order is not strictly by `priority`. With `--focus` or
+  `--root`, a listed child brings its parent's line with it.
+
 ## What is not waiting on the user
 
 - **Open questions** of a roadmap are not waits. They are not in `fdeck` or `fdeck waiting`, count nowhere and change no
@@ -110,9 +186,9 @@ at, and neither is a task file that did not exist when the roadmap was indexed.
   It exits 3 when there are none. Snoozed roadmaps are left out, and `--focus` and `--root` apply.
 - **A `blocked` row that only waits for other rows** is not listed: every term of its `Depends on` cell is the id of
   another row of the same roadmap (a link, a note in parentheses or "integrated" may go with it), at least one of those
-  rows is not merged, integrated, dropped or cancelled, and its task file names no gate. Anything else keeps it listed,
-  such as free text in the cell, an id from another roadmap, or a task file that cannot be read. A roadmap whose open
-  rows are all `todo` or waiting like this is `idle`.
+  rows is not merged, done, integrated, dropped or cancelled, and its task file names no gate. Anything else keeps it
+  listed, such as free text in the cell, an id from another roadmap, or a task file that cannot be read.
+- **A `deferred` row**, and the rows of a `replaced` roadmap, are not listed.
 - **A pull request with a failing check** is listed as `failing`, never as `ready` too.
 
 ## A row that contradicts its pull request
@@ -148,6 +224,16 @@ without it a command may call them when its cache is old, which takes longer.
 
 A session is linked to a task by its title, its branch or its pull request. A link guessed from the main checkout
 is shown as "probably".
+
+**`parent`.** Each session object in `fdeck sessions --json`, and in the `sessions` of `fdeck show <ref> --json`, has
+`parent`: `{"id","title"}`, or `null`. It is the session that started this one, taken from the Claude desktop app's
+records. `id` is the parent's `sessionId`; `id` or `title` is `null` when unknown. The parent may not be in the list
+(it ended or is archived). `parent` is `null` for sessions with no desktop record and for other tools. After upgrading
+Flightdeck, run `fdeck reindex` once so older records get it too.
+
+```
+{"type":"session","tool":"claude","sessionId":"0c0c0c0c-0000","parent":{"id":"0b0b0b0b-0000","title":"Dispatch acme"}, …}
+```
 
 ## What the agent may do on its own
 
