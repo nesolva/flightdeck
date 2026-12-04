@@ -7,7 +7,9 @@ export const DEFAULTS = {
   exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**', '**/test/fixtures/**', '**/templates/ROADMAP.md'],
   notify: { states: ['permission', 'asked'], afterMinutes: 5, sound: false },
   projectsIgnored: [],
+  reviewsIgnored: [],
   staleDays: 3,
+  abandonedDays: 14,
   silentMinutes: 20,
   appearance: { theme: 'system', animateHeaders: true, animateCards: false },
   doneHiddenDays: 7,
@@ -56,7 +58,7 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
   for (const [key, value] of Object.entries(DEFAULTS)) {
     if (isObject(value)) config[key] = { ...value, ...user[key] };
   }
-  for (const key of ['roots', 'exclude', 'projectsIgnored', 'buildDirs']) {
+  for (const key of ['roots', 'exclude', 'projectsIgnored', 'reviewsIgnored', 'buildDirs']) {
     if (!isStringList(config[key])) throw invalid(`${file}: "${key}" must be a list of strings`, `"${key}" must be a list of strings`);
   }
   const projects = config.projects ?? {};
@@ -72,6 +74,11 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
     warn('notify.states must be a list of states: using the default');
     config.notify.states = [...DEFAULTS.notify.states];
   }
+  const [fewest, most] = RANGES.abandonedDays;
+  if (!Number.isInteger(config.abandonedDays) || config.abandonedDays < fewest || config.abandonedDays > most) {
+    warn(`abandonedDays must be a whole number of days from ${fewest} to ${most}: using ${DEFAULTS.abandonedDays}`);
+    config.abandonedDays = DEFAULTS.abandonedDays;
+  }
   for (const key of ['deleteRemoteBranch', 'hideSession']) {
     if (typeof config.cleanup[key] !== 'boolean') {
       warn(`cleanup.${key} must be true or false: using ${DEFAULTS.cleanup[key]}`);
@@ -85,10 +92,10 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
 
 export const NOTIFY_STATES = ['asked', 'permission', 'done', 'changes asked', 'stuck'];
 export const THEMES = ['system', 'light', 'dark'];
-export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240] };
+export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240], abandonedDays: [1, 365] };
 const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession'];
 export const SETTING_KEYS = [
-  'roots', 'exclude', 'projects', 'projectsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme',
+  'roots', 'exclude', 'projects', 'projectsIgnored', 'reviewsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme',
   'buildDirs', ...BOOLEANS,
 ];
 
@@ -128,6 +135,10 @@ export function settingError(key, value) {
       return fewStars(value) ? null : bad(`an exclude glob has at most ${MAX_STARS} **`, `Un patrón puede tener como mucho ${MAX_STARS} **.`);
     case 'projectsIgnored':
       return textList(value, 100) ? null : bad('projectsIgnored is a list of names', 'Cada entrada es un nombre.');
+    case 'reviewsIgnored':
+      if (!textList(value, 100)) return bad('reviewsIgnored is a list of repo-name globs', 'Cada línea es un patrón de nombre de repo.');
+      return fewStars(value) ? null
+        : bad(`a reviewsIgnored glob has at most ${MAX_STARS} **`, `Un patrón puede tener como mucho ${MAX_STARS} **.`);
     case 'buildDirs':
       return Array.isArray(value) && value.every(plainFolderName) ? null
         : bad('buildDirs holds plain folder names (no /, .., glob characters or .git)',
