@@ -1,5 +1,6 @@
 // A project groups repos.
 import path from 'node:path';
+import { desktopSuggestions } from './desktop.mjs';
 import { globMatcher } from './glob.mjs';
 
 const segments = (repo) => path.relative(repo.root, repo.path).split(path.sep).filter(Boolean);
@@ -81,4 +82,16 @@ export function suggestPrefixGroups(repos, ignored = []) {
   return [...groups.values()]
     .filter((group) => group.repos.size > 1)
     .map((group) => ({ prefix: group.prefix, repos: [...group.repos.values()].sort() }));
+}
+
+// What the app and `fdeck reindex` suggest grouping: nothing a configured project already holds. Placed by
+// config.json now, whatever the index last said.
+export function unplacedSuggestions(db, config) {
+  const placed = (name) => Boolean(configProject(name, config));
+  const unplaced = db.prepare('SELECT name, identity, source, path, main FROM repos WHERE main = 1').all()
+    .filter((row) => !placed(row.name));
+  return [
+    ...suggestPrefixGroups(unplaced, config.projectsIgnored).map((s) => ({ source: 'prefix', ...s })),
+    ...desktopSuggestions(db, config.projectsIgnored).filter((s) => !s.repos.some(placed)),
+  ];
 }

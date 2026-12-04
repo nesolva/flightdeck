@@ -7,9 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { readJson, readSessionFiles } from '../hooks/session-files.mjs';
 import { SETTING_KEYS, configFrom, settingError } from '../index/config.mjs';
-import { desktopSuggestions } from '../index/desktop.mjs';
 import { globMatcher } from '../index/glob.mjs';
-import { configProject, suggestPrefixGroups } from '../index/projects.mjs';
+import { configProject, unplacedSuggestions } from '../index/projects.mjs';
 import { HttpError } from './server.mjs';
 
 const TOOLS = ['claude', 'cursor'];
@@ -99,6 +98,80 @@ function rootError(value, homeFolder) {
   return null;
 }
 
+// config.json as the file has it: its version, and its own object ({} when there is none). A write patches this, so
+// what it was read from is what the write checks it against.
+export function readConfigFile(home) {
+  const text = readText(path.join(home, 'config.json'));
+  return { version: versionOf(text), user: parseUser(text) };
+}
+
+function parseUser(text) {
+  try {
+    const user = text === null ? {} : JSON.parse(text);
+    configFrom(user);
+    return user;
+  } catch (error) {
+    // A file broken on disk is the user's to fix: overwriting it would lose what they wrote.
+    throw new SettingsError(409, `config.json is invalid on disk: ${error.reason ?? 'not valid JSON'}`, { message: 'config.json tiene un error: arreglalo a mano.' });
+  }
+}
+
+// The one write of config.json, for the app and the CLI. `patch` maps allowlisted keys (dotted, as in config.json) to
+// their new values. Read, check, validate and rename happen in one synchronous run, so two writes in one process
+// cannot interleave, and a `version` that is no longer the file's is refused. `home`: the data dir. `homeFolder`:
+// the user's home, which new roots must be inside. Returns the version written; throws SettingsError.
+export function writeConfig({ home, homeFolder, version, patch }) {
+  const file = path.join(home, 'config.json');
+  if (typeof version !== 'string' || !isObject(patch) || !Object.keys(patch).length) {
+    throw new SettingsError(400, 'send { version, patch } with at least one key');
+  }
+  for (const key of Object.keys(patch)) {
+    if (!SETTING_KEYS.includes(key)) throw new SettingsError(400, `${key} cannot be changed from the app`, { field: key, message: 'Ese ajuste no se cambia desde la app.' });
+  }
+  const text = readText(file);
+  if (versionOf(text) !== version) {
+    throw new SettingsError(409, 'config.json changed since it was read: read it again', { message: 'Otra ventana cambió los ajustes. Probá de nuevo.' });
+  }
+  const user = parseUser(text);
+  for (const [key, value] of Object.entries(patch)) {
+    const wrong = settingError(key, value);
+    if (wrong) throw new SettingsError(400, wrong.error, { field: key, message: wrong.message });
+  }
+  if (patch.roots) {
+    // Only new entries meet the disk rules: a root the user wrote by hand stays theirs.
+    const before = new Set(Array.isArray(user.roots) ? user.roots : []);
+    for (const value of patch.roots.filter((root) => !before.has(root))) {
+      const wrong = rootError(value, homeFolder);
+      if (wrong) throw wrong;
+    }
+  }
+  const next = structuredClone(user);
+  for (const [key, value] of Object.entries(patch)) setPath(next, key, value);
+  try {
+    configFrom(next);
+  } catch (error) {
+    throw new SettingsError(400, error.reason ?? 'the result is not a valid config', { message: 'Ese cambio deja config.json inválido.' });
+  }
+  const out = `${JSON.stringify(next, null, 2)}\n`;
+  let mode = 0o600;
+  try {
+    mode = fs.statSync(file).mode & 0o777;
+  } catch {
+    // A new file is private.
+  }
+  const temp = path.join(home, `.config.json.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  try {
+    fs.writeFileSync(temp, out, { mode, flag: 'wx' });
+    fs.chmodSync(temp, mode);
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
+  return { version: versionOf(out) };
+}
+
 // `home`: the data dir. `homeFolder`: the user's home, which roots must be inside. `onWrite(version)`: told after
 // every write, so the daemon can re-read the config, re-arm its watchers and tell the open pages. `restart()`: the
 // daemon's own; it runs after the answer is sent. `daemon()`: { pid, startedAt }. `cpu`: the cpuMeter it samples
@@ -165,12 +238,7 @@ export function createSettings({
       }
       detected.get(row.project).repos.add(row.name);
     }
-    const ignored = current.projectsIgnored ?? [];
-    const unplaced = rows.filter((row) => !configProject(row.name, current)).map((row) => ({ ...row, main: true }));
-    const suggestions = [
-      ...suggestPrefixGroups(unplaced, ignored).map((s) => ({ source: 'prefix', ...s })),
-      ...desktopSuggestions(db, ignored).filter((s) => s.repos.every((name) => !configProject(name, current))),
-    ];
+    const suggestions = unplacedSuggestions(db, current);
     return {
       confirmed,
       detected: [...detected.values()].map((d) => ({ ...d, repos: [...d.repos].sort() })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -230,65 +298,9 @@ export function createSettings({
     };
   }
 
-  // { version, patch }: `patch` maps allowlisted keys (dotted, as in config.json) to their new values. Read,
-  // check, validate and rename happen in one synchronous run, so two writes cannot interleave.
   function write(body) {
-    const { version, patch } = body;
-    if (typeof version !== 'string' || !isObject(patch) || !Object.keys(patch).length) {
-      throw new SettingsError(400, 'send { version, patch } with at least one key');
-    }
-    for (const key of Object.keys(patch)) {
-      if (!SETTING_KEYS.includes(key)) throw new SettingsError(400, `${key} cannot be changed from the app`, { field: key, message: 'Ese ajuste no se cambia desde la app.' });
-    }
-    const text = readText(file);
-    if (versionOf(text) !== version) {
-      throw new SettingsError(409, 'config.json changed since it was read: read it again', { message: 'Otra ventana cambió los ajustes. Probá de nuevo.' });
-    }
-    let user = {};
-    try {
-      user = text === null ? {} : JSON.parse(text);
-      configFrom(user);
-    } catch (error) {
-      // A file broken on disk is the user's to fix: overwriting it would lose what they wrote.
-      throw new SettingsError(409, `config.json is invalid on disk: ${error.reason ?? 'not valid JSON'}`, { message: 'config.json tiene un error: arreglalo a mano.' });
-    }
-    for (const [key, value] of Object.entries(patch)) {
-      const wrong = settingError(key, value);
-      if (wrong) throw new SettingsError(400, wrong.error, { field: key, message: wrong.message });
-    }
-    if (patch.roots) {
-      // Only new entries meet the disk rules: a root the user wrote by hand stays theirs.
-      const before = new Set(Array.isArray(user.roots) ? user.roots : []);
-      for (const value of patch.roots.filter((root) => !before.has(root))) {
-        const wrong = rootError(value, homeFolder);
-        if (wrong) throw wrong;
-      }
-    }
-    const next = structuredClone(user);
-    for (const [key, value] of Object.entries(patch)) setPath(next, key, value);
-    try {
-      configFrom(next);
-    } catch (error) {
-      throw new SettingsError(400, error.reason ?? 'the result is not a valid config', { message: 'Ese cambio deja config.json inválido.' });
-    }
-    const out = `${JSON.stringify(next, null, 2)}\n`;
-    let mode = 0o600;
-    try {
-      mode = fs.statSync(file).mode & 0o777;
-    } catch {
-      // A new file is private.
-    }
-    const temp = path.join(home, `.config.json.${process.pid}.${randomBytes(6).toString('hex')}.tmp`);
-    try {
-      fs.writeFileSync(temp, out, { mode, flag: 'wx' });
-      fs.chmodSync(temp, mode);
-      fs.renameSync(temp, file);
-    } catch (error) {
-      fs.rmSync(temp, { force: true });
-      throw error;
-    }
-    const written = versionOf(out);
-    onWrite(written, Object.keys(patch));
+    const { version: written } = writeConfig({ home, homeFolder, version: body.version, patch: body.patch });
+    onWrite(written, Object.keys(body.patch));
     return read();
   }
 

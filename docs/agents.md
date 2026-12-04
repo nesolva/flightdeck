@@ -52,7 +52,7 @@ acme-docs/plan:T-02  todo  Search box
 |---|---|
 | 0 | ok |
 | 1 | error (`fdeck close`: a step failed) |
-| 2 | wrong usage, or several matches |
+| 2 | wrong usage (also a value `fdeck project` or `fdeck config` refuses), or several matches |
 | 3 | nothing to report, such as `fdeck waiting` with nothing waiting |
 
 ## Commands an agent uses
@@ -71,6 +71,8 @@ acme-docs/plan:T-02  todo  Search box
 | `fdeck close <task> --dry-run` | what closing would remove and keep |
 | `fdeck closed` | hidden Claude sessions the app has not archived, for an agent to archive with its own tool |
 | `fdeck snooze`, `snoozed`, `unsnooze`, `pin` | set items aside, or focus on them |
+| `fdeck project list\|set\|rm` | list, set or remove projects; `set` and `rm` only when asked |
+| `fdeck config get\|set` | read or change one setting; `set` only when asked |
 
 `fdeck help` lists every command. The app's agent, project, repo and status filters have no command-line flags in this version:
 filter the `--json` output instead.
@@ -204,6 +206,55 @@ A pull request that only a session led to does not count, and neither does what 
 while it cannot be read, `conflict` is null, which does not mean the row is right. It changes no state and adds no item:
 the roadmap file says what it says until someone edits it.
 
+## Projects and settings
+
+A project is a named set of repos. `fdeck project` and `fdeck config` read and write `config.json`, with the checks and
+the atomic write of the app's **Ajustes**.
+
+- `fdeck project list` prints the projects in `config.json` (not the ones the app detects on its own): name, globs and
+  the indexed repos they match. 10 lines, `--all` for the rest.
+- `fdeck project set <name> <repo-glob>…` creates the project, or replaces all its globs, and prints its line. A glob
+  matches a repo's folder name; quote it. `fdeck project rm <name>` prints nothing.
+- `fdeck config get <key>` prints the value in effect (defaults applied) as JSON. `fdeck config set <key> <json>` takes a
+  JSON value (a string needs its quotes: `'"dark"'`) and prints the new one. `fdeck help config` lists the keys, such as
+  `staleDays` or `notify.states`.
+
+`fdeck project list`, with sample data:
+
+```
+acme  acme-*  · 2 repos: acme-api, acme-web
+globex  globex-api globex-web  · 2 repos: globex-api, globex-web
+```
+
+With no index yet, a line ends `· repos unknown (no index yet: run fdeck reindex)`. With `--json`, `project list` and
+`project set` print `type`, `name`, `globs` and `repos` (`null` with no index: unknown, not none), and `config get` and
+`config set` print `type`, `key` and `value`:
+
+```
+{"type":"project","name":"acme","globs":["acme-*"],"repos":["acme-api","acme-web"]}
+{"type":"config","key":"staleDays","value":5}
+```
+
+| Exit code | `fdeck project`, `fdeck config` |
+|---|---|
+| 0 | ok |
+| 1 | `config.json` is broken on disk, or changed during the write |
+| 2 | wrong usage, an unknown key, a value that is not JSON or one the check refuses; the file is left as it was |
+| 3 | `project list` with no project, or `project rm` of an unknown name |
+
+With no daemon running, a write still succeeds and says on stderr `no daemon running: run fdeck reindex so the board
+uses it`.
+
+**`fdeck reindex` suggestions** name the command that would group the repos, and leave out any repo a configured project
+already holds:
+
+```
+suggestion: group globex-api, globex-web with fdeck project set globex 'globex-*'
+```
+
+In `--json`, each item of `suggestions` has `source`: `"prefix"` (with `prefix` and `repos`) or `"desktop"` (with `repos`
+and `added`).
+
 ## Where the answers come from
 
 Commands read a local index. `fdeck reindex` is the one command that scans your folders, and the daemon
@@ -237,8 +288,10 @@ Flightdeck, run `fdeck reindex` once so older records get it too.
 
 ## What the agent may do on its own
 
-The skill lets the agent run the commands that only report. It snoozes, pins, installs or opens the app only when
-asked. Before `fdeck close` without `--dry-run`, or `fdeck close --merged --yes`, it shows you the full list and waits
-for your yes, because the command itself does not ask. It passes `--fingerprint` with the value the dry run ended
-with, so that what the command removes is what you approved: if anything changed in between it removes nothing and
-exits 1 (with `--merged`, a task that changed during the run is skipped and the rest go on). It never runs `fdeck hook`.
+The skill lets the agent run the commands that only report, `fdeck project list` and `fdeck config get` among them. It
+snoozes, pins, installs or opens the app only when asked, and the same goes for `fdeck project set`, `fdeck project rm`
+and `fdeck config set`: a `fdeck reindex` suggestion is yours to accept. Before `fdeck close` without `--dry-run`, or
+`fdeck close --merged --yes`, it shows you the full list and waits for your yes, because the command itself does not
+ask. It passes `--fingerprint` with the value the dry run ended with, so that what the command removes is what you
+approved: if anything changed in between it removes nothing and exits 1 (with `--merged`, a task that changed during the
+run is skipped and the rest go on). It never runs `fdeck hook`.

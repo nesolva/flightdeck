@@ -88,7 +88,7 @@ A linked task file can add `**Branch:**` and `**Gate:**` lines and `## Goal`, `#
   row stays listed, but doesn't keep the roadmap open.
 
 Repos can be grouped into projects. Flightdeck detects some groups, suggests others for you to confirm, and the
-`projects` setting overrides both.
+`projects` setting overrides both. You can set it from the command line too (`fdeck project set acme 'acme-*'`).
 
 ## Three zoom levels
 
@@ -329,6 +329,9 @@ opens in your browser.
 ## Settings
 
 Change them in **Ajustes** or in `~/.flightdeck/config.json`. A missing key uses its default.
+
+`fdeck config get|set` and `fdeck project list|set|rm` read and change them from the command line, with the same checks
+as **Ajustes**. `fdeck help config` lists the key names (`notify.states`, for one).
 
 | Key | Default | What it sets |
 |---|---|---|

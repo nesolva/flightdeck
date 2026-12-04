@@ -15,6 +15,8 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
 | Which roadmaps exist, and in what state? | `fdeck roadmaps` |
 | One roadmap, or one task in full | `fdeck show <roadmap\|task-id\|roadmap:task-id>` |
 | Which agent sessions are there, on which task? | `fdeck sessions` |
+| Which projects are configured? | `fdeck project list` |
+| What is a setting's value? | `fdeck config get <key>` (`fdeck help config` lists the keys) |
 | Roadmaps nothing has touched for N days | `fdeck stale --days 3` |
 | Branches left behind | `fdeck branches --forgotten` |
 | Disk used by worktrees and build output | `fdeck disk` |
@@ -32,7 +34,7 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
   Use that instead of reading the roadmap for where each phase stands.
 - `fdeck show` warning on stderr that the index is out of date: a file it shows changed since it was indexed. The output
   is the old one; run `fdeck reindex` and ask again.
-- Exit codes: 0 ok, 1 error, 2 usage or several matches, 3 nothing to report (not a failure).
+- Exit codes: 0 ok, 1 error, 2 usage (also a refused value) or several matches, 3 nothing to report (not a failure).
 - Several matches: run it again as `<roadmap>:<task-id>`, using a line it listed.
 - Warnings on stderr, such as `gh: pull requests unknown`, mean that data is unknown, not empty.
 - `conflict` (`merged` or `open`; `(PR merged)` or `(PR open)` in text): the task row contradicts its pull request.
@@ -44,6 +46,9 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
 
 - Only when the user asks: `fdeck snooze <id> <1h|tomorrow|monday|change>`, `fdeck unsnooze <id>`,
   `fdeck pin <id>` (`--remove` to unpin), `fdeck app`, `fdeck install`, `fdeck daemon install|uninstall`.
+- Projects and settings, only when the user asks: `fdeck project set <name> <repo-glob>…` (replaces that project's
+  globs), `fdeck project rm <name>`, `fdeck config set <key> <json>`. A `suggestion:` line from `fdeck reindex` is for the
+  user to accept: don't run it on your own.
 - `fdeck close` deletes worktrees, build output and branches (also on `origin`). Always run `--dry-run` first, show
   the user the whole list (`--all`), including ignored files such as `.env` that go with a worktree, and run
   `fdeck close <task-id> --fingerprint <fp>` only after they say yes, with the fingerprint the dry run ended with. It
