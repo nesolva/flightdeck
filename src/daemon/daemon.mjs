@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { clearBeat, daemonBeat, isAlive, writeBeat } from '../collect/keeper.mjs';
+import { fetchProjectPulls } from '../collect/project-pulls.mjs';
 import { collectSignals } from '../collect/signals.mjs';
 import { nodePath, scriptPath } from '../hooks/install.mjs';
 import { logLine, sessionsDir } from '../hooks/session-files.mjs';
@@ -147,6 +148,13 @@ export function createDaemon({
     const load = () => loadRoadmaps(db, current, { now: at });
     const signals = await collectSignals(db, current, load(), { env, home, now: at, reload: load });
     logChange('collect', signals.warnings.join('; '));
+    // For the project screens. A failure here leaves the board and its notifications as they are.
+    try {
+      const { warnings } = await fetchProjectPulls(db, current, signals.repos, { env, now: at });
+      logChange('projects', warnings.join('; '));
+    } catch (error) {
+      logChange('projects', `failed (${error.code ?? error.name})`);
+    }
     for (const due of dueNotifications(db, signals, { config: current, now: at })) {
       try {
         // The same item keeps its id, so the app replaces its older notification. The key holds a path: it stays here.
