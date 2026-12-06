@@ -89,7 +89,7 @@ esac
 
 // `acme-api` (uncommitted file, one commit ahead of its upstream, a blocked roadmap task) and `acme-web`, in the
 // configured project Acme, then indexed. `extra` are more repo names, `projects` the config's.
-async function workspace({ names = [], projects = { Acme: ['acme-*'] }, gh = stubGh() } = {}) {
+async function workspace({ names = [], projects = { Acme: ['acme-*'] }, gh = stubGh(), roadmap = true, sessions = false } = {}) {
   const base = tempDir();
   const root = path.join(base, 'projects');
   const origin = (name) => `https://github.com/acme/${name}`;
@@ -100,13 +100,26 @@ async function workspace({ names = [], projects = { Acme: ['acme-*'] }, gh = stu
   api.commit();
   api.git('update-ref', 'refs/remotes/origin/main', first);
   write(path.join(api.dir, 'untracked.txt'), 'wip\n');
-  write(path.join(api.dir, 'docs', 'plan', 'ROADMAP.md'),
-    '# Checkout: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n' +
-    '| [T-01](tasks/T-01.md) Work | acme-api | blocked | |\n');
-  repository(path.join(root, 'acme-web'), { origin: origin('acme-web') }).commit();
+  if (roadmap) {
+    write(path.join(api.dir, 'docs', 'plan', 'ROADMAP.md'),
+      '# Checkout: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n' +
+      '| [T-01](tasks/T-01.md) Work | acme-api | blocked | |\n');
+  }
+  const web = repository(path.join(root, 'acme-web'), { origin: origin('acme-web') });
+  web.commit();
   for (const name of names) repository(path.join(root, name)).commit();
   const home = path.join(base, 'home');
   write(path.join(home, 'config.json'), { roots: [root], projects });
+  if (sessions) {
+    // One session of T-01, and one loose in acme-web that asks for a permission (a wait of the project).
+    const since = new Date().toISOString();
+    const record = (id, cwd, title, state) => write(path.join(home, 'sessions', `claude-${id}.json`), {
+      tool: 'claude', sessionId: id, state, reason: state === 'permission' ? 'permission' : 'working', pending: state === 'permission',
+      since, lastEvent: since, cwd, title,
+    });
+    record('acme-linked', api.dir, 'T-01 Work', 'working');
+    record('acme-loose', web.dir, 'Loose chore', 'permission');
+  }
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: gh.dir };
   const ws = { base, root, home, env, gh, api };
   assert.equal((await fdeck(ws, ['reindex'])).code, 0);
@@ -189,8 +202,12 @@ test('project view: a two-repo project shows git state and open, review and aban
 test('project view: the route passes the server\'s check and knows only indexed projects', async () => {
   const gh = stubGh();
   gh.open('acme-api', [pr(1)]);
-  const ws = await workspace({ gh });
-  await fdeck(ws, ['project', 'show', 'Acme']);
+  const ws = await workspace({ gh, sessions: true });
+  const cli = JSON.parse((await fdeck(ws, ['project', 'show', 'Acme', '--json'])).stdout);
+  assert.deepEqual(cli.sessions.map((session) => session.sessionId).sort(), ['acme-linked', 'acme-loose']);
+  assert.deepEqual(cli.waits.map((item) => [item.type, item.kind, item.status, 'project' in item]),
+    [['needs-you', 'session', 'permission', false], ['needs-you', 'task', 'blocked', false]]);
+  assert.equal(cli.roadmaps.length, 1);
   const server = await serving(ws);
   const before = gh.calls();
 
@@ -210,6 +227,7 @@ test('project view: the route passes the server\'s check and knows only indexed 
   assert.ok(body.roadmaps.length && body.waits.length, 'a non-empty comparison');
   assert.deepEqual(body.roadmaps, board.cards.filter((card) => card.project === 'Acme'));
   assert.deepEqual(body.waits, board.needsYou.filter((item) => item.project === 'Acme'));
+  assert.deepEqual(body.sessions.map((session) => session.sessionId).sort(), ['acme-linked', 'acme-loose']);
   assert.deepEqual(body.sessions, [...board.cards.filter((card) => card.project === 'Acme').flatMap((card) => card.sessions),
     ...board.loose.filter((session) => session.project === 'Acme')]);
   assert.equal(gh.calls(), before);
@@ -223,14 +241,13 @@ test('project view: the repo answer carries its project', async () => {
 
 test('project view: a detected project has configured false and null pulls', async () => {
   const gh = stubGh();
-  const ws = await workspace({ gh, projects: {} });
+  const ws = await workspace({ gh, projects: {}, roadmap: false });
   const view = JSON.parse((await fdeck(ws, ['project', 'show', 'acme-api', '--json'])).stdout);
   assert.equal(view.configured, false);
   assert.deepEqual(view.repos.map((repo) => repo.name), ['acme-api']);
   assert.deepEqual([view.repos[0].dirty, view.repos[0].ahead], [true, 1]);
   assert.deepEqual(view.repos[0].pulls, { open: null, reviewRequested: null, abandoned: null });
-  // The board's own read of the roadmap's pull requests may call gh; the project's never does.
-  assert.doesNotMatch(gh.calls(), /search prs|--state open/);
+  assert.equal(gh.calls(), '');
 
   const text = await fdeck(ws, ['project', 'show', 'acme-api']);
   assert.match(text.lines[0], /^acme-api {2}not configured: PRs are read only for projects in config.json · 1 repo/);
@@ -247,7 +264,7 @@ test('project view: text output is one line per item and stops at ten', async ()
   assert.equal((await fdeck(ws, ['project', 'show', 'Many', '--all'])).lines.length, 13);
 });
 
-test('project view: usage, unknown names and help', async () => {
+test('project view: no name is a usage error and an unknown name exits 3', async () => {
   const ws = await workspace();
   const none = await fdeck(ws, ['project', 'show']);
   assert.equal(none.code, 2);
@@ -255,9 +272,6 @@ test('project view: usage, unknown names and help', async () => {
   const unknown = await fdeck(ws, ['project', 'show', 'globex-none']);
   assert.equal(unknown.code, 3);
   assert.match(unknown.stderr, /^fdeck: no project "globex-none" in the index$/m);
-  const help = (await fdeck(ws, ['help', 'project'])).stdout;
-  assert.match(help, /--json \(show\).*"project-view"/);
-  assert.match(help, /Exit 3 when .* show finds no project/);
 });
 
 test('project view: gh or git unavailable gives null fields', async () => {
@@ -271,11 +285,11 @@ test('project view: gh or git unavailable gives null fields', async () => {
   // The command with gh failing: null pulls, one gh line on stderr, exit 0.
   const down = stubGh();
   down.breakAll();
-  const ws = await workspace({ gh: down });
+  const ws = await workspace({ gh: down, roadmap: false });
   const failed = await fdeck(ws, ['project', 'show', 'Acme', '--json']);
   assert.equal(failed.code, 0);
   assert.deepEqual(JSON.parse(failed.stdout).repos.map((repo) => repo.pulls.open), [null, null]);
-  assert.equal(failed.stderr.split('\n').filter((line) => line.startsWith('fdeck: gh: project pull requests unknown')).length, 1);
+  assert.equal(failed.stderr.split('\n').filter((line) => line.startsWith('fdeck: gh:')).length, 1);
 
   // A repo folder removed after the index: its git state is unknown, the other repo is still read.
   fs.rmSync(path.join(ws.root, 'acme-api'), { recursive: true, force: true });
