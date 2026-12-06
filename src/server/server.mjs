@@ -162,6 +162,7 @@ export async function startServer({
     [/^\/api\/roadmaps\/([^/]+)$/, (id) => api.roadmap(id)],
     [/^\/api\/tasks\/([^/]+)$/, (id) => api.task(id)],
     [/^\/api\/repos\/([^/]+)$/, (id) => api.repo(id)],
+    [/^\/api\/project\/([^/]+)$/, (name) => api.project(name)],
     ...(settings ? [[/^\/api\/settings$/, () => settings.read()]] : []),
   ];
   const WRITES = new Map([
