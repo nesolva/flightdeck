@@ -83,7 +83,7 @@ export async function fetchProjectPulls(
       const reviewsIgnored = ignored(repo.name);
       return [repo.identity, {
         open,
-        reviewRequested: reviewsIgnored || !requests ? null : items(repo, requests.filter((p) => p.slug === repo.slug)),
+        reviewRequested: reviewsIgnored || !requests || !listed[at]?.value ? null : items(repo, requests.filter((p) => p.slug === repo.slug)),
         abandoned: open && open.filter((pull) => isAbandoned(pull, { now, abandonedDays: config.abandonedDays })),
         reviewsIgnored,
       }];

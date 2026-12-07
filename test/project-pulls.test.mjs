@@ -51,7 +51,9 @@ case "$1 $2" in
   'search prs')
     [ -f '${dir}/no-search' ] && { echo 'search is down' >&2; exit 1; }
     /bin/cat '${dir}/search.json' 2>/dev/null || echo '[]' ;;
-  'pr list') /bin/cat "${dir}/open-\${PWD##*/}.json" 2>/dev/null || echo '[]' ;;
+  'pr list')
+    [ -f "${dir}/bad-\${PWD##*/}" ] && { echo 'not a github repo' >&2; exit 1; }
+    /bin/cat "${dir}/open-\${PWD##*/}.json" 2>/dev/null || echo '[]' ;;
 esac
 `);
   fs.chmodSync(file('gh'), 0o755);
@@ -62,6 +64,7 @@ esac
     open: (name, list) => fs.writeFileSync(file(`open-${name}.json`), JSON.stringify(list)),
     breakAll: () => fs.writeFileSync(file('down'), ''),
     breakSearch: () => fs.writeFileSync(file('no-search'), ''),
+    breakOpen: (name) => fs.writeFileSync(file(`bad-${name}`), ''),
     called: () => fs.existsSync(file('calls')),
     calls: (start = '') =>
       (fs.existsSync(file('calls')) ? fs.readFileSync(file('calls'), 'utf8').trim().split('\n') : [])
@@ -146,6 +149,18 @@ test('project pulls: review requests only for configured repos not ignored', asy
   await none.fetch(quiet);
   assert.equal(quiet.calls('pr list').length, 2);
   assert.deepEqual(quiet.calls('search prs'), []);
+});
+
+test('project pulls: review requests are unknown for a repo whose own list gh could not read', async () => {
+  const ws = await scratch({ names: ['acme-api', 'acme-web'], config: { projects: { shop: ['acme-api', 'acme-web'] } } });
+  const gh = stubGh();
+  gh.search([asked(1, 'acme/acme-api'), asked(2, 'acme/acme-web')]);
+  gh.breakOpen('acme-web');
+  const run = await ws.fetch(gh);
+
+  assert.equal(numbers(run.get('acme-api').reviewRequested).length, 1);
+  assert.equal(run.get('acme-web').open, null);
+  assert.equal(run.get('acme-web').reviewRequested, null);
 });
 
 test('project pulls: abandoned is open and older than abandonedDays, any author', async () => {
