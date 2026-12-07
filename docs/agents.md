@@ -273,6 +273,12 @@ review     acme-api#42  octo-dev  2d  Paginate the orders endpoint
 abandoned  acme-api#37  mona-lisa  26d  draft  Try a new cache layer
 ```
 
+A value the text cannot read is `?`, never `0`: `PRs unknown` replaces the three counts when the open pull requests
+are unknown (no remote, project not configured, or `gh` failed), `? review` or `? abandoned` stands for one count
+that is unknown while the open count is known (for example `? review` for a repo left out in `reviewsIgnored`), and
+`ahead ? behind ?` is what a repo prints when git cannot read its folder (a readable repo with no upstream prints
+`no upstream`). The branch and sha, and `clean` or `dirty`, are `?` the same way.
+
 With `--json` it prints one line: `type` (`"project-view"`), `name`, `configured`, `repos`, `roadmaps`, `sessions` and
 `waits` (the objects of `fdeck roadmaps`, `sessions` and `waiting --json`). Each repo has `name`, `head`
 (`{ branch, sha }`), `dirty`, `ahead`, `behind`, `remote`, `reviewsIgnored` and `pulls: { open, reviewRequested,
