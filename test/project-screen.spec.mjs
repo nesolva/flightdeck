@@ -122,3 +122,20 @@ test('project screen: a repo in reviewsIgnored is left out of review requests, n
   await expect(page.locator('body')).not.toContainText('globex-back#7');
   await expect(page.locator('body')).not.toContainText('No se pudieron leer');
 });
+
+test('project screen: a pull request link that is not https is plain text', async ({ page }) => {
+  const board = await start({ project: true });
+  await page.route('**/api/project/**', async (route) => {
+    const response = await route.fetch();
+    const text = (await response.text()).replaceAll('https://github.com/globex/globex-back/pull/7', 'javascript:alert(1)');
+    await route.fulfill({ response, body: text });
+  });
+  await page.goto(`${board.url}#/p/Storefront`);
+  const reviews = section(page, 'Te piden revisión');
+  await expect(reviews).toContainText('globex-back#7');
+  await expect(reviews.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(reviews.locator('a.pullrow')).toHaveCount(0);
+  await expect(reviews.locator('.pullrow')).toHaveCount(1);
+  // https links stay links.
+  await expect(section(page, 'PRs abandonados').locator('a.pullrow')).toHaveAttribute('href', /^https:\/\//);
+});

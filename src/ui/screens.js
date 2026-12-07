@@ -36,10 +36,13 @@ function section(title, count, ...content) {
 const CONFLICT_WORDS = { merged: 'pero PR mergeado', open: 'pero PR abierto' };
 const conflictMark = (conflict) => (CONFLICT_WORDS[conflict] ? el('span.conflict', CONFLICT_WORDS[conflict]) : null);
 
+// Only an https URL is a link: anything else (a scheme like javascript:, a relative path) is shown, never followed.
+const isHttps = (url) => typeof url === 'string' && url.startsWith('https://');
+
 // What gh said of a pull request before it began to fail: shown with the time it was read, and used for nothing else.
 function staleMark(pull, now) {
   const words = `PR #${pull.number} · dato de ${readAt(pull.asOf, now)}`;
-  return pull.url ? el('a.stale', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, words) : el('span.stale', words);
+  return isHttps(pull.url) ? el('a.stale', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, words) : el('span.stale', words);
 }
 
 // The pull requests to show as of now: not the unread stand-in of one whose old data is shown instead.
@@ -424,9 +427,12 @@ function repoRow(repo, { cards, sessions }) {
     el('span.chev', { 'aria-hidden': 'true' }, '›'));
 }
 
-// One row per pull request: `repo#n`, title, who wrote it and how long ago, linked to GitHub.
+// One row per pull request: `repo#n`, title, who wrote it and how long ago, linked to GitHub when its URL is https.
 function pullRows(pulls, say) {
-  return el('div.panel', pulls.map((pull) => el('a.pullrow', { href: pull.url, target: '_blank', rel: 'noopener', 'data-nav': '', 'data-key': `pull:${pull.repo}#${pull.number}` },
+  return el('div.panel', pulls.map((pull) => el(isHttps(pull.url) ? 'a.pullrow' : 'div.pullrow',
+    isHttps(pull.url)
+      ? { href: pull.url, target: '_blank', rel: 'noopener', 'data-nav': '', 'data-key': `pull:${pull.repo}#${pull.number}` }
+      : { 'data-key': `pull:${pull.repo}#${pull.number}` },
     el('span.name.mono', `${pull.repo}#${pull.number}`),
     el('span.title', { title: pull.title }, pull.title, pull.isDraft ? el('span.tag', 'borrador') : null),
     el('span.muted', pull.author ?? 'autor desconocido'),
