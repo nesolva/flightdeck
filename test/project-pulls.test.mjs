@@ -299,3 +299,16 @@ test('project pulls: gh missing, failing or not read gives null', async () => {
   assert.ok(refreshedAt);
   assert.equal(peek(db, 'gh-open:github.com/acme/acme-api').error, 'gh is down');
 });
+
+test('project pulls: the review search runs in a folder that exists when the first repo folder is gone', async () => {
+  const ws = await scratch({ names: ['acme-api', 'acme-web'] });
+  const gh = stubGh();
+  gh.search([asked(2, 'acme/acme-web')]);
+  const first = [...ws.repos.values()][0];
+  fs.rmSync(first.path, { recursive: true });
+  const run = await ws.fetch(gh);
+
+  assert.equal(gh.calls('search prs').length, 1);
+  assert.doesNotMatch(gh.calls('search prs')[0], new RegExp(` in ${first.name}$`));
+  assert.deepEqual(numbers(run.get('acme-web').reviewRequested), [2]);
+});

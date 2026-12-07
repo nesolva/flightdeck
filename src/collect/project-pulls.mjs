@@ -1,6 +1,8 @@
 // The open pull requests of the repos a configured project places: who wrote each, which ask the user for a review and
 // which are abandoned. One `gh pr list --state open` per repo, and one `gh search` for the review requests of all of
 // them, each cached. What gh did not answer is null: unknown, never an empty list.
+import fs from 'node:fs';
+import os from 'node:os';
 import { localTime } from '../cli/_time.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { configProject } from '../index/projects.mjs';
@@ -68,9 +70,10 @@ export async function fetchProjectPulls(
         return list(repo, env, args, shape);
       },
     });
-  // The search is not about any one repo: it only needs a folder to run in.
+  // The search is not about any one repo: it only needs a folder that exists to run in.
+  const searchIn = eligible.find((repo) => fs.existsSync(repo.path)) ?? { path: env?.HOME ?? os.homedir() };
   const search = eligible.some((repo) => !ignored(repo.name))
-    ? job('gh-reviews', eligible[0], SEARCH_ARGS, withSlug)
+    ? job('gh-reviews', searchIn, SEARCH_ARGS, withSlug)
     : () => null;
   const opens = eligible.map((repo) => job(`gh-open:${repo.identity}`, repo, OPEN_ARGS, withLogin));
   const [searched, ...listed] = await pool([search, ...opens], 6, (each) => each());
