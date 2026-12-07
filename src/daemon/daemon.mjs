@@ -148,13 +148,12 @@ export function createDaemon({
     const load = () => loadRoadmaps(db, current, { now: at });
     const signals = await collectSignals(db, current, load(), { env, home, now: at, reload: load });
     logChange('collect', signals.warnings.join('; '));
-    // For the project screens. A failure here leaves the board and its notifications as they are.
-    try {
-      const { warnings } = await fetchProjectPulls(db, current, signals.repos, { env, now: at });
-      logChange('projects', warnings.join('; '));
-    } catch (error) {
-      logChange('projects', `failed (${error.code ?? error.name})`);
-    }
+    // For the project screens. Started now, so slow gh calls do not hold the notifications back; the tick still ends
+    // after them. A failure here leaves the board and its notifications as they are.
+    const projects = fetchProjectPulls(db, current, signals.repos, { env, now: at }).then(
+      ({ warnings }) => logChange('projects', warnings.join('; ')),
+      (error) => logChange('projects', `failed (${error.code ?? error.name})`),
+    );
     for (const due of dueNotifications(db, signals, { config: current, now: at })) {
       try {
         // The same item keeps its id, so the app replaces its older notification. The key holds a path: it stays here.
@@ -165,6 +164,7 @@ export function createDaemon({
         log(`notification failed (${error.code ?? error.name})`);
       }
     }
+    await projects;
     refreshedAt = new Date(now()).toISOString();
     beat();
   }

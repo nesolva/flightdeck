@@ -734,3 +734,23 @@ test('a glob with many ** segments matches what one would, without backtracking'
   const one = globMatcher(['**/x']);
   for (const value of ['x', 'a/x', 'a/b/c/x', '.hidden/x', 'a/xx', 'ax', 'a/x/b']) assert.equal(many(value), one(value), value);
 });
+
+test('a notification does not wait for the project pull request calls', async () => {
+  const gh = tempDir();
+  const done = path.join(gh, 'done');
+  write(path.join(gh, 'gh'),
+    `#!/bin/sh\ncase "$*" in *'--state open'*|'search prs'*) /bin/sleep 1; : > '${done}' ;; esac\necho '[]'\n`);
+  fs.chmodSync(path.join(gh, 'gh'), 0o755);
+  const ws = await workspace([['T-01', 'blocked']], { gh: { PATH: gh } });
+  write(path.join(ws.home, 'config.json'), {
+    roots: [ws.root], projects: { acme: ['acme-*'] }, notify: { states: ['blocked'], afterMinutes: 0 },
+  });
+  const slowWhenSent = [];
+  const daemon = createDaemon({ env: ws.env, notify: async () => slowWhenSent.push(fs.existsSync(done)) });
+  assert.equal((await daemon.open()).ok, true);
+  await daemon.scan();
+  await daemon.tick();
+  await daemon.stop();
+  assert.ok(fs.existsSync(done), 'the project calls ran');
+  assert.deepEqual(slowWhenSent, [false]);
+});
