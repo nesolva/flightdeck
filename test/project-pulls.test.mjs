@@ -95,17 +95,17 @@ async function scratch({ names = ['acme-api'], config = { projects: PROJECTS } }
 
 const numbers = (list) => list.map((each) => each.number);
 
-test('project pulls: one search answers every configured repo and is not repeated within the window', async () => {
+test('project pulls: one search per project answers its repos and is not repeated within the window', async () => {
   const ws = await scratch({ names: ['acme-api', 'acme-web', 'globex-api'] });
   const gh = stubGh();
   gh.search([asked(1, 'acme/acme-api'), asked(2, 'globex/globex-api')]);
-  // First one repo alone, as for one project's screen: what it caches must still answer for the others.
-  await ws.fetch(gh, {}, { of: new Map([...ws.repos].slice(0, 1)) });
+  // First one project alone, as for its screen: what it caches must still answer for the whole run.
+  await ws.fetch(gh, {}, { of: new Map([...ws.repos].filter(([, repo]) => repo.name.startsWith('globex'))) });
   await ws.fetch(gh);
   const last = await ws.fetch(gh);
 
   assert.deepEqual(numbers(last.get('globex-api').reviewRequested), [2]);
-  assert.equal(gh.calls('search prs').length, 1);
+  assert.equal(gh.calls('search prs').length, 2);
   assert.match(gh.calls('search prs')[0], /^search prs --review-requested=@me --state=open --limit 100 /);
   assert.deepEqual(
     gh.calls('pr list --state open --limit 100 ').map((line) => line.split(' in ')[1]).sort(),
@@ -298,4 +298,33 @@ test('project pulls: gh missing, failing or not read gives null', async () => {
   const { db, refreshedAt } = await ticked(broken);
   assert.ok(refreshedAt);
   assert.equal(peek(db, 'gh-open:github.com/acme/acme-api').error, 'gh is down');
+});
+
+test('project pulls: the review search runs in a folder that exists when the first repo folder is gone', async () => {
+  const ws = await scratch({ names: ['acme-api', 'acme-web'] });
+  const gh = stubGh();
+  gh.search([asked(2, 'acme/acme-web')]);
+  const first = [...ws.repos.values()][0];
+  fs.rmSync(first.path, { recursive: true });
+  const run = await ws.fetch(gh);
+
+  assert.equal(gh.calls('search prs').length, 1);
+  assert.doesNotMatch(gh.calls('search prs')[0], new RegExp(` in ${first.name}$`));
+  assert.deepEqual(numbers(run.get('acme-web').reviewRequested), [2]);
+});
+
+test('project pulls: the review search asks only for the configured repos, in batches under the query length', async () => {
+  const names = ['acme-api', 'acme-web', 'acme-cli', ...Array.from({ length: 8 }, (_, at) => `globex-service-${'x'.repeat(40)}${at}`)];
+  for (const name of names) ORIGINS[name] ??= `https://github.com/globex/${name}`;
+  const ws = await scratch({ names, config: { projects: { shop: ['acme-api', 'acme-web'], big: ['globex-*'] } } });
+  const gh = stubGh();
+  await ws.fetch(gh);
+
+  const searches = gh.calls('search prs').map((line) => line.split(' in ')[0]);
+  const asked = searches.map((line) => [...line.matchAll(/--repo (\S+)/g)].map((found) => found[1]));
+  assert.ok(asked.every((slugs) => slugs.join(' ').length <= 200), 'a batch fits the query length');
+  assert.deepEqual(asked.flat().sort(), [
+    'acme/acme-api', 'acme/acme-web', ...names.filter((name) => name.startsWith('globex')).map((name) => `globex/${name}`),
+  ].sort());
+  assert.ok(asked.length >= 3, 'the long names do not fit one batch');
 });
