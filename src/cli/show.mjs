@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { candidates, find } from './_find.mjs';
 import { readIndex } from './_index.mjs';
+import { taskRepos } from '../collect/gh.mjs';
 import { CliError } from './_output.mjs';
 
 const SECTIONS = new URL('./show/', import.meta.url);
@@ -57,7 +58,7 @@ export default {
   async run(ctx) {
     const [query] = ctx.positionals;
     if (!query) throw new CliError('show needs a roadmap or a task id: see fdeck help show', 2);
-    const index = await readIndex(ctx);
+    const index = await readIndex(ctx, { quiet: true });
     const found = find(index.roadmaps, query, ctx.cwd);
     if (!found.matches.length) throw new CliError(`no roadmap or task "${query}" in the index`);
     if (found.matches.length > 1) {
@@ -70,6 +71,9 @@ export default {
       if (section[found.kind]) parts.push(await section[found.kind](context));
     }
     const { roadmap, task } = found.matches[0];
+    // Only the repos this roadmap or task prints: the other repos' gh warnings are not its business.
+    const printed = (task ? [task] : roadmap.tasks).flatMap((each) => taskRepos(each, roadmap, index.repos));
+    index.warningsFor([roadmap.identity, ...printed.map((repo) => repo.identity)]).forEach(ctx.warn);
     const rows = task ? [task] : ctx.values.json ? roadmap.tasks : parts.flatMap((part) => part.shown ?? []);
     if (isIndexOld(roadmap, rows)) ctx.warn(`the index of ${roadmap.ref} is out of date: run fdeck reindex`);
     if (ctx.values.json) {
