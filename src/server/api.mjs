@@ -3,6 +3,7 @@
 import { find } from '../cli/_find.mjs';
 import { planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
+import { projectRepos } from '../collect/project-view.mjs';
 import { collectSignals } from '../collect/signals.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { isArchived } from '../index/sessions.mjs';
@@ -137,6 +138,23 @@ export function createApi({
     async repo(name) {
       const data = await read();
       return repoView(name, { db, config: config(), env, now: now(), signals: data.signals });
+    },
+    // One project: its repos' git state and pull requests from the caches (no gh from here), and what the board holds
+    // for it. `name` is only compared with indexed project names.
+    async project(name) {
+      const data = await read();
+      const view = await projectRepos(name, { db, config: config(), env, now: now(), cacheOnly: true });
+      if (!view) throw new HttpError(404, 'not found');
+      const { board } = data;
+      const own = (item) => item.project === name;
+      return {
+        name,
+        configured: view.configured,
+        repos: view.repos,
+        roadmaps: board.cards.filter(own),
+        sessions: [...board.cards.filter(own).flatMap((card) => card.sessions), ...board.loose.filter(own)],
+        waits: board.needsYou.filter(own),
+      };
     },
     async task(id) {
       const data = await read();

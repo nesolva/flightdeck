@@ -98,8 +98,19 @@ Repos can be grouped into projects. Flightdeck detects some groups, suggests oth
 3. **Task:** one task in full, with its goal, acceptance criteria and result, pull requests and checks, the linked
    session and localci runs, as far as each is known.
 
-There are also project and repo screens, filters and search. Click to zoom in and press Esc to zoom out. Arrow keys
-move between items, Enter opens one, `/` or ⌘K searches, and ⌘, opens the settings ("Ajustes").
+There are also filters and search. Click to zoom in and press Esc to zoom out. Arrow keys move between items, Enter
+opens one, `/` or ⌘K searches, and ⌘, opens the settings ("Ajustes").
+
+**Project:** click a project's name to see what waits on you in it and, for each of its repos, the branch, whether it
+has uncommitted changes, how far it is ahead of or behind its upstream, and its open pull requests. Two lists are
+called out above and below the repos: **Te piden revisión** (pull requests that ask for your review) and **PRs
+abandonados** (open pull requests nobody has touched for a while, drafts included, with their author). Click a repo
+to zoom into it; its back link returns to the project. A repo's ahead and behind are counted against its upstream as
+last fetched: Flightdeck never runs `git fetch`.
+
+Pull requests, review requests and abandoned ones are read only for projects you configured (`fdeck project set`, or
+**Ajustes**), and only for repos with a GitHub remote. In the terminal, `fdeck project show <name>` prints the same. For any other project the screen says so and shows the git
+state alone. When `gh` cannot answer, the screen says it could not read the pull requests rather than show a zero.
 
 In the terminal, the same three levels are `fdeck` (or `fdeck roadmaps`), `fdeck show <roadmap>` and
 `fdeck show <task-id>`. A roadmap lists its open rows first, in at most 10 lines; `fdeck show <roadmap> --all` lists
@@ -328,7 +339,7 @@ opens in your browser.
 
 ## Settings
 
-Change them in **Ajustes** or in `~/.flightdeck/config.json`. A missing key uses its default.
+Change them in **Ajustes** or in `~/.flightdeck/config.json` (`reviewsIgnored` and `abandonedDays` have no field in **Ajustes**: use `fdeck config set` or the file). A missing key uses its default.
 
 `fdeck config get|set` and `fdeck project list|set|rm` read and change them from the command line, with the same checks
 as **Ajustes**. `fdeck help config` lists the key names (`notify.states`, for one).
@@ -338,6 +349,8 @@ as **Ajustes**. `fdeck help config` lists the key names (`notify.states`, for on
 | `roots` | `["~/projects"]` | folders to scan, and the only places closing can delete from |
 | `exclude` | `**/.claude/worktrees/**`, `**/node_modules/**`, `**/.planning/**`, `**/test/fixtures/**`, `**/templates/ROADMAP.md` | globs to skip. Your list replaces the default one |
 | `projects` | none | project name to repo-name globs |
+| `reviewsIgnored` | none | repo-name globs: pull requests asking for your review in those repos are not listed. Their open and abandoned pull requests still are |
+| `abandonedDays` | `14` | days (1 to 365) with no update before an open pull request, by anyone, draft or not, counts as abandoned |
 | `staleDays` | `3` | days without change before a started roadmap is "Sin movimiento" (`stuck`) |
 | `silentMinutes` | `20` | a working session this quiet shows as silent |
 | `notify` | `permission` and `asked`, after 5 min, no sound | notifications |

@@ -261,3 +261,22 @@ export async function measureWorktree(worktree, { buildDirs, worktrees, env = pr
     build,
   };
 }
+
+// The state of one checkout, from one `git status`: its head, whether it has changes (tracked or untracked), and how
+// far it is ahead of or behind the upstream as last fetched (Flightdeck never fetches). null is unknown: git failing,
+// and no upstream for ahead and behind.
+export async function repoState(repoPath, { env = process.env } = {}) {
+  const { ok, out } = await git(repoPath, ['status', '--porcelain=v2', '--branch', '--untracked-files=normal'], { env });
+  if (!ok) return { head: null, dirty: null, ahead: null, behind: null };
+  const rows = lines(out);
+  const header = (name) => rows.find((row) => row.startsWith(`# ${name} `))?.slice(name.length + 3) ?? null;
+  const branch = header('branch.head');
+  const oid = header('branch.oid');
+  const counts = /^\+(\d+) -(\d+)$/.exec(header('branch.ab') ?? '');
+  return {
+    head: { branch: branch === null || branch === '(detached)' ? null : branch, sha: !oid || oid === '(initial)' ? null : oid.slice(0, 7) },
+    dirty: rows.some((row) => !row.startsWith('#')),
+    ahead: counts ? Number(counts[1]) : null,
+    behind: counts ? Number(counts[2]) : null,
+  };
+}

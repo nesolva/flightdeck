@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+A screen per project: each repo's git state and its pull requests. You don't need to run `fdeck install` again.
+
+- The project screen shows, per repo, its branch, uncommitted changes, ahead and behind its upstream (as last fetched:
+  Flightdeck never fetches) and its open pull requests, with **Te piden revisión** (pull requests asking for your
+  review) and **PRs abandonados** (open, no update for a while, with their author). Click a repo to zoom into it.
+- `fdeck project show <name> [--json]` prints the same for agents. `null` means unknown, never none.
+- Pull requests, review requests and abandoned ones are read only for projects set with `fdeck project set`.
+- Two new settings: `reviewsIgnored` (repo-name globs whose review requests are not listed) and `abandonedDays` (default
+  14, 1 to 365), set with `fdeck config set` or `config.json` (no field in **Ajustes**).
+- Pull objects in `fdeck show --json` have `author`.
+- Agents: copy the skill again after upgrading.
+
 ## 0.5.0
 
 Projects and settings from the command line. You don't need to run `fdeck install` again.

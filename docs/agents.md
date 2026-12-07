@@ -71,6 +71,7 @@ acme-docs/plan:T-02  todo  Search box
 | `fdeck close <task> --dry-run` | what closing would remove and keep |
 | `fdeck closed` | hidden Claude sessions the app has not archived, for an agent to archive with its own tool |
 | `fdeck snooze`, `snoozed`, `unsnooze`, `pin` | set items aside, or focus on them |
+| `fdeck project show <name>` | one project: its repos' git state, open pull requests, review requests and abandoned pull requests |
 | `fdeck project list\|set\|rm` | list, set or remove projects; `set` and `rm` only when asked |
 | `fdeck config get\|set` | read or change one setting; `set` only when asked |
 
@@ -255,11 +256,58 @@ suggestion: group globex-api, globex-web with fdeck project set globex 'globex-*
 In `--json`, each item of `suggestions` has `source`: `"prefix"` (with `prefix` and `repos`) or `"desktop"` (with `repos`
 and `added`).
 
+## One project with `fdeck project show`
+
+`fdeck project show <name> [--all] [--json]` reads one project, configured or detected, and changes nothing. First line:
+the project, whether it is `configured`, and the counts of repos, roadmaps, sessions and waits (`not configured: PRs are
+read only for projects in config.json` otherwise). Then one `repo` line per repo (branch and short sha or `detached`,
+`clean` or `dirty`, `ahead N behind M` or `no upstream`, and the open, review-requested and abandoned counts), one
+`review` line per pull request that asks for the user's review, one `abandoned` line per abandoned pull request
+(`draft` when it is one), then the waits and roadmaps. 10 lines, `--all` for every one. With sample data:
+
+```
+acme  configured · 2 repos · 0 roadmaps · 0 sessions · 0 waiting
+repo  acme-api  main f2963ec  clean  no upstream  2 open, 1 review, 1 abandoned
+repo  acme-web  main f2963ec  dirty  no upstream  1 open, 0 review, 0 abandoned
+review     acme-api#42  octo-dev  2d  Paginate the orders endpoint
+abandoned  acme-api#37  mona-lisa  26d  draft  Try a new cache layer
+```
+
+With `--json` it prints one line: `type` (`"project-view"`), `name`, `configured`, `repos`, `roadmaps`, `sessions` and
+`waits` (the objects of `fdeck roadmaps`, `sessions` and `waiting --json`). Each repo has `name`, `head`
+(`{ branch, sha }`), `dirty`, `ahead`, `behind`, `remote`, `reviewsIgnored` and `pulls: { open, reviewRequested,
+abandoned }`. A pull request is `{ repo, number, title, url, author, isDraft, updatedAt }`. The pull objects of
+`fdeck show --json` have `author` too (the login, or `null`).
+
+**`null` is unknown, never none.** A `pulls` field is `null` when the project is not configured (`configured: false`:
+pull requests are read only for projects in `config.json`) or the repo has no remote (`remote: false`), when the
+user left that repo's review requests out (`reviewsIgnored: true`, only `reviewRequested`), and when `gh` is missing, not
+logged in, failed or has not been read yet. Say "unknown" for these, never "no pull requests". `ahead` and `behind` are
+`null` with no upstream, and `head`, `dirty`, `ahead` and `behind` all are when git cannot read the folder. They count
+against the upstream as last fetched: Flightdeck never runs `git fetch`. An answer of exactly 100 pull requests is
+`null` too: older ones may be missing.
+
+| Exit code | `fdeck project show` |
+|---|---|
+| 0 | ok, also when `gh` did not answer |
+| 1 | no index yet |
+| 2 | no name |
+| 3 | `no project "<name>" in the index` |
+
+When `gh` fails, stderr gets one line, `gh: project pull requests unknown (<first error>)` (with `, last read <time>`
+when an older answer exists), and the output is as above with the fields `null`.
+
+Two settings shape it, both set with `fdeck config set`: `reviewsIgnored` (repo-name globs, default `[]`: review
+requests from those repos are not listed) and `abandonedDays` (1 to 365, default 14: an open pull request, by anyone,
+draft or not, with no update for that long is abandoned).
+
 ## Where the answers come from
 
 Commands read a local index. `fdeck reindex` is the one command that scans your folders, and the daemon
 (`fdeck daemon install`) keeps the index current. `gh` and localci answers are cached; the daemon refreshes them, and
-without it a command may call them when its cache is old, which takes longer.
+without it a command may call them when its cache is old, which takes longer. For configured projects the daemon reads
+one review search for all repos plus one open-pull-request list per configured repo with a remote, cached like the other
+`gh` answers; the app reads only that cache, and `fdeck project show` reads it too but, like other commands, may call `gh` when it is old.
 
 ## Session states
 

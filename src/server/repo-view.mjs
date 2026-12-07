@@ -17,8 +17,10 @@ const newestOpenFirst = (a, b) =>
 export async function repoView(name, { db, config, env, now, signals }) {
   const rows = repoRows(db).filter((row) => row.name === name);
   if (!rows.length) throw new HttpError(404, 'not found');
+  // Checkouts of one repo share a project; the main checkout's row is the one the index placed.
+  const project = (rows.find((row) => row.main) ?? rows[0]).project ?? null;
   const [repo] = await readRepos(rows, { env });
-  if (!repo) return { name, head: null, branches: [], more: 0, buildBytes: 0 };
+  if (!repo) return { name, project, head: null, branches: [], more: 0, buildBytes: 0 };
   const pulls = (signals.pulls.get(repo.identity)?.pulls ?? []).slice().sort(newestOpenFirst);
   const sessions = signals.sessions.filter((s) => s.state !== 'ended');
   const forgotten = await forgottenBranches(repo, { data: signals.pulls.get(repo.identity), sessions, now, staleDays: config.staleDays });
@@ -55,6 +57,7 @@ export async function repoView(name, { db, config, env, now, signals }) {
   const main = repo.worktrees.find((w) => w.main);
   return {
     name,
+    project,
     head: main?.branch ? { branch: main.branch, sha: (main.head ?? '').slice(0, 7) } : null,
     branches: items.slice(0, ROWS),
     more: Math.max(0, items.length - ROWS),

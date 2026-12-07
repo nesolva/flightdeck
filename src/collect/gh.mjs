@@ -7,7 +7,7 @@ import { firstLine, pool, run } from './run.mjs';
 
 export const PR_LIMIT = 100;
 const FIELDS =
-  'number,title,body,headRefName,headRefOid,baseRefName,state,isDraft,mergedAt,updatedAt,url,reviewDecision,statusCheckRollup';
+  'number,title,body,headRefName,headRefOid,baseRefName,state,isDraft,mergedAt,updatedAt,url,reviewDecision,statusCheckRollup,author';
 const FAILING = new Set(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'ACTION_REQUIRED', 'ERROR']);
 const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 const DAY = 24 * 60 * 60 * 1000;
@@ -86,7 +86,7 @@ export function ghTargets(roadmaps, repos, options) {
   return [...targets.values()];
 }
 
-const gh = (repo, env, args) =>
+export const gh = (repo, env, args) =>
   run('gh', args, { cwd: repo.path, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } });
 
 // The run and job of a failed check that took so little that it may not have started, in this repo only.
@@ -159,6 +159,7 @@ async function listPulls(db, repo, options) {
     return {
       value: listed.map(({ statusCheckRollup, ...pull }) => ({
         ...pull,
+        author: pull.author?.login ?? null,
         checks: summarizeChecks(statusCheckRollup, notStarted),
       })),
     };

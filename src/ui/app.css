@@ -108,7 +108,8 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
 .srow { grid-template-columns: 150px minmax(0, 1fr) 150px 72px; min-height: var(--row-list); }
 .agent { color: var(--ink2); }
 .age { color: var(--ink2); text-align: right; }
-.rrow { grid-template-columns: 170px minmax(0, 1fr) 150px 96px 14px; min-height: var(--row-list); }
+.rrow { grid-template-columns: 170px minmax(0, 1fr) minmax(0, 1fr) 120px 14px; min-height: var(--row-list); }
+.rrow .dirty { color: var(--amber); font-weight: 500; }
 .rrow .name { font-weight: 600; }
 .rrow .chev { color: var(--ink3); font-size: 16px; }
 .rrow.q, .brow.q { color: var(--ink2); }
@@ -301,6 +302,16 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
 .launch p { margin: 0; color: var(--ink2); }
 .launch.gone { opacity: 0; pointer-events: none; }
 
+/* project screen: pull request rows link out to GitHub */
+.pullrow { display: grid; grid-template-columns: 200px minmax(0, 1fr) 130px 200px; gap: var(--grid-gap); align-items: center; padding: var(--row-pad); min-height: var(--row-list); }
+.pullrow + .pullrow { border-top: 1px solid var(--line); }
+.pullrow:hover { background: var(--hover); }
+.pullrow .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pullrow .title { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-weight: 500; }
+.pullrow .title .tag { flex: none; padding: 0 6px; border: 1px solid var(--line2); border-radius: var(--r-check); font-size: var(--text-meta); font-weight: 400; color: var(--ink2); }
+.pullrow .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pnote { margin: 10px 0 0; }
+
 @media (max-width: 1000px) {
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cols, .rhead { grid-template-columns: minmax(0, 1fr); }
@@ -309,6 +320,8 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
   .nrow .agent, .srow .agent { display: none; }
   .qrow.road { grid-template-columns: minmax(0, 1fr) 150px minmax(0, 300px); }
   .srow { grid-template-columns: 130px minmax(0, 1fr) 56px; }
+  .pullrow { grid-template-columns: 150px minmax(0, 1fr) 200px; }
+  .pullrow span:nth-child(3) { display: none; }
 }
 @media (max-width: 640px) {
   .cards, .cards.two { grid-template-columns: minmax(0, 1fr); }
