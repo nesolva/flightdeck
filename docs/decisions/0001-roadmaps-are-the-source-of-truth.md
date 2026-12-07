@@ -22,6 +22,10 @@ unreadable one is unknown.
 ## Consequences
 - Data that cannot be read shows as unknown or unparsed instead of a guess.
 - Closing a task does not change its status in the roadmap.
+- Only the file in the working tree is read, never another branch or ref. A plan whose rows are updated on a branch
+  the checkout is not on (for example a committed plan kept up to date on its release branch) shows the checkout's
+  rows until that branch is merged. Plans kept outside git are followed live. (Amended 2026-12-07: reading a plan
+  from its release branch was considered and rejected.)
 
 ## Enforcement
 - Invariant in `.claude/review.md`.
