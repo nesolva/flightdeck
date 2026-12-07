@@ -389,38 +389,86 @@ const lastActivity = (cards, sessions) => {
   return times.length ? new Date(Math.max(...times)).toISOString() : null;
 };
 
-export function projectScreen(board, view, name) {
+// ---- project: git state and pull requests per repo, from /api/project/<name> ----
+
+// "2 adelante · 1 atrás": only what is not zero. Nothing when the upstream is unknown.
+const drift = (repo) => joinDot(repo.ahead ? `${repo.ahead} adelante` : null, repo.behind ? `${repo.behind} atrás` : null);
+
+// What a repo's pull requests say in its row. Unknown is a dash: the screen says once why (`pullNotes`).
+function pullCount(repo) {
+  if (!repo.remote) return el('span.muted', 'sin remoto');
+  const { open } = repo.pulls;
+  if (open === null) return el('span.muted', '—');
+  return open.length ? el('span', plural(open.length, 'abierto', 'abiertos')) : el('span.muted', 'sin PRs abiertos');
+}
+
+function repoRow(repo, { cards, sessions }) {
+  const mine = cards.filter((c) => c.repos.includes(repo.name) && c.state !== 'done' && c.state !== 'replaced');
+  const here = sessions.filter((s) => s.repo === repo.name);
+  const open = repo.pulls.open?.length ?? 0;
+  const quiet = !mine.length && !here.length && !repo.dirty && !repo.ahead && !open;
+  const working = here.filter((s) => s.task).map((s) => s.task);
+  const state = repo.dirty === null ? 'no se pudo leer git' : repo.dirty ? 'con cambios' : 'limpio';
+  const head = repo.head ? joinDot(repo.head.branch ?? 'sin rama', repo.head.sha) : null;
+  const sessionsSay = here.length ? plural(here.length, 'sesión', 'sesiones') : null;
+  return el('a.rrow', { href: hrefs.repo(repo.name), class: quiet ? 'q' : null, 'data-nav': '', 'data-key': `repo:${repo.name}` },
+    el('span.name', repo.name),
+    el('div.what', el('div.t.mono', head ?? '—'),
+      el('div.m', el('span', { class: repo.dirty ? 'dirty' : null }, state), drift(repo) ? ` · ${drift(repo)}` : null)),
+    mine.length || here.length
+      ? el('div.what', el('div.t', working.length ? working.join(', ') : joinDot(mine.map((c) => c.title))),
+        el('div.m', joinDot(working.length ? mine.map((c) => c.title) : mine.map((c) => c.phase?.replace(/^Phase\s+/i, 'Fase ')), sessionsSay)))
+      : el('span.muted', quiet ? 'Nada pendiente' : '—'),
+    el('span.right', pullCount(repo)),
+    el('span.chev', { 'aria-hidden': 'true' }, '›'));
+}
+
+// One row per pull request: `repo#n`, title, who wrote it and how long ago, linked to GitHub.
+function pullRows(pulls, say) {
+  return el('div.panel', pulls.map((pull) => el('a.pullrow', { href: pull.url, target: '_blank', rel: 'noopener', 'data-nav': '', 'data-key': `pull:${pull.repo}#${pull.number}` },
+    el('span.name.mono', `${pull.repo}#${pull.number}`),
+    el('span.title', { title: pull.title }, pull.title, pull.isDraft ? el('span.tag', 'borrador') : null),
+    el('span.muted', pull.author ?? 'autor desconocido'),
+    el('span.muted.right', say(pull)))));
+}
+
+// What could not be read, said once: a project gh is not asked about, or the repos whose lists came back empty-handed.
+// Not unknown: a repo with no remote (its row says so) and the reviews of a repo the user left out.
+function pullNotes(detail) {
+  if (!detail.configured) {
+    return el('p.muted.small.pnote', 'Los PRs se leen solo en proyectos configurados: ', el('code', 'fdeck project set <nombre> <repos>'));
+  }
+  const unread = detail.repos.filter(({ remote, reviewsIgnored, pulls }) =>
+    remote && (pulls.open === null || pulls.abandoned === null || (!reviewsIgnored && pulls.reviewRequested === null)));
+  return unread.length ? el('p.muted.small.pnote', `No se pudieron leer los PRs de ${unread.map((r) => r.name).join(', ')}`) : null;
+}
+
+export function projectScreen(board, view, name, detail) {
   const { needs, questions, cards: parts, loose, outside } = boardParts(board, view, { project: name });
   const cards = board.cards.filter((c) => c.project === name);
-  const unfinished = (c) => c.state !== 'done' && c.state !== 'replaced';
   const flying = cards.filter((c) => sectionFor(c, board.staleDays, view.now) === 'flying').length;
   const sessions = allSessions(board).filter((s) => s.project === name && s.state !== 'ended');
-  const repos = [...new Set([...cards.flatMap((c) => c.repos), ...sessions.map((s) => s.repo)].filter(Boolean))].sort();
+  const known = detail?.data ?? null;
+  const count = known ? known.repos.length : new Set([...cards.flatMap((c) => c.repos), ...sessions.map((s) => s.repo)].filter(Boolean)).size;
   const last = lastActivity(cards, sessions);
-  const repoRows = repos.map((repo) => {
-    const mine = cards.filter((c) => c.repos.includes(repo) && unfinished(c));
-    const here = sessions.filter((s) => s.repo === repo);
-    const quiet = !mine.length && !here.length;
-    const working = here.filter((s) => s.task).map((s) => s.task);
-    const row = el('a.rrow', { href: hrefs.repo(repo), class: quiet ? 'q' : null, 'data-nav': '', 'data-key': `repo:${repo}` },
-      el('span.name', repo),
-      quiet ? el('span', 'Nada pendiente') : el('div.what', el('div.t', working.length ? working.join(', ') : joinDot(mine.map((c) => c.title))),
-        el('div.m', working.length ? joinDot(mine.map((c) => c.title)) : joinDot(mine.map((c) => c.phase?.replace(/^Phase\s+/i, 'Fase '))))),
-      el('span.muted', here.length ? joinDot(String(here.length), [...new Set(here.map((s) => TOOLS[s.tool]))].join(', ')) : '—'),
-      el('span.muted.right', ago(lastActivity(cards.filter((c) => c.repos.includes(repo)), here), view.now) || '—'),
-      el('span.chev', { 'aria-hidden': 'true' }, '›'));
-    return row;
-  });
+  const pulls = (pick) => known?.repos.flatMap((repo) => repo.pulls[pick] ?? []) ?? [];
+  const reviews = pulls('reviewRequested');
+  const abandoned = pulls('abandoned');
   return {
     back: { label: 'Tablero', href: hrefs.board },
     title: name,
-    band: band(name, '', el('div.muted', joinDot('Proyecto', plural(repos.length, 'repo', 'repos'))), el('h1', name),
+    band: band(name, '', el('div.muted', joinDot('Proyecto', plural(count, 'repo', 'repos'))), el('h1', name),
       el('div.stats.muted', el('span', plural(flying, 'roadmap en vuelo', 'roadmaps en vuelo')),
         el('span', plural(sessions.length, 'sesión', 'sesiones')), last ? el('span', `última actividad ${ago(last, view.now)}`) : null)),
     body: [
       needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
       questionRows(questions, board),
-      repos.length ? section('Repos', repos.length, el('div.panel', repoRows)) : null,
+      reviews.length ? section('Te piden revisión', reviews.length, pullRows(reviews, (p) => ago(p.updatedAt, view.now))) : null,
+      known ? section('Repos', known.repos.length,
+        el('div.panel', known.repos.map((repo) => repoRow(repo, { cards, sessions }))), pullNotes(known))
+        : detail?.error ? section('Repos', null, el('p.muted.pnote', 'No se pudieron leer los repos de este proyecto.'))
+          : section('Repos', null, view.loading('Leyendo los repos')),
+      abandoned.length ? section('PRs abandonados', abandoned.length, pullRows(abandoned, (p) => `sin cambios ${ago(p.updatedAt, view.now)}`)) : null,
       parts.flying.length ? section('En vuelo', parts.flying.length,
         el('div.cards.two', parts.flying.map((c) => roadmapCard(c, { context: c.repos.join(', ') })))) : null,
       loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
@@ -433,7 +481,7 @@ export function projectScreen(board, view, name) {
 
 export function repoScreen(board, view, name, detail) {
   const { needs, questions, cards, open, loose, outside } = boardParts(board, view, { repo: name });
-  const project = board.cards.find((c) => c.repos.includes(name))?.project ?? allSessions(board).find((s) => s.repo === name)?.project ?? null;
+  const project = board.cards.find((c) => c.repos.includes(name))?.project ?? allSessions(board).find((s) => s.repo === name)?.project ?? detail?.project ?? null;
   const branches = detail?.branches ?? null;
   return {
     back: project && project !== name ? { label: project, href: hrefs.project(project) } : { label: 'Tablero', href: hrefs.board },

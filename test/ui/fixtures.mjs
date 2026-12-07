@@ -76,6 +76,10 @@ const SHOP_PULLS = [
 const SHOP_SESSIONS = ['T-03 Gift cards', 'T-05 Coupons'].map((title, at) => ({
   id: `0b0b0b0b-0000-4000-8000-00000000000${at + 1}`, repo: 'globex-shop', title, events: ['UserPromptSubmit', 'Stop'],
 }));
+// A loose session in globex-front waiting for a permission, so the project screen has something that waits on the user.
+const PROJECT_SESSIONS = [
+  { id: '0c0c0c0c-0000-4000-8000-000000000001', repo: 'globex-front', title: null, events: ['UserPromptSubmit', 'PermissionRequest'] },
+];
 // Session id to the name the Claude app knows it by. The loose session that asks for permission has none.
 const DESKTOP = { [SESSIONS[0].id]: 'local_acme-pay-worker', [SHOP_SESSIONS[0].id]: 'local_globex-gifts', [SHOP_SESSIONS[1].id]: 'local_globex-coupons' };
 
@@ -177,6 +181,71 @@ case "$PWD" in */globex-shop) /bin/cat '${data}/pulls.json' ;; *) echo '[]' ;; e
   return { breakGh: () => write(path.join(data, 'broken'), '') };
 }
 
+// `project`, only with that option: Storefront, a configured project of two real repositories with origins
+// (globex-front: an uncommitted file, a commit ahead of its upstream, a roadmap and a session; globex-back: nothing
+// else), and globex-tools, a real repository in no configured project. A fake `gh` answers `pr list --state open` per
+// repository and `search prs`, with dates relative to now, until `breakGh()` (or from the start with `{ down: true }`).
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STOREFRONT = 'Storefront';
+const PROJECT_GIT_ENV = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Test',
+  GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
+
+function realRepo(dir, origin) {
+  fs.mkdirSync(dir, { recursive: true });
+  const git = (...args) => execFileSync(GIT, ['-C', dir, ...args], { env: PROJECT_GIT_ENV, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+  git('init', '-q', '-b', 'main');
+  if (origin) git('remote', 'add', 'origin', origin);
+  let n = 0;
+  const commit = () => {
+    write(path.join(dir, `file-${++n}.txt`), `${n}\n`);
+    git('add', '.');
+    git('commit', '-q', '-m', `change ${n}`);
+    return git('rev-parse', 'HEAD');
+  };
+  return { git, commit };
+}
+
+function projectRepos(root, { bin, base, down }) {
+  const origin = (name) => `https://github.com/globex/${name}`;
+  const front = realRepo(path.join(root, 'globex-front'), origin('globex-front'));
+  const first = front.commit();
+  front.git('config', 'branch.main.remote', 'origin');
+  front.git('config', 'branch.main.merge', 'refs/heads/main');
+  front.commit();
+  front.git('update-ref', 'refs/remotes/origin/main', first);
+  write(path.join(root, 'globex-front', 'untracked.txt'), 'wip\n');
+  write(path.join(root, 'globex-front', 'docs', 'plan', 'ROADMAP.md'),
+    '# Cart redesign: roadmap\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n' +
+    '| [T-01](tasks/T-01.md) Cart badge | globex-front | in progress | |\n| [T-02](tasks/T-02.md) Empty cart | globex-front | todo | |\n');
+  realRepo(path.join(root, 'globex-back'), origin('globex-back')).commit();
+  realRepo(path.join(root, 'globex-tools'), origin('globex-tools')).commit();
+
+  const ago = (days) => new Date(Date.now() - days * DAY_MS - 3_600_000).toISOString();
+  const pull = (repo, number, title, login, days, isDraft = false) => ({
+    number, title, url: `${origin(repo)}/pull/${number}`, author: { login, is_bot: false }, isDraft, updatedAt: ago(days),
+  });
+  const data = path.join(base, 'gh-project');
+  const open = {
+    'globex-front': [pull('globex-front', 12, 'Cart badge count', 'mira-dev', 1), pull('globex-front', 9, 'Old checkout experiment', 'octo-dev', 30, true),
+      pull('globex-front', 14, 'Empty cart copy', 'octo-dev', 3)],
+    'globex-back': [],
+    'globex-tools': [],
+  };
+  for (const [repo, list] of Object.entries(open)) write(path.join(data, `open-${repo}.json`), JSON.stringify(list));
+  const asked = { ...pull('globex-back', 7, 'Retry the payment webhook', 'kai-dev', 2), repository: { nameWithOwner: 'globex/globex-back' } };
+  write(path.join(data, 'search.json'), JSON.stringify([asked]));
+  if (down) write(path.join(data, 'broken'), '');
+  write(path.join(bin, 'gh'), `#!/bin/sh
+[ -f '${data}/broken' ] && { echo 'gh is down' >&2; exit 1; }
+case "$1 $2" in
+  'search prs') /bin/cat '${data}/search.json' ;;
+  'pr list') /bin/cat "${data}/open-\${PWD##*/}.json" 2>/dev/null || echo '[]' ;;
+esac
+`);
+  fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  return { name: STOREFRONT, breakGh: () => write(path.join(data, 'broken'), '') };
+}
+
 async function hook(env, event, body) {
   await runHook(['claude', event], { env, stdin: Readable.from([JSON.stringify(body)]) });
 }
@@ -184,7 +253,9 @@ async function hook(env, event, body) {
 // `config`: keys added to the fixture's config.json. FLIGHTDECK_TEST_STILL=1 turns both animated-glass switches off,
 // so the T-07 smoke can run against the static glass too.
 // `shop`: adds globex-shop (above), its fake gh and the desktop records.
-export async function startFixtureBoard({ config = {}, shop: withShop = false } = {}) {
+// `project`: adds the project of `projectRepos` (above); `true`, or `{ down: true }` for a gh that fails from the start.
+export async function startFixtureBoard({ config = {}, shop: withShop = false, project: withProject = false } = {}) {
+  if (withShop && withProject) throw new Error('shop and project each bring their own gh: use one');
   const still = process.env.FLIGHTDECK_TEST_STILL === '1' ? { appearance: { animateHeaders: false, animateCards: false } } : {};
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-ui-')));
   const root = path.join(base, 'projects');
@@ -203,18 +274,19 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false } 
   fs.symlinkSync('/usr/bin/du', path.join(base, 'bin', 'du'));
   const desktop = path.join(base, 'desktop');
   const shop = withShop ? shopRepo(root, { bin: path.join(base, 'bin'), base, desktop }) : null;
+  const project = withProject ? projectRepos(root, { bin: path.join(base, 'bin'), base, down: Boolean(withProject.down) }) : null;
   const home = path.join(base, 'home');
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     roots: [root], exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**'],
-    projects: { Acme: ['acme-*'] },
+    projects: { Acme: ['acme-*'], ...(project ? { [STOREFRONT]: ['globex-front', 'globex-back'] } : {}) },
     // Every tick asks the fake gh again, so breaking it shows on the next one.
-    ...(shop ? { cache: { ghSeconds: 0 } } : {}),
+    ...(shop || project ? { cache: { ghSeconds: 0 } } : {}),
     ...still,
     ...config,
   }));
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: desktop, PATH: path.join(base, 'bin') };
-  for (const s of [...SESSIONS, ...(shop ? SHOP_SESSIONS : [])]) {
+  for (const s of [...SESSIONS, ...(shop ? SHOP_SESSIONS : []), ...(project ? PROJECT_SESSIONS : [])]) {
     for (const event of s.events) {
       await hook(env, event, {
         session_id: s.id, cwd: path.join(root, s.repo), hook_event_name: event, prompt_id: 'p-1',
@@ -237,7 +309,7 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false } 
   const daemon = createDaemon({ env, notify: async () => {}, openSession });
   if (!(await daemon.open()).ok) throw new Error('daemon did not open');
   // The server reads gh's answers from the cache only: a tick puts them there, as the daemon's timer would.
-  if (shop) await daemon.tick();
+  if (shop || project) await daemon.tick();
   const server = await daemon.serve();
   // What the `ask` hook does: one request that stays open until the question is answered (200) or let go (204).
   // Returns `{ done, abort }`; `done` is `{ status, body }`.
@@ -265,6 +337,7 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false } 
     opens,
     opener,
     shop,
+    project,
     hook: (event, body) => hook(env, event, { cwd: root, prompt_id: 'p-2', hook_event_name: event, ...body }),
     home,
     root,
@@ -278,7 +351,7 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false } 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const board = await startFixtureBoard();
+  const board = await startFixtureBoard({ project: process.argv.includes('--project') });
   process.stdout.write(`${board.url}\n`);
   const stop = () => board.stop().then(() => process.exit(0));
   process.on('SIGINT', stop);

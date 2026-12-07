@@ -77,7 +77,7 @@ function route() {
   const [kind, id, extra] = parts;
   if (kind === 'r' && id) return { kind: 'roadmap', id, plan: extra === 'plan', key: `r:${id}`, api: `/api/roadmaps/${encodeURIComponent(id)}` };
   if (kind === 't' && id) return { kind: 'task', id, key: `t:${id}`, api: `/api/tasks/${encodeURIComponent(id)}` };
-  if (kind === 'p' && id) return { kind: 'project', id, key: `p:${id}` };
+  if (kind === 'p' && id) return { kind: 'project', id, key: `p:${id}`, api: `/api/project/${encodeURIComponent(id)}` };
   if (kind === 'repo' && id) return { kind: 'repo', id, key: `repo:${id}`, api: `/api/repos/${encodeURIComponent(id)}` };
   if (kind === 'ajustes') return { kind: 'settings', id: id || 'general', key: `settings:${id || 'general'}` };
   return { kind: 'board', key: 'board' };
@@ -388,7 +388,7 @@ function screenFor(r) {
   const detail = state.detail?.key === r.key ? state.detail : null;
   if (r.kind === 'board') return boardScreen(board, v);
   if (r.kind === 'settings') return settingsScreen(r.id);
-  if (r.kind === 'project') return projectScreen(board, v, r.id);
+  if (r.kind === 'project') return projectScreen(board, v, r.id, detail);
   if (r.kind === 'repo') return repoScreen(board, v, r.id, detail?.error ? { branches: [] } : detail?.data ?? null);
   const what = r.kind === 'task' ? 'la tarea' : 'el roadmap';
   if (detail?.error) {
