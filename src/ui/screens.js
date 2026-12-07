@@ -405,8 +405,9 @@ function pullCount(repo) {
 function repoRow(repo, { cards, sessions }) {
   const mine = cards.filter((c) => c.repos.includes(repo.name) && c.state !== 'done' && c.state !== 'replaced');
   const here = sessions.filter((s) => s.repo === repo.name);
-  const open = repo.pulls.open?.length ?? 0;
-  const quiet = !mine.length && !here.length && !repo.dirty && !repo.ahead && !open;
+  // Unknown open PRs (null) on a repo with a remote are not "nothing pending".
+  const pending = repo.pulls.open === null ? repo.remote : repo.pulls.open.length > 0;
+  const quiet = !mine.length && !here.length && !repo.dirty && !repo.ahead && !pending;
   const working = here.filter((s) => s.task).map((s) => s.task);
   const state = repo.dirty === null ? 'no se pudo leer git' : repo.dirty ? 'con cambios' : 'limpio';
   const head = repo.head ? joinDot(repo.head.branch ?? 'sin rama', repo.head.sha) : null;

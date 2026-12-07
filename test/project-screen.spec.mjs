@@ -76,6 +76,8 @@ test('project screen: a detected project says its PRs are not read', async ({ pa
   await page.goto(`${board.url}#/p/globex-tools`);
   await expect(page.getByRole('heading', { level: 1, name: 'globex-tools' })).toBeVisible();
   await expect(row(page, 'globex-tools')).toContainText('limpio');
+  // Unknown pull requests are not "nothing pending": the row is not the quiet one.
+  await expect(row(page, 'globex-tools')).not.toHaveClass(/\bq\b/);
   await expect(page.getByText('fdeck project set')).toHaveCount(1);
   const text = await section(page, 'Repos').innerText();
   expect(text).not.toMatch(/\b0\b/);
