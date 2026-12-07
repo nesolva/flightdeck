@@ -307,7 +307,7 @@ Commands read a local index. `fdeck reindex` is the one command that scans your 
 (`fdeck daemon install`) keeps the index current. `gh` and localci answers are cached; the daemon refreshes them, and
 without it a command may call them when its cache is old, which takes longer. For configured projects the daemon reads
 one review search for all repos plus one open-pull-request list per configured repo with a remote, cached like the other
-`gh` answers; `fdeck project show` and the app read only that cache.
+`gh` answers; the app reads only that cache, and `fdeck project show` reads it too but, like other commands, may call `gh` when it is old.
 
 ## Session states
 

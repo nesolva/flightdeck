@@ -339,7 +339,7 @@ opens in your browser.
 
 ## Settings
 
-Change them in **Ajustes** or in `~/.flightdeck/config.json`. A missing key uses its default.
+Change them in **Ajustes** or in `~/.flightdeck/config.json` (`reviewsIgnored` and `abandonedDays` have no field in **Ajustes**: use `fdeck config set` or the file). A missing key uses its default.
 
 `fdeck config get|set` and `fdeck project list|set|rm` read and change them from the command line, with the same checks
 as **Ajustes**. `fdeck help config` lists the key names (`notify.states`, for one).

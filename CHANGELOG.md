@@ -10,7 +10,7 @@ A screen per project: each repo's git state and its pull requests. You don't nee
 - `fdeck project show <name> [--json]` prints the same for agents. `null` means unknown, never none.
 - Pull requests, review requests and abandoned ones are read only for projects set with `fdeck project set`.
 - Two new settings: `reviewsIgnored` (repo-name globs whose review requests are not listed) and `abandonedDays` (default
-  14, 1 to 365).
+  14, 1 to 365), set with `fdeck config set` or `config.json` (no field in **Ajustes**).
 - Pull objects in `fdeck show --json` have `author`.
 - Agents: copy the skill again after upgrading.
 
