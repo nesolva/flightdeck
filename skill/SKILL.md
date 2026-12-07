@@ -16,6 +16,7 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
 | One roadmap, or one task in full | `fdeck show <roadmap\|task-id\|roadmap:task-id>` |
 | Which agent sessions are there, on which task? | `fdeck sessions` |
 | Which projects are configured? | `fdeck project list` |
+| A project's repos, PRs and review requests | `fdeck project show <name>` (reporting only: run it on your own; `null` is unknown, not none) |
 | What is a setting's value? | `fdeck config get <key>` (`fdeck help config` lists the keys) |
 | Roadmaps nothing has touched for N days | `fdeck stale --days 3` |
 | Branches left behind | `fdeck branches --forgotten` |
