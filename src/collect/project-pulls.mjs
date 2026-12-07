@@ -1,6 +1,7 @@
 // The open pull requests of the repos a configured project places: who wrote each, which ask the user for a review and
-// which are abandoned. One `gh pr list --state open` per repo, and one `gh search` for the review requests of all of
-// them, each cached. What gh did not answer is null: unknown, never an empty list.
+// which are abandoned. One `gh pr list --state open` per repo, and one `gh search` per project (more when its repo
+// names do not fit one query) for the review requests of its repos, each cached. What gh did not answer is null: unknown, never an empty list.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import { localTime } from '../cli/_time.mjs';
@@ -14,12 +15,38 @@ import { firstLine, pool } from './run.mjs';
 // What one call lists at most. An answer this long may have left some out, so it is unknown.
 const LIMIT = 100;
 const LEASE_MS = 60_000;
+// GitHub cuts a search query at 256 characters: the repos of one search stay well under it.
+const QUERY_CHARS = 180;
 const DAY = 24 * 60 * 60 * 1000;
 const FIELDS = 'number,title,url,author,isDraft,updatedAt';
 const OPEN_ARGS = ['pr', 'list', '--state', 'open', '--limit', String(LIMIT), '--json', `${FIELDS},headRefName`];
 const SEARCH_ARGS = [
   'search', 'prs', '--review-requested=@me', '--state=open', '--limit', String(LIMIT), '--json', `${FIELDS},repository`,
 ];
+
+// The repos a review search asks for, as `owner/name`, grouped by project and cut into batches that fit one query. The
+// 100-result cap then applies to a batch, not to everything the user was ever asked to review.
+export function reviewBatches(eligible, ignored, config) {
+  const byProject = new Map();
+  for (const repo of eligible) {
+    if (ignored(repo.name) || !repo.slug) continue;
+    const project = configProject(repo.name, config);
+    byProject.set(project, [...(byProject.get(project) ?? []), repo.slug]);
+  }
+  const batches = [];
+  for (const slugs of byProject.values()) {
+    let batch = [];
+    for (const slug of [...new Set(slugs)].sort()) {
+      if (batch.length && [...batch, slug].join(' ').length > QUERY_CHARS) {
+        batches.push(batch);
+        batch = [];
+      }
+      batch.push(slug);
+    }
+    batches.push(batch);
+  }
+  return batches;
+}
 
 export const eligibleRepos = (repos, config) =>
   [...repos.values()].filter((repo) => repo.origin && configProject(repo.name, config) !== null);
@@ -72,18 +99,24 @@ export async function fetchProjectPulls(
     });
   // The search is not about any one repo: it only needs a folder that exists to run in.
   const searchIn = eligible.find((repo) => fs.existsSync(repo.path)) ?? { path: env?.HOME ?? os.homedir() };
-  const search = eligible.some((repo) => !ignored(repo.name))
-    ? job('gh-reviews', searchIn, SEARCH_ARGS, withSlug)
-    : () => null;
+  const batches = reviewBatches(eligible, ignored, config);
+  const searches = batches.map((slugs) => {
+    const key = createHash('sha1').update(slugs.join(' ')).digest('hex').slice(0, 16);
+    return job(`gh-reviews:${key}`, searchIn, [...SEARCH_ARGS, ...slugs.flatMap((slug) => ['--repo', slug])], withSlug);
+  });
   const opens = eligible.map((repo) => job(`gh-open:${repo.identity}`, repo, OPEN_ARGS, withLogin));
-  const [searched, ...listed] = await pool([search, ...opens], 6, (each) => each());
+  const answers = await pool([...searches, ...opens], 6, (each) => each());
+  const searched = answers.slice(0, searches.length);
+  const listed = answers.slice(searches.length);
+  // A batch that gh did not answer, or answered to its limit, leaves only its own repos unknown.
+  const requestsOf = new Map(batches.flatMap((slugs, at) => slugs.map((slug) => [slug, complete(searched[at])])));
 
-  const requests = complete(searched);
   const byRepo = new Map(
     eligible.map((repo, at) => {
       const all = complete(listed[at]);
       const open = all && items(repo, all);
       const reviewsIgnored = ignored(repo.name);
+      const requests = requestsOf.get(repo.slug) ?? null;
       return [repo.identity, {
         open,
         reviewRequested: reviewsIgnored || !requests || !listed[at]?.value ? null : items(repo, requests.filter((p) => p.slug === repo.slug)),
@@ -94,7 +127,7 @@ export async function fetchProjectPulls(
   );
 
   // `fetchedAt: null` is "not read yet", which is no failure of gh.
-  const failed = [searched, ...listed].filter((answer) => answer?.error && answer.fetchedAt !== null);
+  const failed = [...searched, ...listed].filter((answer) => answer?.error && answer.fetchedAt !== null);
   const read = failed.flatMap((answer) => answer.last?.at ?? []);
   const since = read.length ? `, last read ${localTime(Math.min(...read))}` : '';
   const warnings = failed.length ? [`gh: project pull requests unknown (${failed[0].error})${since}`] : [];

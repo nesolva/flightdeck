@@ -13,7 +13,8 @@ review and the abandoned ones. Pull requests come from `gh`, and every `gh` call
   app, through the same validation and the same atomic write; `fdeck config` accepts only the settings keys.
 - Review requests are listed only for the project's repos, and a repo can be left out (`reviewsIgnored`) even when it
   is cloned.
-- Each refresh adds one `gh search prs` for review requests plus one open pull request list per repo of a configured
+- Each refresh adds one `gh search prs` per project (naming only its repos, in batches that fit one query, so another
+  project's requests never fill the 100-result limit) for review requests plus one open pull request list per repo of a configured
   project: no new call when no project is configured. Projects found by folder or session link get no pull request
   data, and their screen says to run `fdeck project set`.
 - An abandoned pull request is open, by any author, with no update in `abandonedDays` (default 14). Its author is
