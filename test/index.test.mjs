@@ -585,12 +585,22 @@ test('next step: a roadmap with no step says why in its line, and one with nothi
 });
 
 test('next step: only roadmaps --json and show --json carry it (stale, the board and the roadmap object do not)', async () => {
-  const { home, root } = await shown(SHIP_PLAN(['| T-01 Work | | todo | |']));
+  // In progress: untouched for a month it is stale, touched today it is in flight on the board. Each output then has a
+  // roadmap to show, which an empty answer would not.
+  const { home, root, roadmapFile, run } = await shown(SHIP_PLAN(['| T-01 Work | | in progress | |']));
   const parsed = async (...argv) => (await fdeck(home, root, ...argv)).lines.map((line) => JSON.parse(line));
   assert.ok((await parsed('roadmaps', '--json')).every((r) => 'next' in r));
-  for (const argv of [['stale', '--json'], ['--json']]) {
-    assert.ok((await parsed(...argv)).every((object) => !('next' in object)), argv.join(' '));
+  const checked = [];
+  for (const [argv, days] of [[['stale', '--json'], 30], [['--json'], 0]]) {
+    const touched = new Date(Date.now() - days * DAY);
+    fs.utimesSync(roadmapFile, touched, touched);
+    await run();
+    const objects = (await parsed(...argv)).filter((object) => object.type === 'roadmap');
+    assert.ok(objects.length, argv.join(' '));
+    assert.ok(objects.every((object) => !('next' in object)), argv.join(' '));
+    checked.push(argv[0]);
   }
+  assert.deepEqual(checked, ['stale', '--json']);
 });
 
 test('show --all shortens nothing that the short list cuts', async () => {
