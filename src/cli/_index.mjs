@@ -29,13 +29,14 @@ export async function openReading({ env, cwd, values }) {
   return { db, config, home, roots, now };
 }
 
-// The indexed roadmaps with what the collectors know about them.
-export async function readIndex(ctx) {
+// The indexed roadmaps with what the collectors know about them. The warnings go to stderr, for every repo; a command
+// that prints some repos only passes `quiet` and warns with `warningsFor(identities)` itself.
+export async function readIndex(ctx, { quiet = false } = {}) {
   const opened = await openReading(ctx);
   const { db, config, home, roots, now } = opened;
   const loaded = loadRoadmaps(db, config, { roots, now });
   const keptWarm = isAlive(daemonBeat(db), now);
   const signals = await collectSignals(db, config, loaded, { env: ctx.env, home, now, debug: ghDebug(ctx), keptWarm });
-  signals.warnings.forEach(ctx.warn);
+  if (!quiet) signals.warnings.forEach(ctx.warn);
   return { ...opened, ...signals };
 }

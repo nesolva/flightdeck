@@ -305,7 +305,7 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
 /* project screen: pull request rows link out to GitHub */
 .pullrow { display: grid; grid-template-columns: 200px minmax(0, 1fr) 130px 200px; gap: var(--grid-gap); align-items: center; padding: var(--row-pad); min-height: var(--row-list); }
 .pullrow + .pullrow { border-top: 1px solid var(--line); }
-.pullrow:hover { background: var(--hover); }
+a.pullrow:hover { background: var(--hover); }
 .pullrow .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pullrow .title { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-weight: 500; }
 .pullrow .title .tag { flex: none; padding: 0 6px; border: 1px solid var(--line2); border-radius: var(--r-check); font-size: var(--text-meta); font-weight: 400; color: var(--ink2); }

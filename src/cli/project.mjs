@@ -1,5 +1,6 @@
 import { daemonBeat, isAlive } from '../collect/keeper.mjs';
 import { projectRepos } from '../collect/project-view.mjs';
+import { repoRows } from '../collect/signals.mjs';
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
@@ -57,7 +58,7 @@ const pullLine = (kind, pull, now) =>
 // The project's repos, then what waits on you and its roadmaps. A "waiting" item belongs to the project of its
 // roadmap, or of its session when the session is loose.
 async function show(ctx, name) {
-  const index = await readIndex(ctx);
+  const index = await readIndex(ctx, { quiet: true });
   const { db, config, roadmaps, sessions, roots, now } = index;
   const view = await projectRepos(name, {
     db, config, env: ctx.env, now, debug: ghDebug(ctx), keptWarm: isAlive(daemonBeat(db), now),
@@ -66,6 +67,8 @@ async function show(ctx, name) {
     ctx.warn(`no project "${name}" in the index`);
     return 3;
   }
+  // The repos this prints, not every indexed repo: gh warnings about the others are not its business.
+  index.warningsFor(repoRows(db).filter((row) => row.project === name).map((row) => row.identity)).forEach(ctx.warn);
   view.warnings.forEach(ctx.warn);
   const own = roadmaps.filter((roadmap) => roadmap.project === name
     && !hiddenAsOld(roadmap, { now, doneHiddenDays: config.doneHiddenDays }));

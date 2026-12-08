@@ -847,6 +847,32 @@ test('a check that never started is told apart from a failure, asking about each
   assert.match(shown.lines.join('\n'), /checks: 5 failing: .*, 3 never started: empty, unanswered, at-the-limit/);
 });
 
+test('show and project show warn about the repos they print, other commands about all', async () => {
+  const ws = await workspace(ROWS.slice(1, 2), { questions: [] });
+  const other = repository(path.join(ws.root, 'globex-api'), { origin: 'https://github.com/globex/globex-api.git' });
+  other.commit(10);
+  write(path.join(other.dir, 'docs', 'plan', 'ROADMAP.md'), roadmapText(['| T-07 Ship it | globex-api | in progress | |'], { questions: [] }));
+  reindex(ws.db, ws.config, [ws.root], { prune: true });
+  const tools = stubGhRuns([pull(2, 'feat/pay', { statusCheckRollup: [quick('empty', 3, 1, 11)] })], { 1: [jobOf(11), jobOf(12)], 2: [jobOf(21)] });
+  // Each repo lists its own pull request, with a check that never started in its own run.
+  const bin = tools.PATH.split(':')[0];
+  const globex = pull(8, 'feat/ship', { url: 'https://github.com/globex/globex-api/pull/8',
+    statusCheckRollup: [{ ...quick('empty', 3, 2, 21), detailsUrl: 'https://github.com/globex/globex-api/actions/runs/2/job/21' }] });
+  write(path.join(bin, 'globex.json'), JSON.stringify([globex]));
+  fs.writeFileSync(path.join(bin, 'gh'), fs.readFileSync(path.join(bin, 'gh'), 'utf8')
+    .replace("/bin/cat '", `case "$PWD" in */globex-api) /bin/cat '${path.join(bin, 'globex.json')}'; exit 0 ;; esac\n/bin/cat '`));
+  const never = (result) => result.errors.filter((line) => line.includes('never started'));
+
+  const all = await fdeck(ws, tools, 'waiting');
+  assert.deepEqual(never(all).map((line) => line.match(/in (\S+)/)[1]), ['acme-api', 'globex-api']);
+
+  const shown = await fdeck(ws, tools, 'show', 'T-07');
+  assert.deepEqual(never(shown).map((line) => line.match(/in (\S+)/)[1]), ['globex-api']);
+  assert.equal((await fdeck(ws, tools, 'show', 'T-02')).errors.some((line) => line.includes('globex-api')), false);
+  // The same, in the 10-line view of the other repo's roadmap.
+  assert.deepEqual(never(await fdeck(ws, tools, 'board')).length, 2);
+});
+
 test('checks that never started ask about ten runs at most a query, and an answer kept is never crowded out', async () => {
   const ws = await workspace(ROWS.slice(1, 2));
   const ids = Array.from({ length: 12 }, (_, n) => n + 1);

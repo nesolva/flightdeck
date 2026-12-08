@@ -104,3 +104,38 @@ test('project screen: gh down or no answer says unknown', async ({ page }) => {
   await expect(section(page, 'Te esperan')).toBeVisible();
   await expect(page.locator('a.rrow')).toHaveCount(0);
 });
+
+test('project screen: a repo with no remote says so and is not reported unread', async ({ page }) => {
+  const board = await start({ project: { noRemote: true } });
+  await page.goto(`${board.url}#/p/Storefront`);
+  await expect(row(page, 'globex-local')).toContainText('sin remoto');
+  await expect(row(page, 'globex-local')).not.toContainText('abiertos');
+  // No remote is not an unknown: the screen does not claim it could not read the PRs of that repo.
+  await expect(page.locator('body')).not.toContainText('No se pudieron leer');
+});
+
+test('project screen: a repo in reviewsIgnored is left out of review requests, not reported unread', async ({ page }) => {
+  const board = await start({ project: true, config: { reviewsIgnored: ['globex-back'] } });
+  await page.goto(`${board.url}#/p/Storefront`);
+  await expect(row(page, 'globex-back')).toBeVisible();
+  await expect(section(page, 'Te piden revisión').locator('a.pullrow')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('globex-back#7');
+  await expect(page.locator('body')).not.toContainText('No se pudieron leer');
+});
+
+test('project screen: a pull request link that is not https is plain text', async ({ page }) => {
+  const board = await start({ project: true });
+  await page.route('**/api/project/**', async (route) => {
+    const response = await route.fetch();
+    const text = (await response.text()).replaceAll('https://github.com/globex/globex-back/pull/7', 'javascript:alert(1)');
+    await route.fulfill({ response, body: text });
+  });
+  await page.goto(`${board.url}#/p/Storefront`);
+  const reviews = section(page, 'Te piden revisión');
+  await expect(reviews).toContainText('globex-back#7');
+  await expect(reviews.locator('a[href^="javascript:"]')).toHaveCount(0);
+  await expect(reviews.locator('a.pullrow')).toHaveCount(0);
+  await expect(reviews.locator('.pullrow')).toHaveCount(1);
+  // https links stay links.
+  await expect(section(page, 'PRs abandonados').locator('a.pullrow')).toHaveAttribute('href', /^https:\/\//);
+});

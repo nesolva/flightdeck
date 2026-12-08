@@ -205,7 +205,7 @@ function realRepo(dir, origin) {
   return { git, commit };
 }
 
-function projectRepos(root, { bin, base, down }) {
+function projectRepos(root, { bin, base, down, noRemote }) {
   const origin = (name) => `https://github.com/globex/${name}`;
   const front = realRepo(path.join(root, 'globex-front'), origin('globex-front'));
   const first = front.commit();
@@ -219,6 +219,7 @@ function projectRepos(root, { bin, base, down }) {
     '| [T-01](tasks/T-01.md) Cart badge | globex-front | in progress | |\n| [T-02](tasks/T-02.md) Empty cart | globex-front | todo | |\n');
   realRepo(path.join(root, 'globex-back'), origin('globex-back')).commit();
   realRepo(path.join(root, 'globex-tools'), origin('globex-tools')).commit();
+  if (noRemote) realRepo(path.join(root, 'globex-local'), null).commit();
 
   const ago = (days) => new Date(Date.now() - days * DAY_MS - 3_600_000).toISOString();
   const pull = (repo, number, title, login, days, isDraft = false) => ({
@@ -253,7 +254,8 @@ async function hook(env, event, body) {
 // `config`: keys added to the fixture's config.json. FLIGHTDECK_TEST_STILL=1 turns both animated-glass switches off,
 // so the T-07 smoke can run against the static glass too.
 // `shop`: adds globex-shop (above), its fake gh and the desktop records.
-// `project`: adds the project of `projectRepos` (above); `true`, or `{ down: true }` for a gh that fails from the start.
+// `project`: adds the project of `projectRepos` (above); `true`, or `{ down: true }` for a gh that fails from the start,
+// or `{ noRemote: true }` for a third repo, globex-local, with no remote.
 export async function startFixtureBoard({ config = {}, shop: withShop = false, project: withProject = false } = {}) {
   if (withShop && withProject) throw new Error('shop and project each bring their own gh: use one');
   const still = process.env.FLIGHTDECK_TEST_STILL === '1' ? { appearance: { animateHeaders: false, animateCards: false } } : {};
@@ -274,12 +276,12 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false, p
   fs.symlinkSync('/usr/bin/du', path.join(base, 'bin', 'du'));
   const desktop = path.join(base, 'desktop');
   const shop = withShop ? shopRepo(root, { bin: path.join(base, 'bin'), base, desktop }) : null;
-  const project = withProject ? projectRepos(root, { bin: path.join(base, 'bin'), base, down: Boolean(withProject.down) }) : null;
+  const project = withProject ? projectRepos(root, { bin: path.join(base, 'bin'), base, down: Boolean(withProject.down), noRemote: Boolean(withProject.noRemote) }) : null;
   const home = path.join(base, 'home');
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     roots: [root], exclude: ['**/.claude/worktrees/**', '**/node_modules/**', '**/.planning/**'],
-    projects: { Acme: ['acme-*'], ...(project ? { [STOREFRONT]: ['globex-front', 'globex-back'] } : {}) },
+    projects: { Acme: ['acme-*'], ...(project ? { [STOREFRONT]: ['globex-front', 'globex-back', ...(withProject.noRemote ? ['globex-local'] : [])] } : {}) },
     // Every tick asks the fake gh again, so breaking it shows on the next one.
     ...(shop || project ? { cache: { ghSeconds: 0 } } : {}),
     ...still,

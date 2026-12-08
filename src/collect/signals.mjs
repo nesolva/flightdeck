@@ -39,8 +39,9 @@ function notStartedLines(pulls) {
     });
 }
 
-// One line per tool, however many repos it failed for.
-function warnings(pulls, localci) {
+// One line per tool, however many repos it failed for. `only`: a set of repo identities, to speak of those alone.
+function warnings(all, localci, only) {
+  const pulls = only ? new Map([...all].filter(([identity]) => only.has(identity))) : all;
   const failed = [...pulls.values()].filter((each) => each.error);
   const lines = [];
   if (failed.length) {
@@ -87,5 +88,7 @@ export async function collectSignals(db, config, loaded, { env, home, now, debug
     roadmap.localKnown = Boolean(localci.runs) && !localci.error;
   }
   applySnoozes(db, { roadmaps, sessions }, now);
-  return { roadmaps: settle(roadmaps, config, now), repos, pulls, localci, sessions, warnings: warnings(pulls, localci) };
+  return { roadmaps: settle(roadmaps, config, now), repos, pulls, localci, sessions, warnings: warnings(pulls, localci),
+    // The same lines for some repos only: a command that prints one roadmap or project says nothing of the others.
+    warningsFor: (identities) => warnings(pulls, localci, new Set(identities)) };
 }
