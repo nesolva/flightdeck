@@ -26,7 +26,8 @@
 - Agent-facing output keeps the contract in `docs/agents.md`
   ([decision 0005](../docs/decisions/0005-the-cli-is-the-agents-interface.md)).
 - Closed and parked row statuses are defined once, in the parser; a replaced roadmap is never in flight, a never-started
-  one is `idle`, and a gated row with no live session waits on the user
+  one is `idle`, a gated row with no live session waits on the user, and a row closes on its pull request only when
+  that is known to be on the default branch
   ([decision 0007](../docs/decisions/0007-a-roadmap-says-where-it-stands-without-guessing.md)).
 - Pull requests are fetched per repo only for configured projects, and what `gh` could not answer is `null`, never `[]`
   ([decision 0008](../docs/decisions/0008-a-project-is-a-configured-set-of-repos.md)).

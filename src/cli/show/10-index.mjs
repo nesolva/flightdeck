@@ -1,8 +1,7 @@
 // The roadmap's own rows: what ROADMAP.md says.
 import { conflictOf } from '../../index/conflict.mjs';
 import { openRows } from '../../index/needs-you.mjs';
-import { progress } from '../../index/query.mjs';
-import { conflictMark, roadmapObject } from '../_format.mjs';
+import { conflictMark, progressText, roadmapObject } from '../_format.mjs';
 import { capped, truncate } from '../_output.mjs';
 
 const taskRow = (task) => ({
@@ -74,10 +73,9 @@ export default {
   },
 
   roadmap({ roadmap, all, more }) {
-    const { total, merged, inProgress } = progress(roadmap);
     const lines = [`${roadmap.ref}  ${roadmap.state}  ${roadmap.title ?? ''}`];
     if (roadmap.error) lines.push(`unparsed: ${roadmap.error}`, roadmap.path);
-    else lines.push(`${merged}/${total} merged, ${inProgress} in progress · project ${roadmap.project}`);
+    else lines.push(`${progressText(roadmap, true)} · project ${roadmap.project}`);
     if (roadmap.goal) lines.push(`goal: ${all ? roadmap.goal : truncate(roadmap.goal, 160)}`);
     const list = all ? { lines: byPhase(roadmap), shown: roadmap.tasks } : openFirst(roadmap, more);
     lines.push(...list.lines);

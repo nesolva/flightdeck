@@ -96,16 +96,29 @@ it, put it in a code block.
 | State | Meaning |
 |---|---|
 | `needs you` | something in it is in `fdeck waiting` |
-| `in flight` | a session is working or a row is `in progress`, with a change within `staleDays` |
+| `in flight` | a session is working or a row is `in progress` with no merged pull request, with a change within `staleDays` |
 | `stuck` | no movement: work started or was delivered, then nothing in its files, pull requests or sessions changed for `staleDays` days |
 | `unparsed` | its task table cannot be read; the line says why |
-| `unknown` | none `in progress`, and its open rows don't say what is running (`integrated` or `ready`, for example) |
+| `unknown` | none `in progress`, and its open rows don't say what is running (`integrated`, `ready` or a row whose pull request is merged, for example) |
 | `idle` | never started, whatever its age; or only `todo` and waiting rows are left and something changed within `staleDays` |
 | `replaced` | the roadmap says it is deprecated or superseded |
-| `done` | every row is closed or parked |
+| `done` | every row is closed, parked or overtaken by a pull request that reached the default branch |
 
 - **Never started** means that no row is `merged`, `done` or `integrated`, and every open row is `todo` or only waits
   for other rows. Such a plan is `idle`, never `stuck`, and not `in flight` either until a row says otherwise.
+- **A row its pull request overtook.** A roadmap file can be late: the work shipped and nobody edited the row.
+  - A row that reads `todo`, `in progress`, `blocked`, `ready`, `changes asked` or `integrated`, whose pull requests
+    are merged and **on their repo's default branch**, keeps nothing open and is not a wait. On the default branch
+    means merged into it, or into a branch (a release branch) that a later merged pull request took there.
+  - A row whose pull request is merged anywhere else (into a release branch that has not shipped) does not count as
+    `in progress` or as never started: the roadmap is `unknown` or `stuck`, never `in flight` because of that row.
+  - The guards are those of `conflict` below: an open or unreadable pull request, or one only a session found,
+    decides nothing. A repo whose checkout does not record its default branch (no `origin/HEAD`) is unknown, so its
+    rows stay open: `git remote set-head origin --auto` records it.
+  - A row that reads `needs you`, a gate, and a row with a `working` or `silent` session on it or an open pull
+    request of any origin are never second-guessed.
+  - The rows still print as the file has them, with `(PR merged)`, and the roadmap's line says how many:
+    `15/19 merged, 4 not updated (PR merged)`. Flightdeck does not edit the file.
 - **Closed** rows are `merged`, `dropped`, `cancelled` and `done` (also `done, <note>`; the note is kept with the
   row's note). `deferred` is **parked**: the row stays listed, but it does not keep a roadmap open, and neither the
   row nor a failing check on its pull request is a wait.
@@ -201,12 +214,14 @@ waiting. A row already listed as `ready` gets no `gate` line, and a gate sends n
 `task`, `ready` and `check` items of `fdeck waiting --json`. In text, the line ends with `(PR merged)` or `(PR open)`.
 
 - `"merged"`: the row reads `todo`, `in progress`, `blocked`, `ready` or `changes asked`, one of its pull requests is
-  merged, and none is open or unreadable.
+  merged, and none is open or unreadable. Also a row that reads `integrated` once its pull requests are on the default
+  branch.
 - `"open"`: the row reads `blocked` or `todo` and it has an open pull request.
 
 A pull request that only a session led to does not count, and neither does what `gh` said before it started to fail:
-while it cannot be read, `conflict` is null, which does not mean the row is right. It changes no state and adds no item:
-the roadmap file says what it says until someone edits it.
+while it cannot be read, `conflict` is null, which does not mean the row is right. It adds no item, and the file says
+what it says until someone edits it; what a `"merged"` row does to the roadmap's state is under
+[Roadmap states](#roadmap-states) ("A row its pull request overtook").
 
 ## Projects and settings
 

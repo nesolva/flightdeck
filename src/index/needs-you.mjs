@@ -1,7 +1,7 @@
 // What the board puts first (the rules are numbered by `priority`). Pull
 // requests (`task.pulls`, `roadmap.releasePulls`) and sessions (`roadmap.sessions`) are added by the collectors;
 // without them only rule 2 can match. Open questions are not waits: `openQuestions` gives them apart.
-import { conflictOf } from './conflict.mjs';
+import { conflictOf, landedByPull } from './conflict.mjs';
 import { CLOSED, ID_PATTERN, PARKED } from './parse.mjs';
 
 const ROW_STATUSES = new Set(['needs you', 'changes asked', 'blocked']);
@@ -9,13 +9,17 @@ const ROW_STATUSES = new Set(['needs you', 'changes asked', 'blocked']);
 const DELIVERED = new Set([...CLOSED, 'integrated']);
 
 export const openRows = (roadmap) => roadmap.tasks.filter((task) => !CLOSED.has(task.status));
-// The open rows that are not set aside: a parked row is shown, but it keeps nothing open and asks for nothing.
-export const activeRows = (roadmap) => openRows(roadmap).filter((task) => !PARKED.has(task.status));
+// The open rows that are not set aside: a parked row is shown, but it keeps nothing open and asks for nothing. Nor
+// does a row whose pull request reached the default branch with no session still on it (`overtaken`): the file is
+// late, the work is not.
+export const activeRows = (roadmap) => openRows(roadmap).filter((task) => !PARKED.has(task.status) && !overtaken(roadmap, task));
 
 // Whether a session may still be working on this row. `silent` may be dead, but it is not known to be.
 const LIVE = new Set(['working', 'silent']);
 export const hasLiveSession = (roadmap, task) =>
   (roadmap.sessions ?? []).some((session) => session.task?.ord === task.ord && LIVE.has(session.state));
+
+export const overtaken = (roadmap, task) => landedByPull(task) && !hasLiveSession(roadmap, task);
 
 const LINK = /\[([^\]]*)\]\([^()]*\)/g;
 const COMMA_OUTSIDE_PARENTHESES = /,(?![^()]*\))/;
@@ -89,7 +93,7 @@ export function needsYou(roadmap) {
     .sort((a, b) => (b.status === 'permission') - (a.status === 'permission'));
 
   const rows = roadmap.tasks
-    .filter((task) => ROW_STATUSES.has(task.status) && awake(task) && !waitsOnRow(roadmap, task))
+    .filter((task) => ROW_STATUSES.has(task.status) && awake(task) && !waitsOnRow(roadmap, task) && !overtaken(roadmap, task))
     .map((task) => ({
       priority: 2, kind: 'task', ref, id: task.tid, status: task.status, title: task.title, conflict: conflictOf(task),
     }));
