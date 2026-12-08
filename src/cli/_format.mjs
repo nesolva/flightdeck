@@ -1,4 +1,5 @@
 import { conflictOf } from '../index/conflict.mjs';
+import { nextStep, shipCommand } from '../index/next-step.mjs';
 import { progress } from '../index/query.mjs';
 import { truncate } from './_output.mjs';
 
@@ -34,4 +35,25 @@ export function roadmapObject(roadmap) {
     error: roadmap.error,
     updatedAt: new Date(roadmap.updated).toISOString(),
   };
+}
+
+// The next `gutix:ship` step of a roadmap with the command that opens it, or null. Only `roadmaps --json` and `show
+// --json` carry it: `roadmapObject` does not, so the other outputs stay as they were.
+export function nextObject(roadmap, sessions) {
+  const next = nextStep(roadmap, { sessions });
+  return next && { ...next, command: next.step ? shipCommand(next.step, roadmap.path) : null };
+}
+
+const WHY = {
+  'plan-not-local': 'the plan is not local',
+  'pulls-unknown': 'gh did not answer, so the pull requests are unknown',
+  'ship-running': 'a gutix:ship session of this step is running',
+  path: 'the roadmap path has a control character',
+};
+
+// The line `show` prints before the rows, or null when there is nothing to say.
+export function nextLine(next) {
+  if (!next) return null;
+  if (!next.step) return `next: none (${WHY[next.why] ?? next.why})`;
+  return `next: ${[next.step, next.tasks.join(', ')].filter(Boolean).join(' ')} · ${next.command}`;
 }

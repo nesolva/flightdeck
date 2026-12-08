@@ -430,7 +430,9 @@ test('show --all groups rows by phase, each phase after its release lines', asyn
   // Without gh or localci the pull requests written in the roadmap still show.
   assert.doesNotMatch(run.err, /reindex/);
   const pull = (n) => `https://git.example.com/acme/acme-pay/pull/${n}`;
-  const body = run.lines.slice(2);
+  // The line of the next step comes first, before the release lines and the rows: this roadmap names no plan.
+  const [next, ...body] = run.lines.slice(2);
+  assert.equal(next, 'next: none (the plan is not local)');
   assert.deepEqual(body, [
     '  release: release/acme-p0 · PR #1 · merged',
     'Phase 1: charge',
@@ -506,7 +508,8 @@ test('an older index, with release lines as plain strings, shows them first and 
   assert.deepEqual(index.load()[0].releases, stored);
   const run = await index.show('--all');
   assert.equal(run.code, 0);
-  assert.deepEqual(run.lines.slice(2, 7), [...stored.map((text) => `  ${text}`), 'Phase 1: charge']);
+  // Line 2 is the next step.
+  assert.deepEqual(run.lines.slice(3, 8), [...stored.map((text) => `  ${text}`), 'Phase 1: charge']);
 });
 
 test('show keeps open rows ahead of closed ones in its ten lines', async () => {
@@ -518,7 +521,10 @@ test('show keeps open rows ahead of closed ones in its ten lines', async () => {
   ].join('\n');
   const rows = async (statuses) => {
     const run = await (await shown(roadmap(statuses))).show();
-    return run.lines.slice(2);
+    // The next step is one line of its own, outside the ten of the rows.
+    const [next, ...rest] = run.lines.slice(2);
+    assert.match(next, /^next: none \(the plan is not local\)$/);
+    return rest;
   };
   const listed = (lines) => lines.filter((line) => line.startsWith('  T-')).map((line) => line.trim().split(/ {2,}/)[1]);
 
@@ -535,6 +541,56 @@ test('show keeps open rows ahead of closed ones in its ten lines', async () => {
 
   // Ten rows fit: nothing is left out, and open ones still go first.
   assert.deepEqual(listed(await rows(['merged', ...Array(9).fill('todo')])), [...Array(9).fill('todo'), 'merged']);
+});
+
+const SHIP_PLAN = (rows, plan = 'Plan: local · docs/features/payments') => [
+  '# Acme payments: roadmap',
+  plan,
+  '## Phases and tasks',
+  '| Task | Depends on | Status | PR |',
+  '|---|---|---|---|',
+  ...rows,
+].join('\n');
+
+test('next step: show prints its line before the rows and keeps ten of them; --json and roadmaps --json carry it with the command', async () => {
+  const many = Array.from({ length: 12 }, (_, i) => `| T-${i + 20} Work | | todo | |`);
+  const { show, ref, roadmapFile, home, root } = await shown(SHIP_PLAN(['| T-01 Seed | | integrated | |', ...many.slice(0, 2).map((row) => row.replace('| | todo', '| T-01 | todo')), ...many.slice(2)]));
+  const run = await show();
+  assert.equal(run.code, 0);
+  assert.equal(run.lines[2], `next: dispatch ${['T-20', 'T-21', ...many.slice(2).map((_, i) => `T-${i + 22}`)].join(', ')} · /gutix:ship dispatch ${roadmapFile}`);
+  // Ten rows and the "more" line, as without the next line.
+  assert.equal(run.lines.slice(3).length, 10);
+  assert.match(run.lines.at(-1), /^… 4 more, 4 of them open: /);
+
+  const json = (await show('--json')).lines.map((line) => JSON.parse(line));
+  assert.equal(json[0].next.step, 'dispatch');
+  assert.equal(json[0].next.command, `/gutix:ship dispatch ${roadmapFile}`);
+  assert.ok(json.slice(1).every((row) => !('next' in row)));
+  const listed = (await fdeck(home, root, 'roadmaps', '--json')).lines.map((line) => JSON.parse(line)).find((r) => r.ref === ref);
+  assert.deepEqual(listed.next, json[0].next);
+  // The text listing is as it was.
+  assert.ok(!(await fdeck(home, root, 'roadmaps')).lines.join('\n').includes('next'));
+});
+
+test('next step: a roadmap with no step says why in its line, and one with nothing to do has none', async () => {
+  const notLocal = await (await shown(SHIP_PLAN(['| T-01 Work | | todo | |'], 'Plan: in git'))).show();
+  assert.equal(notLocal.lines[2], 'next: none (the plan is not local)');
+  // A row in progress with no pull request, and gh known to have none: nothing to integrate or dispatch.
+  const waiting = await (await shown(SHIP_PLAN(['| T-01 Work | | in progress | |']))).show();
+  assert.ok(!waiting.lines.some((line) => line.startsWith('next:')));
+  const finished = await (await shown(SHIP_PLAN(['| T-01 Work | | merged | |']))).show();
+  assert.ok(!finished.lines.some((line) => line.startsWith('next:')));
+  const json = JSON.parse((await (await shown(SHIP_PLAN(['| T-01 Work | | merged | |']))).show('--json')).lines[0]);
+  assert.equal(json.next, null);
+});
+
+test('next step: only roadmaps --json and show --json carry it (stale, the board and the roadmap object do not)', async () => {
+  const { home, root } = await shown(SHIP_PLAN(['| T-01 Work | | todo | |']));
+  const parsed = async (...argv) => (await fdeck(home, root, ...argv)).lines.map((line) => JSON.parse(line));
+  assert.ok((await parsed('roadmaps', '--json')).every((r) => 'next' in r));
+  for (const argv of [['stale', '--json'], ['--json']]) {
+    assert.ok((await parsed(...argv)).every((object) => !('next' in object)), argv.join(' '));
+  }
 });
 
 test('show --all shortens nothing that the short list cuts', async () => {
