@@ -5,11 +5,16 @@ const TITLE_TASK = new RegExp(`^\\s*(${ID_PATTERN})\\b`);
 // An id links only when a row has it, so a look-alike such as `UTF-8` names nothing.
 const NAMED_TASK = new RegExp(`\\b${ID_PATTERN}\\b`, 'g');
 // gutix:ship renames its own sessions `<Mode> <slug> p<n>: <tasks>`.
-const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+\S+\s+p\d+[a-z]?\b/i;
+const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+(\S+)\s+p\d+[a-z]?\b/i;
 // A row in one of these has no open pull request any more.
 const NOT_OPEN = new Set([...CLOSED, 'integrated']);
 
 export const isShipStep = (title) => SHIP_STEP.test(title ?? '');
+// The mode (lower case) and the roadmap slug a `gutix:ship` title names, or null for any other title.
+export function shipStepOf(title) {
+  const found = SHIP_STEP.exec(title ?? '');
+  return found ? { mode: found[1].toLowerCase(), slug: found[2] } : null;
+}
 // `pull` is one only gh knows about (`openPull`): the row names none yet.
 export const hasOpenPr = (task, pull = null) => !NOT_OPEN.has(task.status) && (task.prs.length > 0 || pull !== null);
 

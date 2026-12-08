@@ -170,6 +170,30 @@ test('board.questions lists one entry per unfinished roadmap, counted nowhere an
   assert.deepEqual([view.openQuestions, view.needsYou], [['Which region first?'], []]);
 });
 
+test('next step: cards and the roadmap view carry { step, tasks, why } and never a command or a path', async () => {
+  const ws = await workspace();
+  const plan = (name, planLine, rows) => write(path.join(ws.repo, 'docs', name, 'ROADMAP.md'),
+    `# ${name}: roadmap\nPlan: ${planLine}\n\n## Phases and tasks\n| Task | Repo | Status | PR |\n|---|---|---|---|\n${rows.join('\n')}\n`);
+  plan('ready', 'local · docs/ready', ['| T-01 Work | acme-api | todo | |', '| T-02 More | acme-api | todo | |']);
+  plan('ingit', 'in git', ['| T-01 Work | acme-api | todo | |']);
+  plan('finished', 'local · docs/finished', ['| T-01 Work | acme-api | merged | |']);
+  await cli(ws, 'reindex');
+  const { server } = await serving(ws);
+
+  const text = await read(server, '/api/board');
+  const board = JSON.parse(text);
+  const byRef = Object.fromEntries(board.cards.map((c) => [c.ref, c]));
+  assert.deepEqual(byRef['acme-api/ready'].next, { step: 'dispatch', tasks: ['T-01', 'T-02'], why: null });
+  assert.deepEqual(byRef['acme-api/ingit'].next, { step: null, tasks: [], why: 'plan-not-local' });
+  assert.equal(byRef['acme-api/finished'].next, null);
+  const view = await read(server, `/api/roadmaps/${byRef['acme-api/ready'].id}`);
+  assert.deepEqual(JSON.parse(view).next, byRef['acme-api/ready'].next);
+  // No command and no path anywhere in what the board says of it.
+  for (const body of [text, view]) assert.doesNotMatch(body, /gutix:ship|"command"/);
+  assert.ok(board.cards.every((c) => !c.next || Object.keys(c.next).sort().join() === 'step,tasks,why'));
+  assert.ok(!('path' in byRef['acme-api/ready']));
+});
+
 test('the roadmap and task views carry stale pull requests and conflict, never the session mark or the desktop id', async () => {
   const pulls = [[1, 'feat/work', 'T-01'], [2, 'claude/side', 'side'], [9, 'release/plan-p1', 'release']].map(([number, head]) => ({
     number, headRefName: head, baseRefName: 'main', title: `PR ${number}`, body: '', state: 'OPEN', isDraft: false,
