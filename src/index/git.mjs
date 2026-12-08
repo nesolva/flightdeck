@@ -49,8 +49,9 @@ function originUrl(config) {
   return null;
 }
 
-// Describes the checkout rooted at `dir`, or returns null when `dir` is not one.
-export function readCheckout(dir) {
+// The git folders of the checkout rooted at `dir`, or null when `dir` is not one. `linked`: a linked worktree, which
+// has a `commondir` pointer.
+function gitDirs(dir) {
   const dotGit = path.join(dir, '.git');
   let stat;
   try {
@@ -65,11 +66,25 @@ export function readCheckout(dir) {
     gitDir = path.resolve(dir, pointer[1]);
   }
   const commonPointer = read(path.join(gitDir, 'commondir'));
-  const commonDir = real(commonPointer ? path.resolve(gitDir, commonPointer.trim()) : gitDir);
+  return { commonDir: real(commonPointer ? path.resolve(gitDir, commonPointer.trim()) : gitDir), linked: Boolean(commonPointer) };
+}
+
+// The branch origin/HEAD points at, or null when the checkout does not record it: unknown, never a guess.
+export function defaultBranchOf(dir) {
+  const dirs = gitDirs(dir);
+  const pointed = dirs && /^ref:\s*refs\/remotes\/origin\/(\S+)\s*$/.exec(read(path.join(dirs.commonDir, 'refs', 'remotes', 'origin', 'HEAD')) ?? '');
+  return pointed ? pointed[1] : null;
+}
+
+// Describes the checkout rooted at `dir`, or returns null when `dir` is not one.
+export function readCheckout(dir) {
+  const dirs = gitDirs(dir);
+  if (!dirs) return null;
+  const { commonDir } = dirs;
   const url = originUrl(read(path.join(commonDir, 'config')));
   const origin = url ? normalizeOrigin(url) : null;
-  // A linked worktree has a `commondir` pointer. It goes by its main checkout's folder name.
-  const main = !commonPointer;
+  // A linked worktree goes by its main checkout's folder name.
+  const main = !dirs.linked;
   const named = !main && path.basename(commonDir) === '.git' ? path.dirname(commonDir) : dir;
   return { path: dir, name: path.basename(named), identity: origin ?? commonDir, origin, main };
 }

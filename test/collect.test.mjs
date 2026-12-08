@@ -17,7 +17,7 @@ import { needsList, questionList } from '../src/cli/_needs.mjs';
 import { localTime } from '../src/cli/_time.mjs';
 import { dueNotifications } from '../src/daemon/notify.mjs';
 import { loadConfig } from '../src/index/config.mjs';
-import { conflictOf } from '../src/index/conflict.mjs';
+import { conflictOf, landedByPull } from '../src/index/conflict.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { loadRoadmaps, settle } from '../src/index/query.mjs';
 import { reindex } from '../src/index/reindex.mjs';
@@ -435,6 +435,31 @@ test('a task with no PR column finds its pull request by the branch its Result s
   attachPulls({ identity: repo.identity, tasks: [task], releases: [] }, new Map([[repo.identity, repo]]),
     new Map([[repo.identity, { pulls }]]));
   assert.deepEqual(task.pulls.map((p) => p.number), [8]);
+});
+
+test('a merged pull request has landed once it, or the release branch it went into, is on the default branch', () => {
+  const api = { identity: 'acme-api', name: 'acme-api', slug: 'acme/acme-api', path: '/acme/acme-api' };
+  const web = { identity: 'acme-web', name: 'acme-web', slug: 'acme/acme-web', path: '/acme/acme-web' };
+  const all = new Map([[api.identity, api], [web.identity, web]]);
+  const merged = (number, head, base, mergedAt) => ({ ...pull(number, head), state: 'MERGED', baseRefName: base, mergedAt });
+  const landedWith = (pulls, row = {}, trunkOf = (repo) => (repo === api ? 'main' : 'develop')) => {
+    const task = { tid: 'T-01', status: 'in progress', prs: [{ label: '#8' }], detail: null, ...row };
+    attachPulls({ identity: api.identity, tasks: [task], releases: [] }, all,
+      new Map([[api.identity, { pulls }], [web.identity, { pulls }]]), { trunkOf });
+    return [task.pulls[0].landed, landedByPull(task)];
+  };
+  const task = merged(8, 'feat/x', 'release/plan', '2026-01-02T00:00:00Z');
+  assert.deepEqual(landedWith([merged(8, 'feat/x', 'main', '2026-01-02T00:00:00Z')]), [true, true]);
+  // Named by its link, in a repo with another default branch.
+  const elsewhere = { repo: 'acme-web', prs: [{ url: 'https://github.com/acme/acme-web/pull/8' }] };
+  assert.deepEqual(landedWith([merged(8, 'feat/x', 'develop', '2026-01-02T00:00:00Z')], elsewhere), [true, true]);
+  // In a release branch: only once a later pull request took that branch to the default one.
+  assert.deepEqual(landedWith([task]), [false, false]);
+  assert.deepEqual(landedWith([task, { ...pull(9, 'release/plan'), baseRefName: 'main' }]), [false, false]);
+  assert.deepEqual(landedWith([task, merged(9, 'release/plan', 'main', '2026-01-01T00:00:00Z')]), [false, false]);
+  assert.deepEqual(landedWith([task, merged(9, 'release/plan', 'main', '2026-01-03T00:00:00Z')]), [true, true]);
+  // A checkout that does not record its default branch: unknown, so nothing is closed.
+  assert.deepEqual(landedWith([merged(8, 'feat/x', 'main', '2026-01-02T00:00:00Z')], {}, () => null), [null, false]);
 });
 
 test('a row found by branch in two repos says nothing of a merge while one repo is unread or truncated', () => {

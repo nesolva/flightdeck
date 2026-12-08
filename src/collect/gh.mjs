@@ -1,5 +1,6 @@
 // Pull requests, through `gh pr list`: one call per repo with a live roadmap, cached. Only the last 100
 // are listed, so a pull request that is not there is unknown, never "not merged".
+import { defaultBranchOf } from '../index/git.mjs';
 import { CLOSED, taskBranches } from '../index/parse.mjs';
 import { cached, peek } from './cache.mjs';
 import { WARM_GRACE_MS } from './keeper.mjs';
@@ -273,10 +274,20 @@ function releasePullsOf(roadmap, own, involved, all, data) {
   return [...releases.values()];
 }
 
+// Whether a merged pull request reached its repo's default branch: merged into it, or into a branch (a release
+// branch) that a later merged pull request carried there. Without the default branch's name it is unknown.
+function landed(pull, pulls, trunk, hops = 0) {
+  if (pull.state !== 'MERGED' || !trunk) return null;
+  if (pull.baseRefName === trunk) return true;
+  const carriers = pulls.filter((next) =>
+    next.state === 'MERGED' && next.headRefName === pull.baseRefName && String(next.mergedAt) >= String(pull.mergedAt));
+  return hops < 3 && carriers.some((next) => landed(next, pulls, trunk, hops + 1) === true);
+}
+
 // Adds `task.pulls`, `task.prKnown` and `roadmap.releasePulls`, and apart from them `task.stalePulls` and
 // `roadmap.staleReleasePulls`: the same look-ups in what gh last said of the repos it fails for now, each with
 // `asOf`. Only for showing: whatever decides something reads the first ones, where those repos are unknown.
-export function attachPulls(roadmap, all, data) {
+export function attachPulls(roadmap, all, data, { trunkOf = (repo) => defaultBranchOf(repo.path) } = {}) {
   const old = new Map(
     [...data].filter(([, each]) => each.error && each.stale).map(([identity, each]) => [identity, { pulls: each.stale.pulls }]),
   );
@@ -286,11 +297,21 @@ export function attachPulls(roadmap, all, data) {
       .filter((pull) => old.has(pull.identity))
       .map((pull) => ({ ...pull, asOf: new Date(data.get(pull.identity).stale.at).toISOString() }));
   const involved = new Map();
+  const known = new Map();
+  const trunks = (identity) => {
+    if (!known.has(identity)) known.set(identity, all.get(identity)?.path ? trunkOf(all.get(identity)) : null);
+    return known.get(identity);
+  };
   for (const task of roadmap.tasks) {
     const repos = taskRepos(task, roadmap, all);
     repos.forEach((repo) => involved.set(repo.identity, repo));
     const { incomplete, ...found } = pullsOfTask(task, repos, all, data);
     Object.assign(task, found);
+    // `landed` is a mark for `landedByPull`, and part of no output.
+    for (const pull of task.pulls.filter((each) => each.identity)) {
+      const value = landed(pull, data.get(pull.identity)?.pulls ?? [], trunks(pull.identity));
+      Object.defineProperty(pull, 'landed', { value, writable: true, configurable: true, enumerable: false });
+    }
     // `conflictOf` says nothing of a merge then. A mark on the task, not a pull, and part of no output.
     Object.defineProperty(task, 'pullsIncomplete', { value: incomplete, writable: true, configurable: true, enumerable: false });
     task.stalePulls = dated(pullsOfTask(task, repos, all, old).pulls);

@@ -98,6 +98,40 @@ test('states and waits: gate', () => {
   assert.deepEqual(listed([['in progress', { ...gated, pulls: [pull(7)] }]], [on(0, 'ended')]), ['needs you', ['ready']]);
 });
 
+// A merged pull request the row names: `landed` when it reached the default branch.
+const mergedPull = (number, landed, days = 0) => {
+  const found = { ...pull(number, days), state: 'MERGED' };
+  Object.defineProperty(found, 'landed', { value: landed });
+  return found;
+};
+
+test('states and waits: a row its merged pull request overtook', () => {
+  const late = (status, landed) => [status, { pulls: [mergedPull(1, landed)] }];
+  // On the default branch: the row keeps nothing open, whatever it still reads.
+  assert.equal(stateOf('plan', [['merged'], late('in progress', true), late('todo', true), late('integrated', true)]), 'done');
+  assert.equal(stateOf('plan', [late('blocked', true), late('changes asked', true)]), 'done');
+  // Merged into a release branch that is not on the default branch yet: delivered, but not shipped and not running.
+  assert.equal(stateOf('plan', [['merged'], late('in progress', false)]), 'unknown');
+  assert.equal(stateOf('plan', [late('todo', false), ['todo']]), 'unknown');
+  assert.equal(stateOf('plan', [late('integrated', false)]), 'unknown');
+  const quiet = roadmap('plan', [late('in progress', false), ['in progress']], { days: 20 });
+  quiet.tasks[0].pulls[0].updatedAt = new Date(ago(20)).toISOString();
+  settle([quiet], CONFIG, NOW);
+  assert.deepEqual([quiet.state, quiet.quiet.inProgress], ['stuck', 1]);
+  // Another row still running keeps it in flight, and a pull request that may be open decides nothing.
+  assert.equal(stateOf('plan', [late('in progress', true), ['in progress']]), 'in flight');
+  assert.equal(stateOf('plan', [['in progress', { pulls: [mergedPull(1, true), pull(2)] }]]), 'in flight');
+  assert.equal(stateOf('plan', [['in progress', { pulls: [mergedPull(1, true)], pullsIncomplete: true }]]), 'in flight');
+  // Nor does it close under a session that still works on it, or beside an open pull request a session found.
+  assert.equal(stateOf('plan', [late('in progress', true)], { sessions: [on(0, 'working')] }), 'in flight');
+  assert.equal(stateOf('plan', [late('in progress', true)], { sessions: [on(0, 'silent')] }), 'in flight');
+  assert.equal(stateOf('plan', [['in progress', { pulls: [mergedPull(1, true), { ...pull(2), viaSession: true }] }]]), 'in flight');
+  // What the user was asked for stays asked: a row that reads `needs you` is not second-guessed.
+  const asked = roadmap('plan', [late('needs you', true), late('blocked', true)]);
+  settle([asked], CONFIG, NOW);
+  assert.deepEqual([asked.state, needsList([asked], []).map((item) => item.id)], ['needs you', ['T-01']]);
+});
+
 test('states and waits: order', () => {
   assert.ok(STATE_ORDER.indexOf('in flight') < STATE_ORDER.indexOf('stuck'));
   const sorted = settle([roadmap('old', rows('merged', 'todo'), { days: 9 }), roadmap('new', rows('in progress'))], CONFIG, NOW);

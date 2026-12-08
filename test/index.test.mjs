@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { main } from '../src/cli/_main.mjs';
 import { DEFAULTS, loadConfig } from '../src/index/config.mjs';
 import { openIndex } from '../src/index/db.mjs';
-import { normalizeOrigin } from '../src/index/git.mjs';
+import { defaultBranchOf, normalizeOrigin } from '../src/index/git.mjs';
 import { parseRoadmap, parseTaskFile } from '../src/index/parse.mjs';
 import { loadRoadmaps } from '../src/index/query.mjs';
 import { reindex } from '../src/index/reindex.mjs';
@@ -690,4 +690,21 @@ test('a roadmap that cannot be read or is too big keeps its row, marked unparsed
   touch();
   index.run();
   assert.equal(row().error, null);
+});
+
+test('the default branch is what origin/HEAD points at, in a checkout and in its linked worktree, else unknown', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-trunk-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), text);
+  };
+  write('repo/.git/HEAD', 'ref: refs/heads/feat/x\n');
+  assert.equal(defaultBranchOf(path.join(dir, 'repo')), null);
+  write('repo/.git/refs/remotes/origin/HEAD', 'ref: refs/remotes/origin/develop\n');
+  write('repo/.git/worktrees/wt/commondir', '../..\n');
+  write('wt/.git', `gitdir: ${path.join(dir, 'repo/.git/worktrees/wt')}\n`);
+  assert.equal(defaultBranchOf(path.join(dir, 'repo')), 'develop');
+  assert.equal(defaultBranchOf(path.join(dir, 'wt')), 'develop');
+  assert.equal(defaultBranchOf(path.join(dir, 'nowhere')), null);
 });

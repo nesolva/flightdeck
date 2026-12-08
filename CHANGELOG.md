@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.1
+
+A finished plan no longer shows as in flight because its last rows were never edited. You don't need to run
+`fdeck install` again.
+
+- A row whose pull request is merged and on its repo's default branch (straight, or through its release branch) keeps
+  nothing open: a roadmap with only such rows left is `done`. This covers pull requests merged in another repo by
+  another team, and a release that shipped without its rows being set to `merged`.
+- A row that reads `in progress` or `todo` with a merged pull request no longer makes the roadmap `in flight` or
+  `idle`.
+- `fdeck roadmaps` and `fdeck show` say how many rows the file has not caught up on:
+  `15/19 merged, 4 not updated (PR merged)`. The rows print as written, with `(PR merged)`.
+- Nothing changes while a pull request is open or cannot be read, for a row that reads `needs you`, or in a repo whose
+  checkout does not record its default branch.
+
 ## 0.6.0
 
 A screen per project: each repo's git state and its pull requests. You don't need to run `fdeck install` again.
