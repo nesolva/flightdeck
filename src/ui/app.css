@@ -69,6 +69,12 @@ section + section, section + .quiet, .quiet + section { margin-top: var(--sectio
 .btn.w { width: var(--action-w); }
 .btn.wake { width: 88px; }
 
+/* the next step of a plan kept locally: secondary, beside nothing that competes with it */
+.btn.step { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; align-self: flex-start; background: transparent; box-shadow: inset 0 0 0 1px var(--line2); }
+.btn.step:hover { background: var(--hover); }
+.rhead .btn.step, .rhead .why { margin-top: var(--grid-gap); }
+.rhead .why { margin-bottom: 0; }
+
 /* a row that can be answered: "Responder" beside "Abrir sesión", and every row of the list gives that room */
 :root { --actions-w: calc(var(--action-w) * 2 + 8px); }
 .needs.asks .nrow { grid-template-columns: 150px minmax(0, 1fr) 150px 72px var(--actions-w); }
