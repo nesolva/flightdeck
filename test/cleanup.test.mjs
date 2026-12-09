@@ -313,6 +313,15 @@ test('the app runs a close only for the plan the user saw', async () => {
     assert.equal(stale.body.changed, true);
     assert.notEqual(stale.body.plan.fingerprint, seen.body.plan.fingerprint);
     assert.ok(fs.existsSync(path.join(ws.trees, 'open', 'open.txt')));
+    // The same for a whole repo: the body names the repo, a run without a plan is refused, and a plan that is not the
+    // one it works out now runs nothing.
+    const repoDry = await request(server.port, server.token, { repo: 'acme-api', dryRun: true });
+    assert.deepEqual([repoDry.status, repoDry.body.plan.label], [200, 'acme-api']);
+    assert.equal((await request(server.port, server.token, { repo: 'acme-api', dryRun: false })).status, 400);
+    assert.equal((await request(server.port, server.token, { repo: 'acme-api', id: board.id, dryRun: true })).status, 400);
+    const repoStale = await request(server.port, server.token, { repo: 'acme-api', dryRun: false, plan: 'not-the-plan' });
+    assert.deepEqual([repoStale.status, repoStale.body.changed], [200, true]);
+    assert.ok(fs.existsSync(path.join(ws.trees, 'open', 'open.txt')));
   } finally {
     await daemon.stop();
   }
@@ -474,9 +483,10 @@ test('a merged but stale pull request never deletes anything: gh down plans as i
 
 test('an empty --fingerprint is a usage error, never a run without the guard', async () => {
   const sc = await local({ 'T-47': { branch: 'feat/fp-empty', how: 'squash' } });
-  for (const argv of [['T-47'], ['--merged', '--yes']]) {
+  for (const argv of [['T-47'], ['--merged', '--yes'], ['--sweep', 'acme-local', '--yes']]) {
     for (const blank of ['', '  ']) assert.equal((await sc.run('close', ...argv, '--fingerprint', blank)).code, 2);
   }
+  assert.equal((await sc.run('close', '--sweep', 'acme-local', '--yes')).code, 2);
   assert.ok(fs.existsSync(sc.where['T-47']), 'nothing was removed');
 });
 
@@ -551,7 +561,12 @@ test('a worktree with no commits of its own stays, unless its commits were fast-
 // judges. Built once; the tests below go in order, the last one removes what the sweep lists.
 let swept;
 async function sweepFixture() {
-  if (swept) return swept;
+  swept ??= await buildSweep();
+  return swept;
+}
+
+// A fixture of its own, for a test that removes things the others look at.
+async function buildSweep() {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-sweep-')));
   temps.push(base);
   const origin = path.join(base, 'origin.git');
@@ -644,11 +659,11 @@ async function sweepFixture() {
   const env = { ...GIT_ENV, FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: `${bin}:${path.dirname(GIT)}:/usr/bin:/bin` };
   const reindex = await main(['reindex'], { env, cwd: base, stdout: { write() {} }, stderr: { write() {} } });
   assert.equal(reindex, 0);
-  swept = { base, repo, origin, bin, home, env, where };
+  const built = { base, repo, origin, bin, home, env, where };
   // The agent in `sess` is waiting, and the one in `merged` said goodbye.
   for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, '0c0c0c0c-0000-4000-8000-000000000001', where.sess, 'T-01 Open', env);
   for (const event of ['UserPromptSubmit', 'Stop', 'SessionEnd']) await hook(event, '0c0c0c0c-0000-4000-8000-000000000002', where.merged, 'T-01 Done', env);
-  return swept;
+  return built;
 }
 
 // What a sweep of acme-sweep would do (or does, with `run`), as `fdeck close --sweep` would ask for it.
@@ -783,4 +798,155 @@ test('a sweep does what its dry run listed and nothing else, stops at the first 
   assert.deepEqual(git(fx.repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => /merged|sess|release\/acme-old/.test(b)), []);
   assert.equal(git(fx.repo, 'ls-remote', 'origin', 'refs/heads/feat/merged'), '');
   assert.ok(git(fx.repo, 'ls-remote', 'origin', 'refs/heads/feat/open').includes('refs/heads/feat/open'));
+});
+
+// ---- sweep through the CLI and the API ---------------------------------------------------------------------------------
+async function sweepCli(fx, ...argv) {
+  const out = { out: '', err: '' };
+  out.code = await main(['close', ...argv], { env: fx.env, cwd: fx.base, stdout: { write: (s) => (out.out += s) }, stderr: { write: (s) => (out.err += s) } });
+  return out;
+}
+const jsonLines = (text) => text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
+// What a sweep may remove, as a person would look at it: worktrees, refs here and on origin, and the build folders.
+const standing = (fx) => JSON.stringify([
+  fs.readdirSync(path.join(fx.repo, '.claude', 'worktrees')).sort(), git(fx.repo, 'for-each-ref', '--format=%(refname) %(objectname)'),
+  git(fx.origin, 'for-each-ref', '--format=%(refname) %(objectname)'),
+  [fx.repo, fx.where.open, fx.where.merged].map((dir) => fs.existsSync(path.join(dir, 'node_modules'))),
+]);
+
+test('sweep by CLI: a dry run lists and ends with the fingerprint, and only a run with that fingerprint removes what was listed', async () => {
+  const fx = await buildSweep();
+  // The agent in `sess` ends, so nothing holds the main checkout's build any more.
+  await hook('SessionEnd', '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);
+  const before = standing(fx);
+  const dry = await sweepCli(fx, '--sweep', 'acme-sweep');
+  assert.equal(dry.code, 0);
+  const lines = dry.out.trim().split('\n');
+  assert.match(lines[0], /^close acme-sweep \(dry run\): \d+ to remove, \d+ kept, /);
+  const fingerprint = lines.at(-1).match(/^fingerprint (\S+)$/)?.[1];
+  assert.ok(fingerprint, 'the last line is the fingerprint');
+  assert.equal(standing(fx), before, 'a dry run removes nothing');
+  assert.equal((await sweepCli(fx, '--sweep', 'acme-sweep', '--dry-run')).code, 0);
+  assert.equal(standing(fx), before, '--dry-run is accepted and removes nothing');
+
+  const json = jsonLines((await sweepCli(fx, '--sweep', 'acme-sweep', '--json')).out);
+  const summary = json.find((l) => l.type === 'close');
+  assert.deepEqual([summary.task, summary.repo, summary.dryRun, summary.fingerprint], [null, 'acme-sweep', true, fingerprint]);
+  assert.ok(json.filter((l) => l.type === 'item').every((l) => l.task === null));
+
+  const run = await sweepCli(fx, '--sweep', 'acme-sweep', '--yes', '--fingerprint', fingerprint);
+  assert.equal(run.code, 0, run.err);
+  assert.match(run.out, /^closed acme-sweep: \d+ removed, .+ freed$/m);
+  assert.ok(!fs.existsSync(fx.where.merged) && !fs.existsSync(path.join(fx.repo, 'dist')) && !fs.existsSync(path.join(fx.where.open, 'node_modules')));
+  assert.ok(fs.existsSync(fx.where.open) && fs.existsSync(fx.where.dirty), 'a worktree with work in it stays');
+
+  // Repeated, it lists only what stays: nothing to remove, and the exit says so.
+  const again = await sweepCli(fx, '--sweep', 'acme-sweep', '--json');
+  const left = jsonLines(again.out);
+  assert.deepEqual([again.code, left.find((l) => l.type === 'close').removing, left.filter((l) => l.action === 'remove')], [3, 0, []]);
+});
+
+test('sweep by CLI: usage errors exit 2 and touch nothing; a repo that is not there exits 3', async () => {
+  const fx = await buildSweep();
+  const before = standing(fx);
+  for (const argv of [
+    ['--sweep', 'acme-sweep', '--yes'], ['--sweep', 'acme-sweep', '--yes', '--fingerprint', ''], ['--sweep', 'acme-sweep', '--fingerprint', 'abc'],
+    ['--sweep'], ['--sweep', 'T-01'], ['--sweep', 'feat/merged'], ['--sweep', 'acme-sweep', 'T-01'], ['--sweep', 'acme-sweep', '--merged'],
+    ['--sweep', 'acme-sweep', '--repo', 'acme-sweep'],
+  ]) assert.equal((await sweepCli(fx, ...argv)).code, 2, argv.join(' '));
+  assert.equal(standing(fx), before);
+
+  const unknown = await sweepCli(fx, '--sweep', 'acme-nowhere');
+  assert.deepEqual([unknown.code, unknown.out, unknown.err.trim().split('\n').length], [3, '', 1]);
+  // A task or a branch given the old way is unchanged by all this.
+  assert.equal((await sweepCli(fx, 'feat/merged', '--repo', 'acme-sweep', '--dry-run')).code, 0);
+  assert.equal(standing(fx), before);
+});
+
+test('sweep by CLI: a fingerprint that no longer holds removes nothing and exits 1', async () => {
+  const fx = await buildSweep();
+  const fingerprint = (await sweepCli(fx, '--sweep', 'acme-sweep')).out.trim().split('\n').at(-1).split(' ')[1];
+  // Something moved since the list was shown: a new build folder in a worktree that stays.
+  write(path.join(fx.where.open, 'dist', 'late.js'), 'late\n');
+  const before = standing(fx);
+  const run = await sweepCli(fx, '--sweep', 'acme-sweep', '--yes', '--fingerprint', fingerprint);
+  assert.equal(run.code, 1);
+  assert.match(run.err, /not the one you were shown/);
+  assert.equal(standing(fx), before);
+  assert.ok(fs.existsSync(path.join(fx.where.open, 'dist', 'late.js')));
+});
+
+test('sweep by CLI: a name two repos share exits 2 with both listed, and removes nothing', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-twins-')));
+  temps.push(base);
+  const folders = ['north', 'south'].map((where) => path.join(base, 'projects', where, 'acme-dup'));
+  folders.forEach((dir, i) => {
+    fs.mkdirSync(dir, { recursive: true });
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'remote', 'add', 'origin', `https://github.com/acme/dup-${i}.git`);
+    write(path.join(dir, 'a.txt'), 'a\n');
+    write(path.join(dir, '.gitignore'), 'node_modules/\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'start');
+    write(path.join(dir, 'node_modules', 'x.js'), 'x\n');
+  });
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  const env = { ...GIT_ENV, FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: `${path.dirname(GIT)}:/usr/bin:/bin` };
+  assert.equal(await main(['reindex'], { env, cwd: base, stdout: { write() {} }, stderr: { write() {} } }), 0);
+  const fx = { env, base };
+  const answer = await sweepCli(fx, '--sweep', 'acme-dup');
+  assert.equal(answer.code, 2);
+  assert.ok(folders.every((dir) => answer.out.includes(dir)), 'both are listed');
+  assert.ok(folders.every((dir) => fs.existsSync(path.join(dir, 'node_modules'))));
+});
+
+test('sweep by CLI: with gh unanswered, the branches that hang on a pull request are listed as pr-unknown and a run leaves them', async () => {
+  const fx = await buildSweep();
+  fs.writeFileSync(path.join(fx.bin, 'broken'), '');
+  const unknown = ['feat/lone-closed', 'feat/lone-old'];
+  const dry = jsonLines((await sweepCli(fx, '--sweep', 'acme-sweep', '--json')).out);
+  const kept = dry.filter((l) => l.action === 'keep');
+  assert.deepEqual(unknown.map((name) => kept.find((l) => l.kind === 'branch' && l.name === name)?.reason), ['pr-unknown', 'pr-unknown']);
+  assert.equal(kept.find((l) => l.kind === 'remote' && l.name === 'origin/feat/merged')?.reason, 'pr-unknown');
+  const fingerprint = dry.find((l) => l.type === 'close').fingerprint;
+
+  const run = await sweepCli(fx, '--sweep', 'acme-sweep', '--yes', '--fingerprint', fingerprint);
+  assert.equal(run.code, 0, run.err);
+  // What is in main by git alone went; no branch that waits on a pull request did, and nothing on origin.
+  for (const name of [...unknown, 'feat/closed', 'feat/stale']) assert.ok(hasRef(fx.repo, `refs/heads/${name}`), name);
+  assert.ok(git(fx.repo, 'ls-remote', 'origin', 'refs/heads/feat/merged').includes('refs/heads/feat/merged'));
+});
+
+test('sweep by API: a dry run returns the plan, a run needs its fingerprint, and runs only that plan', async () => {
+  const fx = await buildSweep();
+  const daemon = createDaemon({ env: fx.env, notify: async () => {} });
+  assert.equal((await daemon.open()).ok, true);
+  try {
+    const server = await daemon.serve();
+    const send = (body) => request(server.port, server.token, body);
+    const dry = await send({ repo: 'acme-sweep', dryRun: true });
+    assert.deepEqual([dry.status, dry.body.dryRun, dry.body.plan.label], [200, true, 'acme-sweep']);
+    assert.ok(dry.body.plan.items.length > 0);
+    const before = standing(fx);
+
+    for (const body of [{ repo: 'acme-sweep', dryRun: false }, { repo: 'acme-sweep', id: 'T-01', dryRun: true }, { dryRun: true }]) {
+      assert.equal((await send(body)).status, 400, JSON.stringify(body));
+    }
+    assert.equal((await send({ repo: 'acme-nowhere', dryRun: true })).status, 404);
+    assert.equal(standing(fx), before, 'nothing above removed anything');
+
+    // The plan moved after the dry run: nothing runs, and the new plan comes back.
+    write(path.join(fx.where.open, 'dist', 'late.js'), 'late\n');
+    const stale = await send({ repo: 'acme-sweep', dryRun: false, plan: dry.body.plan.fingerprint });
+    assert.deepEqual([stale.status, stale.body.changed], [200, true]);
+    assert.equal(standing(fx), before);
+
+    const seen = await send({ repo: 'acme-sweep', dryRun: true });
+    const done = await send({ repo: 'acme-sweep', dryRun: false, plan: seen.body.plan.fingerprint });
+    assert.deepEqual([done.status, done.body.changed, done.body.result.ok], [200, false, true]);
+    assert.ok(!fs.existsSync(fx.where.merged) && !fs.existsSync(path.join(fx.where.open, 'dist')));
+  } finally {
+    await daemon.stop();
+  }
 });
