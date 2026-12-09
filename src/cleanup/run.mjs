@@ -91,8 +91,10 @@ export async function runPlan(plan, { db, env = process.env, now = Date.now(), l
       results.push({ ...item, status: 'failed', error: error.code ? `${item.kind} failed (${error.code})` : error.message });
     }
   }
-  const removed = results.filter((r) => r.kind === 'worktree' && r.status === 'done').map((r) => `disk:${r.path}`);
-  removed.forEach((key) => db.prepare('DELETE FROM cache WHERE key = ?').run(key));
+  // What `fdeck disk` measured of a worktree is wrong once the worktree, or the build output in it, is gone.
+  const changed = new Set(results.filter((r) => r.status === 'done' && (r.kind === 'worktree' || r.kind === 'build'))
+    .map((r) => `disk:${r.kind === 'build' ? r.worktree : r.path}`));
+  changed.forEach((key) => db.prepare('DELETE FROM cache WHERE key = ?').run(key));
   const freed = results.filter((r) => r.status === 'done').reduce((sum, r) => sum + r.bytes, 0);
   const count = (status) => results.filter((r) => r.status === status).length;
   log(`close ${plan.label}: ${count('done')} done, ${count('failed')} failed, ${count('not run')} not run, ${freed} bytes freed`);

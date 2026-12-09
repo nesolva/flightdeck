@@ -11,6 +11,11 @@ import { after, before, test } from 'node:test';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
 import { runHook } from '../src/hooks/run.mjs';
+import { readIndex } from '../src/cli/_index.mjs';
+import { closeTarget } from '../src/cleanup/run.mjs';
+import { planClose } from '../src/cleanup/plan.mjs';
+import { peek, put } from '../src/collect/cache.mjs';
+import { repoRows } from '../src/collect/signals.mjs';
 import { openIndex } from '../src/index/db.mjs';
 
 const GIT = execFileSync('/usr/bin/env', ['which', 'git']).toString().trim();
@@ -172,9 +177,9 @@ before(async () => {
   assert.equal(await fdeck('reindex'), 0);
 });
 
-async function hook(event, id, cwd, title) {
-  await runHook(['claude', event], { env: ws.env, stdin: Readable.from([JSON.stringify({
-    session_id: id, cwd, hook_event_name: event, prompt_id: 'p-1', session_title: title, transcript_path: path.join(ws.base, 't.jsonl'),
+async function hook(event, id, cwd, title, env = ws.env) {
+  await runHook(['claude', event], { env, stdin: Readable.from([JSON.stringify({
+    session_id: id, cwd, hook_event_name: event, prompt_id: 'p-1', session_title: title, transcript_path: path.join(os.tmpdir(), 't.jsonl'),
     ...(event === 'Stop' ? { stop_hook_active: false, background_tasks: [], session_crons: [], last_assistant_message: 'Merged.' } : {}),
   })]) });
 }
@@ -539,4 +544,243 @@ test('a worktree with no commits of its own stays, unless its commits were fast-
   assert.ok(fs.existsSync(sc.where['T-42']));
   assert.ok(hasRef(sc.repo, 'refs/heads/feat/fresh'));
   assert.equal(fs.existsSync(sc.where['T-43']), false);
+});
+
+// ---- sweep: the whole of one repo -----------------------------------------------------------------------------------
+// acme-sweep: a main checkout with build output of its own, and worktrees (under it) and branches in every state a sweep
+// judges. Built once; the tests below go in order, the last one removes what the sweep lists.
+let swept;
+async function sweepFixture() {
+  if (swept) return swept;
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-sweep-')));
+  temps.push(base);
+  const origin = path.join(base, 'origin.git');
+  const repo = path.join(base, 'projects', 'acme-sweep');
+  const trees = path.join(repo, '.claude', 'worktrees');
+  git(base, 'init', '-q', '--bare', '-b', 'main', origin);
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'remote', 'add', 'origin', origin);
+  write(path.join(repo, 'docs', 'plan', 'ROADMAP.md'), [
+    '# Sweep: roadmap', '', '## Phases and tasks', '<!-- release: release/acme-p2 · PR #9 -->', '| Task | Repo | Status | PR |', '|---|---|---|---|',
+    '| [T-01](tasks/T-01.md) Open row | acme-sweep | in progress | |', '| [T-02](tasks/T-02.md) Closed row | acme-sweep | merged | |', '',
+  ].join('\n'));
+  write(path.join(repo, 'docs', 'plan', 'tasks', 'T-01.md'), '# T-01: Open row\n\n- **Branch:** feat/rolling · **Base branch:** release/acme-p1\n');
+  write(path.join(repo, 'docs', 'plan', 'tasks', 'T-02.md'), '# T-02: Closed row\n\n- **Branch:** feat/rolled · **Base branch:** release/acme-old\n');
+  write(path.join(repo, '.gitignore'), 'node_modules/\ndist/\n.claude/\n');
+  write(path.join(repo, 'src', 'app.txt'), 'app\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'start');
+  const push = (...refs) => git(repo, 'push', '-q', 'origin', ...refs);
+  push('main');
+
+  // A branch already in main, with a commit of its own, and nothing else on it.
+  const inMain = (name) => {
+    git(repo, 'checkout', '-q', '-b', name);
+    write(path.join(repo, `${name.replace('/', '-')}.txt`), `${name}\n`);
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', name);
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'merge', '-q', '--ff-only', name);
+  };
+  for (const name of ['release/acme-p1', 'release/acme-p2', 'release/acme-old', 'feat/stack-base']) inMain(name);
+  push('main', 'release/acme-p1');
+
+  const tree = (name, branch, { commit = true, merge = false } = {}) => {
+    const where = path.join(trees, name);
+    git(repo, 'worktree', 'add', '-q', '-b', branch, where);
+    if (commit) {
+      write(path.join(where, `${name}.txt`), `${name}\n`);
+      git(where, 'add', '.');
+      git(where, 'commit', '-q', '-m', name);
+      git(where, 'push', '-q', 'origin', branch);
+    }
+    write(path.join(where, 'node_modules', 'pkg', 'index.js'), 'x'.repeat(32 * 1024));
+    if (merge) git(repo, 'merge', '-q', '--no-ff', '-m', `merge ${name}`, branch);
+    return where;
+  };
+  const where = {
+    merged: tree('merged', 'feat/merged', { merge: true }), sess: tree('sess', 'feat/sess', { merge: true }),
+    dirty: tree('dirty', 'feat/dirty', { merge: true }), open: tree('open', 'feat/open'), closed: tree('closed', 'feat/closed'),
+    stale: tree('stale', 'feat/stale'), fresh: tree('fresh', 'feat/fresh', { commit: false }),
+  };
+  write(path.join(where.dirty, 'changed.txt'), 'changed\n');
+  where.detached = path.join(trees, 'detached');
+  git(repo, 'worktree', 'add', '-q', '--detach', where.detached);
+  write(path.join(where.detached, 'node_modules', 'pkg', 'index.js'), 'x\n');
+  push('main');
+  // Branches with no worktree, with a commit of their own that main lacks (a commit that changes nothing would count as
+  // merged), and one made at main's tip.
+  const lone = (name) => {
+    const where = path.join(base, 'lone');
+    git(repo, 'worktree', 'add', '-q', '-b', name, where);
+    write(path.join(where, `${name.replace('/', '-')}.txt`), `${name}\n`);
+    git(where, 'add', '.');
+    git(where, 'commit', '-q', '-m', name);
+    const sha = git(where, 'rev-parse', 'HEAD');
+    git(repo, 'worktree', 'remove', where);
+    return sha;
+  };
+  const tips = { closed: lone('feat/lone-closed'), old: lone('feat/lone-old'), over: git(repo, 'rev-parse', 'main') };
+  git(repo, 'branch', 'feat/lone-fresh', 'main');
+  // Build output of the main checkout, a build-like folder git does not ignore, and a file of the user's.
+  write(path.join(repo, 'node_modules', 'pkg', 'index.js'), 'x'.repeat(64 * 1024));
+  write(path.join(repo, 'dist', 'app.js'), 'built\n');
+  write(path.join(repo, 'build', 'old.txt'), 'not ignored\n');
+  write(path.join(repo, 'notes.txt'), 'mine\n');
+
+  const tip = (branch) => git(repo, 'rev-parse', branch);
+  const bin = path.join(base, 'bin');
+  const pr = (n, branch, state, oid, into = 'main') => ({ ...pull(n, branch, state, oid), baseRefName: into });
+  write(path.join(bin, 'pulls.json'), JSON.stringify([
+    pr(1, 'feat/merged', 'MERGED', tip('feat/merged')), pr(2, 'feat/open', 'OPEN', tip('feat/open')), pr(3, 'feat/closed', 'CLOSED', tip('feat/closed')),
+    pr(4, 'feat/lone-closed', 'CLOSED', tips.closed), pr(5, 'release/acme-p1', 'MERGED', tip('release/acme-p1')),
+    pr(6, 'feat/over', 'OPEN', tips.over, 'feat/stack-base'),
+  ]));
+  write(path.join(bin, 'gh'), `#!/bin/sh\n[ -f '${bin}/broken' ] && exit 1\n/bin/cat '${bin}/pulls.json'\n`);
+  fs.chmodSync(path.join(bin, 'gh'), 0o755);
+  const home = path.join(base, 'home');
+  write(path.join(home, 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  const env = { ...GIT_ENV, FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: `${bin}:${path.dirname(GIT)}:/usr/bin:/bin` };
+  const reindex = await main(['reindex'], { env, cwd: base, stdout: { write() {} }, stderr: { write() {} } });
+  assert.equal(reindex, 0);
+  swept = { base, repo, origin, bin, home, env, where };
+  // The agent in `sess` is waiting, and the one in `merged` said goodbye.
+  for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, '0c0c0c0c-0000-4000-8000-000000000001', where.sess, 'T-01 Open', env);
+  for (const event of ['UserPromptSubmit', 'Stop', 'SessionEnd']) await hook(event, '0c0c0c0c-0000-4000-8000-000000000002', where.merged, 'T-01 Done', env);
+  return swept;
+}
+
+// What a sweep of acme-sweep would do (or does, with `run`), as `fdeck close --sweep` would ask for it.
+async function sweep({ run, expect, cwd, config } = {}) {
+  const fx = await sweepFixture();
+  const index = await readIndex({ env: fx.env, cwd: cwd ?? fx.base, values: {}, warn() {} });
+  try {
+    const identity = repoRows(index.db).find((row) => row.name === 'acme-sweep').identity;
+    const context = { db: index.db, config: config ? config(index.config) : index.config, signals: index, env: fx.env, cwd: cwd ?? fx.base, log: () => {} };
+    const target = { label: 'acme-sweep', identity, sweep: true };
+    return run ? await closeTarget(target, context, expect === undefined ? {} : { expect }) : await planClose(target, context);
+  } finally {
+    index.db.close();
+  }
+}
+
+const name = (fx, entry) => (entry.kind === 'build' ? `${path.basename(entry.worktree === fx.repo ? 'main' : entry.worktree)}/${path.basename(entry.path)}`
+  : entry.name ?? (entry.path === fx.repo ? 'main' : path.basename(entry.path)));
+const stays = (fx, p, kind) => Object.fromEntries(p.kept.filter((k) => k.kind === kind).map((k) => [name(fx, k), k.reason]));
+const leaves = (fx, p, kind) => p.items.filter((i) => i.kind === kind).map((i) => name(fx, i)).sort();
+
+test('a sweep lists what goes and keeps the rest with its reason, and touches nothing', async () => {
+  const fx = await sweepFixture();
+  const trees = fs.readdirSync(path.join(fx.repo, '.claude', 'worktrees')).sort();
+  const refs = git(fx.repo, 'for-each-ref', '--format=%(refname) %(objectname)');
+  const p = await sweep();
+
+  assert.deepEqual(leaves(fx, p, 'worktree'), ['merged']);
+  assert.deepEqual(stays(fx, p, 'worktree'), {
+    sess: 'session-open', dirty: 'dirty', open: 'unmerged', closed: 'closed-pr', stale: 'unmerged', fresh: 'no-own-commits', detached: 'detached',
+  });
+  // A branch with a worktree that stays is checked out there; the others show their own reason. A row that is closed is
+  // no base, a release line that is not merged and an open pull request are.
+  assert.deepEqual(leaves(fx, p, 'branch'), ['feat/merged', 'release/acme-old']);
+  assert.deepEqual(stays(fx, p, 'branch'), {
+    main: 'default-branch', 'feat/open': 'checked-out', 'feat/closed': 'checked-out', 'feat/stale': 'checked-out', 'feat/fresh': 'checked-out',
+    'feat/dirty': 'checked-out', 'feat/sess': 'checked-out', 'release/acme-p1': 'base-branch', 'release/acme-p2': 'base-branch',
+    'feat/stack-base': 'base-branch', 'feat/lone-closed': 'closed-pr', 'feat/lone-old': 'unmerged', 'feat/lone-fresh': 'no-own-commits',
+  });
+  // A merged pull request that holds the tip of a base branch is no reason to delete it on origin.
+  assert.deepEqual(leaves(fx, p, 'remote'), ['origin/feat/merged']);
+  assert.equal(stays(fx, p, 'remote')['origin/release/acme-p1'], 'base-branch');
+  assert.equal(stays(fx, p, 'remote')['origin/main'], 'default-branch');
+  // Build output goes from the main checkout and from worktrees that stay: not where a session is open (a worktree under
+  // the main checkout counts for it too), and not what git does not ignore.
+  assert.deepEqual(leaves(fx, p, 'build'), ['closed', 'detached', 'dirty', 'fresh', 'merged', 'open', 'stale'].map((n) => `${n}/node_modules`));
+  assert.deepEqual(stays(fx, p, 'build'), {
+    'main/node_modules': 'session-open', 'main/dist': 'session-open', 'main/build': 'not-ignored', 'sess/node_modules': 'session-open',
+  });
+  assert.equal(p.kept.find((k) => k.reason === 'closed-pr').why, 'its pull request was closed without merging: a sweep leaves it');
+
+  // Run from inside a worktree, its build stays too.
+  const inside = await sweep({ cwd: fx.where.open });
+  assert.equal(stays(fx, inside, 'build')['open/node_modules'], 'here');
+
+  assert.deepEqual([fs.readdirSync(path.join(fx.repo, '.claude', 'worktrees')).sort(), git(fx.repo, 'for-each-ref', '--format=%(refname) %(objectname)')], [trees, refs]);
+  assert.ok(fs.existsSync(path.join(fx.repo, 'node_modules', 'pkg', 'index.js')));
+});
+
+test('a sweep with gh unanswered removes no branch that is not in the default branch, and no remote one', async () => {
+  const fx = await sweepFixture();
+  fs.writeFileSync(path.join(fx.bin, 'broken'), '');
+  const db = await openIndex(fx.home);
+  db.exec("DELETE FROM cache WHERE key LIKE 'gh:%'");
+  db.close();
+  try {
+    const p = await sweep();
+    // What is in main by git alone goes (the open pull request on `feat/stack-base` is not known); whatever hangs on a pull request waits.
+    assert.deepEqual(leaves(fx, p, 'branch'), ['feat/merged', 'feat/stack-base', 'release/acme-old']);
+    assert.deepEqual(leaves(fx, p, 'remote'), []);
+    assert.equal(stays(fx, p, 'remote')['origin/feat/merged'], 'pr-unknown');
+    assert.deepEqual([stays(fx, p, 'branch')['feat/lone-closed'], stays(fx, p, 'branch')['feat/lone-old'], stays(fx, p, 'worktree').closed],
+      ['pr-unknown', 'pr-unknown', 'pr-unknown']);
+  } finally {
+    // The failure is cached for a while: forget it, so the next test asks gh again.
+    fs.rmSync(path.join(fx.bin, 'broken'));
+    const again = await openIndex(fx.home);
+    again.exec("DELETE FROM cache WHERE key LIKE 'gh:%'");
+    again.close();
+  }
+});
+
+test('a sweep outside the roots, or with none, lists nothing as a candidate', async () => {
+  const fx = await sweepFixture();
+  const elsewhere = path.join(fx.base, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  for (const [roots, reason] of [[[elsewhere], 'outside-roots'], [[], 'no-roots']]) {
+    const p = await sweep({ config: (config) => ({ ...config, roots }) });
+    assert.deepEqual([p.items, p.kept.map((k) => k.reason)], [[], [reason]]);
+  }
+});
+
+test('a sweep does what its dry run listed and nothing else, stops at the first step that fails, and forgets what it measured', async () => {
+  const fx = await sweepFixture();
+  // The agent in `sess` ends: nothing holds the main checkout or that worktree any more.
+  await hook('SessionEnd', '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);
+  const dry = await sweep();
+  assert.equal((await sweep()).fingerprint, dry.fingerprint, 'the same repo plans the same twice');
+  assert.deepEqual(leaves(fx, dry, 'build').filter((n) => n.startsWith('main/')), ['main/dist', 'main/node_modules']);
+  assert.deepEqual(leaves(fx, dry, 'worktree'), ['merged', 'sess']);
+  const status = git(fx.repo, 'status', '--porcelain');
+  const listed = (p) => p.items.map((i) => [i.kind, i.path ?? i.name ?? i.sessionId].join(' '));
+
+  // A fingerprint that is not the plan's removes nothing.
+  assert.equal((await sweep({ run: true, expect: 'not-the-fingerprint' })).changed, true);
+  assert.ok(fs.existsSync(fx.where.merged) && fs.existsSync(path.join(fx.repo, 'dist', 'app.js')));
+
+  const db = await openIndex(fx.home);
+  for (const dir of [fx.repo, fx.where.open]) put(db, `disk:${dir}`, { value: { bytes: 1 } });
+  // A build folder that cannot be emptied fails its step; nothing after it runs.
+  fs.chmodSync(path.join(fx.repo, 'dist'), 0o555);
+  const failed = await sweep({ run: true, expect: dry.fingerprint });
+  fs.chmodSync(path.join(fx.repo, 'dist'), 0o755);
+  const at = failed.result.items.findIndex((i) => i.status === 'failed');
+  assert.ok(at >= 0, 'a step failed');
+  assert.ok(failed.result.items.slice(at + 1).every((i) => i.status === 'not run'));
+  assert.ok(fs.existsSync(fx.where.merged) && git(fx.repo, 'rev-parse', '--verify', 'feat/merged'));
+
+  const again = await sweep();
+  const done = await sweep({ run: true, expect: again.fingerprint });
+  assert.equal(done.result.ok, true);
+  assert.deepEqual(done.result.items.map((i) => [i.kind, i.path ?? i.name ?? i.sessionId].join(' ')).sort(), listed(again).sort());
+  assert.ok(done.result.freed > 0);
+  // Gone: the build of the main checkout and of a worktree that stays, the worktrees and branches that were merged.
+  const gone = [path.join(fx.repo, 'node_modules'), path.join(fx.repo, 'dist'), path.join(fx.where.open, 'node_modules'), fx.where.merged, fx.where.sess];
+  assert.deepEqual(gone.filter((p) => fs.existsSync(p)), []);
+  assert.deepEqual(['disk:' + fx.repo, 'disk:' + fx.where.open].map((key) => peek(db, key)), [null, null]);
+  db.close();
+  // Left alone: what git does not ignore, a user's file, the work of a worktree that stays, the branches that are not merged.
+  assert.deepEqual([fs.existsSync(path.join(fx.repo, 'build', 'old.txt')), fs.readFileSync(path.join(fx.repo, 'notes.txt'), 'utf8'),
+    fs.readFileSync(path.join(fx.where.dirty, 'changed.txt'), 'utf8'), git(fx.repo, 'status', '--porcelain')], [true, 'mine\n', 'changed\n', status]);
+  assert.deepEqual(git(fx.repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter((b) => /merged|sess|release\/acme-old/.test(b)), []);
+  assert.equal(git(fx.repo, 'ls-remote', 'origin', 'refs/heads/feat/merged'), '');
+  assert.ok(git(fx.repo, 'ls-remote', 'origin', 'refs/heads/feat/open').includes('refs/heads/feat/open'));
 });
