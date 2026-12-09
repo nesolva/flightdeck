@@ -1,17 +1,20 @@
 // What the routes do. Reads come from the index and the caches; the writes are snoozes, pins and closing a task. One
-// request goes to the Claude app, to open a session, and one to Flightdeck.app, to show a screen.
+// request goes to the Claude app, to open a session or to start a step in a new one, and one to Flightdeck.app, to show
+// a screen.
 import { find } from '../cli/_find.mjs';
 import { planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { projectRepos } from '../collect/project-view.mjs';
-import { collectSignals } from '../collect/signals.mjs';
+import { collectSignals, repoRows } from '../collect/signals.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
+import { nextStep, shipCommand } from '../index/next-step.mjs';
 import { isArchived } from '../index/sessions.mjs';
 import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
 import { createAsks, questionsOf } from './asks.mjs';
 import { canOpen, openInApp, taskSession } from './open-session.mjs';
 import { HttpError } from './server.mjs';
 import { repoView } from './repo-view.mjs';
+import { mainCheckoutOf, openShip } from './ship.mjs';
 import { createSnapshot } from './snapshot.mjs';
 import { boardView, publicSession, resolveId, roadmapView, sessionId, targetId, taskView } from './views.mjs';
 
@@ -204,6 +207,28 @@ export function createApi({
         throw new HttpError(502, 'could not open the Claude app');
       }
       return { ok: true, id: body.id };
+    },
+    // { roadmap, step }: opens a new Claude session in the roadmap's main checkout with the command of the step typed,
+    // not sent. The request only chooses: the step is worked out again now, and the command and the folder come from
+    // the index. Not idempotent: two requests open two sessions.
+    async ship(body) {
+      if (typeof body.roadmap !== 'string' || typeof body.step !== 'string') throw new HttpError(400, 'roadmap and step are texts');
+      const data = await read({ fresh: true });
+      const { roadmap } = found(body.roadmap, data, 'roadmap');
+      const next = nextStep(roadmap, { sessions: data.signals.sessions });
+      if (next?.step !== body.step) throw new HttpError(409, 'the next step is not that one');
+      const command = shipCommand(next.step, roadmap.path);
+      const folder = mainCheckoutOf(repoRows(db), roadmap);
+      if (!command) throw new HttpError(409, 'there is no command for this step');
+      if (!folder) throw new HttpError(409, 'the main checkout of this roadmap is not known');
+      const code = await openShip(command, folder, openSession);
+      if (code !== 0) {
+        // The id, the step and the code only: what `open` prints holds the link.
+        log(`server: ship ${body.roadmap} ${next.step} failed (${code ?? 'no exit code'})`);
+        throw new HttpError(502, 'could not open the Claude app');
+      }
+      log(`server: ship ${body.roadmap} ${next.step} opened`);
+      return { ok: true, step: next.step };
     },
     // { task } or { roadmap }, or neither for the board. Ids as the app routes by them, never an address.
     async show(body) {
