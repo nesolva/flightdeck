@@ -857,7 +857,9 @@ test('sweep by CLI: usage errors exit 2 and touch nothing; a repo that is not th
   assert.equal(standing(fx), before);
 
   const unknown = await sweepCli(fx, '--sweep', 'acme-nowhere');
-  assert.deepEqual([unknown.code, unknown.out, unknown.err.trim().split('\n').length], [3, '', 1]);
+  // The line about the repo, once. The index may warn on stderr too (localci missing on a machine without it): that is the host's.
+  assert.deepEqual([unknown.code, unknown.out, unknown.err.split('\n').filter((line) => line.includes('acme-nowhere'))],
+    [3, '', ['fdeck: no repo "acme-nowhere" in the index']]);
   // A task or a branch given the old way is unchanged by all this.
   assert.equal((await sweepCli(fx, 'feat/merged', '--repo', 'acme-sweep', '--dry-run')).code, 0);
   assert.equal(standing(fx), before);
