@@ -802,3 +802,37 @@ test('a change in what gh last said of a release pull request reaches the page',
   await edit("UPDATE cache SET last_value = replace(last_value, 'PR 9', 'PR 9 renamed') WHERE key LIKE 'gh:%'");
   assert.equal(await reread(), first + 1);
 });
+
+test('POST /api/close names a repo to sweep or a task, never both, and a sweep run needs the plan of its dry run', async () => {
+  const ws = await workspace();
+  const { server } = await serving(ws);
+  const id = await taskId(server);
+  const send = async (body) => {
+    const answer = await request(server.port, { method: 'POST', target: '/api/close', headers: good(server), body });
+    return { status: answer.status, body: JSON.parse(answer.text) };
+  };
+
+  for (const body of [
+    { repo: 'acme-api', id, dryRun: true }, { dryRun: true }, { repo: '', dryRun: true }, { repo: 5, dryRun: true },
+    { repo: 'acme-api' }, { repo: 'acme-api', dryRun: false }, { repo: 'acme-api', dryRun: false, plan: 7 },
+  ]) assert.equal((await send(body)).status, 400, JSON.stringify(body));
+  assert.equal((await send({ repo: 'acme-nowhere', dryRun: true })).status, 404);
+
+  // The plan of the repo comes back with the fingerprint a run is given; a fingerprint that is not it runs nothing.
+  const dry = await send({ repo: 'acme-api', dryRun: true });
+  assert.deepEqual([dry.status, dry.body.dryRun, dry.body.plan.label, typeof dry.body.plan.fingerprint], [200, true, 'acme-api', 'string']);
+  const stale = await send({ repo: 'acme-api', dryRun: false, plan: 'not-the-fingerprint' });
+  assert.deepEqual([stale.status, stale.body.changed, stale.body.result], [200, true, undefined]);
+});
+
+test('POST /api/close sweep of a repo name that two repos share is a 409 and plans nothing', async () => {
+  const ws = await workspace();
+  const twin = path.join(ws.base, 'projects', 'other', 'acme-api');
+  write(path.join(twin, '.git', 'config'), '[remote "origin"]\n\turl = https://github.com/globex/acme-api.git\n');
+  write(path.join(twin, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  assert.equal(await main(['reindex'], { env: ws.env, cwd: ws.base, stdout: { write() {} }, stderr: { write() {} } }), 0);
+  const { server } = await serving(ws);
+  const answer = await request(server.port, { method: 'POST', target: '/api/close', headers: good(server), body: { repo: 'acme-api', dryRun: true } });
+  assert.equal(answer.status, 409);
+  assert.equal(JSON.parse(answer.text).plan, undefined);
+});

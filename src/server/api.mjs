@@ -2,6 +2,7 @@
 // request goes to the Claude app, to open a session or to start a step in a new one, and one to Flightdeck.app, to show
 // a screen.
 import { find } from '../cli/_find.mjs';
+import { reposNamed } from '../cli/close.mjs';
 import { planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { projectRepos } from '../collect/project-view.mjs';
@@ -175,15 +176,26 @@ export function createApi({
       });
       return { ok: true, id: body.id, mode: body.mode, until };
     },
-    // { id, dryRun, plan }: a dry run returns the plan; a run needs that plan's fingerprint, and when the plan worked
-    // out now differs it runs nothing and returns `changed` with the new plan, for the user to look at again.
+    // { id, dryRun, plan } closes a task; { repo, dryRun, plan } sweeps a whole repo (its folder name). A dry run returns
+    // the plan; a run needs that plan's fingerprint, and when the plan worked out now differs it runs nothing and
+    // returns `changed` with the new plan, for the user to look at again.
     async close(body) {
-      if (typeof body.id !== 'string') throw new HttpError(400, 'id is required');
+      const sweep = body.repo !== undefined;
+      if ((body.id !== undefined) === sweep) throw new HttpError(400, 'send an id or a repo, one of the two');
+      if (sweep ? typeof body.repo !== 'string' || !body.repo : typeof body.id !== 'string') throw new HttpError(400, `${sweep ? 'repo' : 'id'} is required`);
       if (typeof body.dryRun !== 'boolean') throw new HttpError(400, 'dryRun is true or false');
       if (!body.dryRun && typeof body.plan !== 'string') throw new HttpError(400, 'plan is the fingerprint of the dry run');
       const data = await read({ fresh: true });
-      const { roadmap, task } = taskNamed(body.id, data);
-      const target = { label: `${roadmap.ref}:${task.tid}`, roadmap, task };
+      let target;
+      if (sweep) {
+        const named = reposNamed(repoRows(db), body.repo);
+        if (!named.length) throw new HttpError(404, 'not found');
+        if (named.length > 1) throw new HttpError(409, 'that name is shared by more than one repo');
+        target = { label: body.repo, identity: named[0].identity, sweep: true };
+      } else {
+        const { roadmap, task } = taskNamed(body.id, data);
+        target = { label: `${roadmap.ref}:${task.tid}`, roadmap, task };
+      }
       const context = { db, config: config(), signals: data.signals, env, now: now(), log };
       if (body.dryRun) return { dryRun: true, changed: false, plan: await planClose(target, context) };
       const outcome = await closeTarget(target, context, { expect: body.plan });
