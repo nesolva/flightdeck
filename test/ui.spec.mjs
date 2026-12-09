@@ -449,7 +449,7 @@ test.describe('older board', () => {
     await shop?.stop();
   });
 
-  const NEWER = new Set(['questions', 'openable', 'conflict', 'stalePulls', 'staleReleasePulls']);
+  const NEWER = new Set(['questions', 'openable', 'conflict', 'stalePulls', 'staleReleasePulls', 'next']);
   const aged = (value) => {
     if (Array.isArray(value)) return value.map(aged);
     if (value === null || typeof value !== 'object') return value;
@@ -475,6 +475,9 @@ test.describe('older board', () => {
     await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Preguntas abiertas' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
+    // A server with no `next` draws the card as it did: no button, no line about the step.
+    await expect(page.locator('a.card', { hasText: 'Gift shop' })).toBeVisible();
+    await expect(page.locator('.btn.step')).toHaveCount(0);
     await expect(needsRow(page, 'Which breakpoint wins?').getByRole('link', { name: 'Ver roadmap' })).toBeVisible();
     await expect(needsRow(page, 'PR #5: falla build').getByRole('link', { name: 'Ver PR' })).toBeVisible();
 
@@ -483,12 +486,160 @@ test.describe('older board', () => {
     await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.trow')).toHaveCount(5);
+    await expect(page.locator('.btn.step, .why')).toHaveCount(0);
     await expect(page.locator('.conflict, .stale')).toHaveCount(0);
 
     expect(rewritten.some((p) => p.startsWith('/api/roadmaps/'))).toBe(true);
     expect(rewritten.some((p) => p.startsWith('/api/tasks/'))).toBe(true);
     expect(errors).toEqual([]);
     expect(shop.opens).toEqual([]);
+  });
+});
+
+// The server's `next` (C43) for the Gift shop roadmap, rewritten into the board and its detail; `/api/ship` is answered here.
+test.describe('next step', () => {
+  test.use({ serviceWorkers: 'block' });
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  const SHOP = 'Gift shop';
+  async function serve(page, { next, ship = { status: 200, body: { ok: true } }, hold = null }) {
+    const seen = { ship: [], board: 0 };
+    const withNext = (card) => (card?.title === SHOP ? { ...card, next } : card);
+    await page.route('**/api/board', async (route) => {
+      seen.board += 1;
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...body, cards: body.cards.map(withNext) } });
+    });
+    await page.route('**/api/roadmaps/*', async (route) => {
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: withNext(body) });
+    });
+    await page.route('**/api/ship', async (route) => {
+      seen.ship.push(route.request().postDataJSON());
+      await hold;
+      await route.fulfill({ status: ship.status, json: ship.body });
+    });
+    return seen;
+  }
+  const card = (page) => page.locator('a.card', { hasText: SHOP });
+  const openShop = async (page) => {
+    await card(page).click();
+    await expect(page.getByRole('heading', { level: 1, name: SHOP })).toBeVisible();
+  };
+
+  test('the card and the screen say the step; one click is one POST and a notice, and the card does not open', async ({ page }) => {
+    let release;
+    const hold = new Promise((resolve) => (release = resolve));
+    const seen = await serve(page, { next: { step: 'dispatch', tasks: ['T-02', 'T-03'], why: null }, hold });
+    await page.goto(shop.url);
+    const button = card(page).getByRole('button', { name: 'Despachar T-02, T-03' });
+    await button.click();
+    // While it answers the button keeps the focus and takes no second click; the card stays where it is.
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await expect(button).toBeFocused();
+    await button.dispatchEvent('click');
+    release();
+    await expect(page.locator('.notice')).toHaveText('Quedó escrito en Claude: revisalo y envialo');
+    expect(seen.ship).toEqual([{ roadmap: expect.stringMatching(/^[0-9a-f]{16}$/), step: 'dispatch' }]);
+    await expect(page).toHaveURL(shop.url);
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+
+    // The same step on the roadmap's own screen; the card carries no line about why or the like.
+    await openShop(page);
+    await expect(page.locator('.rhead').getByRole('button', { name: 'Despachar T-02, T-03' })).toBeVisible();
+    await expect(page.locator('.why')).toHaveCount(0);
+  });
+
+  test('integrate, release and more than three tasks are worded as the contract says', async ({ page }) => {
+    const next = { step: 'integrate', tasks: ['T-02'], why: null };
+    await serve(page, { next });
+    await page.goto(shop.url);
+    await expect(card(page).getByRole('button', { name: 'Integrar T-02', exact: true })).toBeVisible();
+    for (const [change, words] of [
+      [{ step: 'dispatch', tasks: ['T-01', 'T-02', 'T-03', 'T-04', 'T-05'] }, 'Despachar 5 tareas'],
+      [{ step: 'integrate', tasks: ['T-01', 'T-02', 'T-03', 'T-04'] }, 'Integrar 4 tareas'],
+      [{ step: 'release', tasks: [] }, 'Publicar la release'],
+    ]) {
+      Object.assign(next, change);
+      await page.reload();
+      await expect(card(page).getByRole('button', { name: words, exact: true })).toBeVisible();
+    }
+  });
+
+  test('a 409 says the step changed and asks for the board again; a 502 says it failed and the button stays', async ({ page }) => {
+    const seen = await serve(page, { next: { step: 'integrate', tasks: ['T-02'], why: null }, ship: { status: 409, body: {} } });
+    await page.goto(shop.url);
+    const button = card(page).getByRole('button', { name: 'Integrar T-02' });
+    await expect(button).toBeVisible();
+    const before = seen.board;
+    await button.click();
+    await expect(page.locator('.notice')).toHaveText('El paso cambió');
+    await expect.poll(() => seen.board).toBeGreaterThan(before);
+
+    await page.unroute('**/api/ship');
+    await page.route('**/api/ship', (route) => route.fulfill({ status: 502, json: {} }));
+    await button.click();
+    await expect(page.locator('.notice.fail')).toHaveText(/No se pudo escribir el paso en Claude/);
+    await expect(button).toBeVisible();
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('with a reason and no step the screen says why, with no button; the card says nothing', async ({ page }) => {
+    const WHY = {
+      'plan-not-local': 'Plan en git: el paso no se calcula',
+      'pulls-unknown': 'PR sin leer: paso desconocido',
+      'ship-running': 'Ya hay una sesión de gutix:ship en este paso',
+      path: 'La ruta del plan tiene caracteres que no se pueden escribir',
+    };
+    const next = { step: null, tasks: [], why: 'plan-not-local' };
+    await serve(page, { next });
+    await page.goto(shop.url);
+    for (const [why, words] of Object.entries(WHY)) {
+      next.why = why;
+      await page.goto(shop.url);
+      await expect(card(page)).toBeVisible();
+      await expect(card(page).locator('.btn.step, .why')).toHaveCount(0);
+      await expect(card(page)).not.toContainText(words);
+      await openShop(page);
+      await expect(page.locator('.rhead .why')).toHaveText(words);
+      await expect(page.getByRole('button', { name: /Despachar|Integrar|Publicar/ })).toHaveCount(0);
+    }
+  });
+
+  test('the count and the list of what waits for you are the same with and without a step', async ({ page }) => {
+    const waiting = async () => {
+      await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
+      return page.locator('section', { has: page.getByRole('heading', { name: /Te esperan/ }) }).first().innerText();
+    };
+    await serve(page, { next: null });
+    await page.goto(shop.url);
+    const without = await waiting();
+    await expect(page.locator('.btn.step')).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await serve(page, { next: { step: 'dispatch', tasks: ['T-02'], why: null } });
+    await page.reload();
+    await expect(page.locator('.btn.step')).toHaveCount(1);
+    expect(await waiting()).toBe(without);
+  });
+
+  test('the keyboard reaches the button and Enter is one POST, with no trip to the roadmap', async ({ page }) => {
+    const seen = await serve(page, { next: { step: 'dispatch', tasks: ['T-02'], why: null } });
+    await page.goto(shop.url);
+    const button = card(page).getByRole('button', { name: 'Despachar T-02' });
+    await expect(button).toBeVisible();
+    await page.keyboard.press('Tab');
+    for (let at = 0; at < 40 && !(await button.evaluate((node) => node === document.activeElement)); at += 1) await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.notice')).toHaveText('Quedó escrito en Claude: revisalo y envialo');
+    expect(seen.ship).toHaveLength(1);
+    await expect(page).toHaveURL(shop.url);
   });
 });
 

@@ -30,6 +30,7 @@ const state = {
   allNeeds: false,
   // Ids whose session is being asked for: their button takes no more clicks until the answer.
   opening: new Set(),
+  shipping: new Set(),
 };
 
 // ---- the parts that live across renders: the title bar and its controls ----
@@ -198,6 +199,28 @@ async function openSession(id) {
   }
 }
 
+// The next step of a plan kept locally. The server only asks the Claude app for a new session with the command typed: the
+// user sends it, so the words say it was written and not that it ran. A 409 is a step that moved on: the board is read again.
+async function shipStep(id, step) {
+  if (state.shipping.has(id)) return;
+  state.shipping.add(id);
+  render();
+  try {
+    await postJson('/api/ship', { roadmap: id, step });
+    tell('Quedó escrito en Claude: revisalo y envialo');
+  } catch (error) {
+    if (error.status === 409) {
+      tell('El paso cambió');
+      refresh();
+    } else {
+      tell('No se pudo escribir el paso en Claude. Probá de nuevo.', { failed: true });
+    }
+  } finally {
+    state.shipping.delete(id);
+    render();
+  }
+}
+
 // `info`: { session, where, group, seed, keys } (screens.js `answerInfo`).
 function answerSession(info) {
   closeMenu({ restore: false });
@@ -341,6 +364,8 @@ const view = () => ({
   answerSession,
   opening: state.opening,
   openSession,
+  shipping: state.shipping,
+  shipStep,
   snoozeMenu: (button, target) => {
     const box = button.getBoundingClientRect();
     openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: 'Posponer' });
@@ -426,7 +451,7 @@ function render() {
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
   // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
   const signature = JSON.stringify([location.hash, r.kind === 'settings' ? settingsStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
-    [...state.hidden], [...state.opening], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
+    [...state.hidden], [...state.opening], [...state.shipping], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
   const started = performance.now();
