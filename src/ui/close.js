@@ -31,7 +31,7 @@ const KEPT = {
   'closed-pr': 'su PR se cerró sin mergear',
 };
 const KINDS = { worktree: 'Worktree', branch: 'Rama', remote: 'Remota', session: 'Sesión', build: 'Compilación' };
-const GROUPS = { worktree: 'Worktrees', branch: 'Ramas', remote: 'Ramas remotas', session: 'Sesiones' };
+const GROUPS = { worktree: 'Worktrees', branch: 'Ramas', remote: 'Ramas remotas', session: 'Sesiones', build: 'Compilaciones' };
 // A sweep can keep dozens of things: the first few are shown, then how many more.
 const KEPT_SHOWN = 5;
 const DONE_WORDS = { worktree: 'borrado', branch: 'borrada', remote: 'borrada', session: 'oculta del tablero', build: 'borrada' };
@@ -54,16 +54,17 @@ function named(item) {
 function goneRow(item, { grouped = false } = {}) {
   const pr = item.pr ? ` · PR #${item.pr.number} ${item.pr.state === 'MERGED' ? 'mergeado' : 'cerrado'}` : '';
   const also = item.ignored?.length ? ` · también ${item.ignored.slice(0, 3).join(', ')}${item.ignored.length > 3 ? '…' : ''}` : '';
-  const detail = item.kind === 'session' ? ', se oculta del tablero' : item.kind === 'branch' && !item.pr ? ' · mergeada' : item.kind === 'worktree' ? also : pr;
+  const detail = item.kind === 'build' ? ` · en ${base(item.worktree ?? item.path)} · ${size(item.bytes ?? 0)}` : item.kind === 'session' ? ', se oculta del tablero' : item.kind === 'branch' && !item.pr ? ' · mergeada' : item.kind === 'worktree' ? also : pr;
   if (grouped) return el('div.g.one', el('span', named(item), el('span.muted', detail)));
   return el('div.g', el('span.kind', KINDS[item.kind]), el('span', named(item), el('span.muted', detail)));
 }
 
 const keptRow = (item) => el('div.g.keep', el('span.kind', 'Se queda'), el('span', named(item), ` · ${KEPT[item.reason] ?? item.why}`));
 
-// A sweep: what goes, grouped by kind (the build is in the bar above), then what stays with its reason, bounded.
+// A sweep: what goes, grouped by kind (build folders last, each with where it is), then what stays with its reason,
+// bounded. In a sweep the build is most of what goes, also from checkouts that stay, so each folder has its row.
 function sweepRows(items, kept) {
-  const kinds = [...new Set(items.filter((i) => i.kind !== 'build').map((i) => i.kind))];
+  const kinds = [...new Set(items.map((i) => i.kind))].sort((a, b) => (a === 'build') - (b === 'build'));
   const groups = kinds.map((kind) => {
     const rows = items.filter((i) => i.kind === kind);
     return [el('h3.gh', GROUPS[kind] ?? KINDS[kind], el('span.n', String(rows.length))), ...rows.map((item) => goneRow(item, { grouped: true }))];

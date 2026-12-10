@@ -243,8 +243,10 @@ test.describe('repo sweep', () => {
     await expect(d.getByRole('heading', { name: 'Limpiar acme-pay' })).toBeVisible();
     await expect(d.locator('.free')).toHaveText(/1,5\s*GB/);
     await expect(d.getByText('node_modules 1 GB')).toBeVisible();
-    for (const group of ['Worktrees1', 'Ramas2', 'Ramas remotas1', 'Se quedan8']) await expect(d.locator('.gh', { hasText: group })).toHaveText(group);
+    for (const group of ['Worktrees1', 'Ramas2', 'Ramas remotas1', 'Compilaciones1', 'Se quedan8']) await expect(d.locator('.gh', { hasText: group })).toHaveText(group);
     await expect(d.getByText('feat/receipt-pdf', { exact: true }).first()).toBeVisible();
+    // Each build folder that goes says where it is, the main checkout's too.
+    await expect(d.locator('.g', { hasText: 'node_modules' })).toHaveText(/node_modules · en acme-pay · 1,0 GB|node_modules · en acme-pay · 1 GB/);
     for (const why of ['es la rama principal', 'hay una sesión abierta ahí', 'no tiene rama', 'su PR se cerró sin mergear', 'no está mergeada']) {
       await expect(d.getByText(why, { exact: false })).toBeVisible();
     }
