@@ -170,6 +170,28 @@ row, or pressing Enter on it, still opens the detail.
 - Flightdeck can only ask, so it doesn't say that the session opened. If the request fails, it says so.
 - It uses a link that the Claude app doesn't document, so an update of that app may stop it from working.
 
+## The next step of a roadmap
+
+A roadmap card, and the roadmap's own screen, can show one secondary button with what `gutix:ship` would do next, such as
+**Despachar T-02, T-03**, **Integrar T-02** or **Publicar la release**. It is for a roadmap whose plan is local, a
+line `Plan: local` in the roadmap file.
+
+- Clicking it opens a new session in the Claude app, in the repo's main checkout, with the command already written in
+  the box: `/gutix:ship dispatch <path to the roadmap>`. **Flightdeck never sends it.** You read it, change it if you want,
+  and press Enter.
+- A roadmap whose plan is in git has no button, and its screen has a quiet line that says why. So does one where the
+  step cannot be known, for example when `gh` does not answer, or a `gutix:ship` session of that step is already
+  running.
+- The step is not something waiting on you: it is not in **Te esperan**, in the menu-bar number or in a notification.
+- If the step changed since you looked, the app says so and refreshes. Like **Abrir sesión**, it uses a link that the
+  Claude app does not document, so an update of that app may stop it from working.
+
+In the terminal, `fdeck show <roadmap>` prints the same step in a line before the rows:
+
+```
+next: dispatch T-02, T-03 · /gutix:ship dispatch <path>
+```
+
 ## Answer Claude's questions
 
 When Claude Code stops to ask you a question with options, the board's row for that session has **Responder** next to
@@ -281,7 +303,8 @@ since; with `--merged`, a task whose plan changes during the run is skipped, the
 
 The guards, in short:
 
-- It only touches repos and worktrees under your `roots`, and never a main checkout.
+- It only touches repos and worktrees under your `roots`, and never a main checkout (**Limpiar repo…**, below, is the one
+  that removes build output there).
 - It keeps a worktree that has uncommitted changes, commits that exist nowhere else, or an agent working in it.
 - It keeps a worktree whose branch has no commits of its own yet, one that holds an ignored git repo, one that is
   locked, one with another worktree inside it, and the branch a release merges into.
@@ -295,6 +318,22 @@ Anything it keeps is listed with the reason. **Other ignored files inside a remo
 Flightdeck cannot archive a chat in the Claude or Cursor apps. It hides the session from its own board, and the
 session comes back if it becomes active again. `fdeck closed` lists hidden Claude sessions that the Claude app has
 not archived.
+
+## Clean up a whole repo
+
+**Limpiar repo…** on a repo's screen lists everything finished in that repo at once, and removes it when you confirm. In
+the terminal it is `fdeck close --sweep <repo>`, with the repo's folder name as the board shows it.
+
+- **It removes:** the build output that git ignores (the folders in `buildDirs`), in every checkout of the repo, the main
+  one included; worktrees whose work is merged; and local and `origin` branches whose work is merged.
+- **It never removes:** a main checkout, a branch that is checked out or that a release or an open task still merges into,
+  a worktree with uncommitted changes or commits that exist nowhere else, a branch with no commits of its own yet, a
+  branch whose pull request was closed unmerged (it is listed, not deleted), or anything with a session open in it. A
+  checkout that stays keeps everything except its build output.
+- The app shows the list first, and what stays with the reason, then asks you to slide **Deslizá para limpiar**. In
+  the terminal, without `--yes` the command only lists and ends with a fingerprint; `fdeck close --sweep <repo> --yes
+  --fingerprint <value>` removes exactly that list, and nothing, with exit 1, if the repo changed since.
+- It has nothing to remove? The dialog says so and offers no confirmation.
 
 ## What the hooks store
 

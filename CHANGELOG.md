@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.7.0
+
+The next step of a roadmap, and cleaning up a whole repo. You don't need to run `fdeck install` again. Agents: copy the
+skill again after upgrading.
+
+- **Next step.** For a roadmap whose plan is local (`Plan: local`), Flightdeck says what `gutix:ship` would do next:
+  `integrate`, `dispatch` or `release`. `fdeck show <roadmap>` prints a line `next: dispatch T-02, T-03 · /gutix:ship
+  dispatch <path>` before the rows, and `fdeck roadmaps --json` and `fdeck show --json` carry `next`. When there is no
+  step, `next` says why: `plan-not-local`, `pulls-unknown`, `ship-running` or `path`. `null` means nothing to do, or
+  nothing to say.
+- **The app** shows a button with that step on the roadmap's card and on its screen («Despachar T-02, T-03»). It opens
+  a new session in the Claude app with the command written and **not sent**: you send it. A roadmap whose plan is in git
+  has no button, and its screen says why. The step is not counted as waiting and does not notify.
+- **`fdeck close --sweep <repo>`** cleans up a whole repo in one go: the build output that git ignores in every checkout,
+  the worktrees whose work is merged, and its local and `origin` branches. Without `--yes` it lists and ends with a
+  fingerprint; `--yes --fingerprint <value>` runs only that list. The app has the same as **Limpiar repo…** on a repo's
+  screen.
+- **Rule change in cleanup.** Cleaning up used to never touch a main checkout. `fdeck close --sweep` and **Limpiar repo…**
+  now remove the **build output that git ignores** (the folders in `buildDirs`) from a main checkout and from a worktree
+  that stays, and only when no session is open there. Nothing else in a checkout that stays is touched, and closing a task
+  (`fdeck close <task-id>`, `--merged`) is unchanged.
+- **Changed output: `fdeck branches --forgotten`** now lists only repos that have a roadmap or belong to a project you
+  configured. `--every-repo` lists the rest, as before. When rows are left out, the last line says how many and shows
+  the command. It exits 3 when it lists nothing.
+- Nothing else changes. `fdeck roadmaps` in text, `fdeck stale --json`, `fdeck --json` and `fdeck project show --json`
+  have no `next`.
+
 ## 0.6.1
 
 A finished plan no longer shows as in flight because its last rows were never edited. You don't need to run

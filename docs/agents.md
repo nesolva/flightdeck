@@ -64,12 +64,13 @@ acme-docs/plan:T-02  todo  Search box
 | `fdeck waiting [--focus]` | only what is waiting on you |
 | `fdeck waiting --questions` | the open questions of unfinished roadmaps, apart from what is waiting |
 | `fdeck roadmaps` | every roadmap with its state |
-| `fdeck show <roadmap or task>` | one roadmap or task; `--json` is never shortened |
+| `fdeck show <roadmap or task>` | one roadmap or task, with the roadmap's `next:` step; `--json` is never shortened |
 | `fdeck sessions` | sessions with state, age and linked task |
 | `fdeck stale [--days N]` | unfinished roadmaps with no recent change |
-| `fdeck branches --forgotten` | merged or abandoned branches |
+| `fdeck branches --forgotten [--every-repo]` | merged or abandoned branches, in repos with a roadmap or in a configured project; `--every-repo` adds the other repos |
 | `fdeck disk` | worktrees and build output by size |
 | `fdeck close <task> --dry-run` | what closing would remove and keep |
+| `fdeck close --sweep <repo>` | what finishing a whole repo would remove and keep: a dry run that ends with a fingerprint; removes only with `--yes --fingerprint <fp>` |
 | `fdeck closed` | hidden Claude sessions the app has not archived, for an agent to archive with its own tool |
 | `fdeck snooze`, `snoozed`, `unsnooze`, `pin` | set items aside, or focus on them |
 | `fdeck project show <name>` | one project: its repos' git state, open pull requests, review requests and abandoned pull requests |
@@ -162,6 +163,76 @@ was indexed, `fdeck show` (a roadmap or a task) writes one line to stderr that s
 `--json` and the exit code are the same as without it: what is printed is still what the index holds. A roadmap that
 could not be read when indexed already shows as unparsed, and gets no such line. `LOG.md` and other files are not looked
 at, and neither is a task file that did not exist when the roadmap was indexed.
+
+## The next step: `next`
+
+For a roadmap whose plan is local (`Plan: local`), `next` says what `gutix:ship` would do now. It is in the roadmap object
+of `fdeck roadmaps --json` and `fdeck show <roadmap> --json` (not in `fdeck stale --json`, `fdeck --json` or `fdeck project
+show --json`), and as a line of `fdeck show <roadmap>`, before the rows and outside their ten lines:
+
+```
+acme-api/checkout  unknown  Checkout
+0/3 merged, 0 in progress · project acme-api
+next: dispatch T-02, T-03 · /gutix:ship dispatch /path/to/acme-api/docs/features/checkout/ROADMAP.md
+  T-01   integrated  Cart
+```
+
+```json
+"next":{"step":"dispatch","tasks":["T-02","T-03"],"why":null,"command":"/gutix:ship dispatch /path/to/acme-api/docs/features/checkout/ROADMAP.md"}
+```
+
+- `step` is `integrate` (a row has an open pull request with green checks), `dispatch` (rows that can start), or `release`
+  (every row is integrated, closed or parked). `tasks` lists the rows in roadmap order, none for `release`. `command` is the
+  line to paste.
+- No step: `step` and `command` are `null`, `tasks` is empty and `why` says why, in the text line `next: none (<reason>)`:
+  `plan-not-local` (`the plan is not local`), `pulls-unknown` (`gh did not answer, so the pull requests are unknown`),
+  `ship-running` (`a gutix:ship session of this step is running`) or `path` (`the roadmap path has a control character`).
+- `next` is `null`, and the text has no line, when the roadmap is `done`, `replaced`, has no table that can be read, or has
+  nothing to do.
+- **A `why` is unknown, never "no step".** `plan-not-local` and `pulls-unknown` do not say there is nothing to do: the plan
+  is somewhere Flightdeck does not read, or `gh` could not be read. Only `null` means nothing to do. `fdeck roadmaps` in text
+  does not show it.
+- It reads the board and runs nothing. The app's button writes the command in a new Claude session without sending it; an
+  agent does not run `/gutix:ship` on its own because `next` says so.
+
+## Finishing a whole repo with `fdeck close --sweep`
+
+`fdeck close --sweep <repo>` is `fdeck close` for everything finished in one repo, named as the board shows it (its folder
+name). Candidates: the build output that git ignores (`buildDirs`) in every checkout, the main one included, and the
+worktrees, local branches and `origin` branches whose work is merged. Two repos with that folder name: exit 2, both listed.
+
+```
+close acme-api (dry run): 4 to remove, 1 kept, 316 KB
+  build     /path/to/acme-api/node_modules  196 KB
+  build     /path/to/acme-api-cart/node_modules  100 KB
+  worktree  /path/to/acme-api-cart  20 KB
+  branch    acme-api feat-cart  merged
+  keep      branch acme-api main: the default branch
+fingerprint 70573e4965f871014bdb077118350d10
+```
+
+- It never runs without a fingerprint. `--yes` without `--fingerprint` is usage (exit 2), and so is `--sweep` with a task, a
+  branch, `--merged` or `--repo`. `--yes --fingerprint <fp>` runs only the list that dry run ended with: if the plan
+  worked out now differs, it removes nothing and exits 1.
+- A branch goes only when its work is in the default branch or a merged pull request holds its tip. If `gh` did not answer,
+  no branch that is not in the default branch goes, and no remote one. A closed pull request, an open session in the
+  checkout, a branch a release or an open task still merges into, and a branch with no commits of its own are listed under
+  `keep` with the reason.
+- `--json` prints the lines of `fdeck close` with `task: null` and `repo`. Exit 0 done, 1 a step failed, 2 usage, 3 nothing
+  to remove, as in `fdeck close`.
+
+## `fdeck branches --forgotten` and which repos it lists
+
+By default it lists only repos that have a roadmap in the index or are in a project of `config.json`; `--every-repo` lists
+all of them. This changes the output of 0.6: a repo with neither is no longer in the default list. When rows are left out,
+the last line of the text says how many and the command that shows them; `--json` prints only branch objects. It exits 3 when
+it lists nothing (that line still prints).
+
+```
+merged                  acme-api  feat-cart  +worktree
+merged                  globex-web  old-web
+… 1 more in repos with no roadmap or project: fdeck branches --forgotten --every-repo
+```
 
 ## Gates and child sessions in `fdeck waiting`
 
@@ -365,3 +436,8 @@ and `fdeck config set`: a `fdeck reindex` suggestion is yours to accept. Before 
 ask. It passes `--fingerprint` with the value the dry run ended with, so that what the command removes is what you
 approved: if anything changed in between it removes nothing and exits 1 (with `--merged`, a task that changed during the
 run is skipped and the rest go on). It never runs `fdeck hook`.
+
+It reads `next` and lists a sweep (`fdeck close --sweep <repo>` without `--yes`) on its own. Before `fdeck close --sweep
+<repo> --yes` it shows you the whole list, `--all` included, and waits for your yes, and it passes the `--fingerprint` of
+that same dry run. It does not run `/gutix:ship` because `next` names a step: starting one is yours to do, as the app's
+button does, by pressing Enter on a command it only wrote.
