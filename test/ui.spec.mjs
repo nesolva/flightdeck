@@ -2,7 +2,7 @@
 // It runs the real daemon and server (test/ui/fixtures.mjs), so the page, its token and the API are the real ones.
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { ASKED_SESSION, QUESTIONS, startFixtureBoard } from './ui/fixtures.mjs';
+import { ASKED_SESSION, QUESTIONS, emptySweepPlan, startFixtureBoard, sweepPlan, sweepResult } from './ui/fixtures.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -201,6 +201,136 @@ test('closing with the keyboard, from a finished row\'s menu', async ({ page }) 
   expect(fs.existsSync(board.worktrees['T-13'])).toBe(true);
   await page.keyboard.press('ArrowRight');
   await expectClosed(page, 'T-13');
+});
+
+// «Limpiar repo…» (T-21): the same dialog and slider, over a whole repo. The server's answers are synthetic: a sweep
+// test never deletes anything, and the bodies the app sends are what is checked.
+test.describe('repo sweep', () => {
+  test.use({ serviceWorkers: 'block' });
+  const sweepSlider = (page) => page.getByRole('slider', { name: 'Deslizá para limpiar el repo' });
+  const sweepButton = (page) => page.getByRole('button', { name: 'Limpiar repo…' });
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  // `answers`, one per POST in order: { json }, { status }, 'abort', or { hold, json } to answer once `hold` resolves.
+  async function serve(page, answers) {
+    const seen = { bodies: [], repoReads: 0, ran: false };
+    // Once a sweep ran, the repo reads one branch more than before, so the screen is rebuilt as after a real one.
+    await page.route('**/api/repos/acme-pay', async (route) => {
+      seen.repoReads += 1;
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: seen.ran ? { ...body, more: (body.more ?? 0) + 1 } : body });
+    });
+    await page.route('**/api/close', async (route) => {
+      const sent = route.request().postDataJSON();
+      seen.bodies.push(sent);
+      const answer = answers.shift();
+      if (answer === 'abort') return route.abort('failed');
+      await answer.hold;
+      if (sent.dryRun === false && !answer.json?.changed) seen.ran = true;
+      await route.fulfill({ status: answer.status ?? 200, json: answer.json ?? {} });
+    });
+    await page.goto(`${board.url}#/repo/acme-pay`);
+    await expect(sweepButton(page)).toBeVisible();
+    return seen;
+  }
+  const dryRun = (plan) => ({ json: { dryRun: true, changed: false, plan } });
+
+  test('repo sweep: what goes by kind, what stays with its reason and the total; sliding sends the fingerprint shown', async ({ page }) => {
+    const plan = sweepPlan();
+    const seen = await serve(page, [dryRun(plan), { json: sweepResult(plan) }]);
+    await sweepButton(page).click();
+    const d = dialog(page);
+    await expect(d.getByRole('heading', { name: 'Limpiar acme-pay' })).toBeVisible();
+    await expect(d.locator('.free')).toHaveText(/1,5\s*GB/);
+    await expect(d.getByText('node_modules 1 GB')).toBeVisible();
+    for (const group of ['Worktrees1', 'Ramas2', 'Ramas remotas1', 'Compilaciones1', 'Se quedan8']) await expect(d.locator('.gh', { hasText: group })).toHaveText(group);
+    await expect(d.getByText('feat/receipt-pdf', { exact: true }).first()).toBeVisible();
+    // Each build folder that goes says where it is, the main checkout's too.
+    await expect(d.locator('.g', { hasText: 'node_modules' })).toHaveText(/node_modules · en acme-pay · 1,0 GB|node_modules · en acme-pay · 1 GB/);
+    for (const why of ['es la rama principal', 'hay una sesión abierta ahí', 'no tiene rama', 'su PR se cerró sin mergear', 'no está mergeada']) {
+      await expect(d.getByText(why, { exact: false })).toBeVisible();
+    }
+    // Only five of eight: the rest is a count, never an English reason.
+    await expect(d.getByText('y 3 más que se quedan')).toBeVisible();
+    await expect(d.getByText('la cierra el release')).toHaveCount(0);
+    await expect(d.getByText(/english words/)).toHaveCount(0);
+
+    const reads = seen.repoReads;
+    await sweepSlider(page).focus();
+    await page.keyboard.press('End');
+    await expect(d.getByText('acme-pay limpio')).toBeVisible();
+    expect(seen.bodies).toEqual([{ repo: 'acme-pay', dryRun: true }, { repo: 'acme-pay', dryRun: false, plan: 'fp-sweep-a' }]);
+    // The repo screen is asked for again once the sweep ran.
+    await expect.poll(() => seen.repoReads).toBeGreaterThan(reads);
+  });
+
+  test('repo sweep: with nothing to remove it says so, lists what stays and offers no slider', async ({ page }) => {
+    const seen = await serve(page, [dryRun(emptySweepPlan())]);
+    await sweepButton(page).click();
+    const d = dialog(page);
+    await expect(d.getByText('No hay nada para quitar en acme-pay.')).toBeVisible();
+    await expect(d.getByText('hay una sesión abierta ahí')).toBeVisible();
+    await expect(d.getByText('y 3 más que se quedan')).toBeVisible();
+    await expect(sweepSlider(page)).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Listo' })).toBeFocused();
+    expect(seen.bodies).toHaveLength(1);
+  });
+
+  test('repo sweep: a plan that changed closes nothing and shows the new one, which needs its own slide', async ({ page }) => {
+    const late = sweepPlan({ fingerprint: 'fp-sweep-b', extra: [{ kind: 'branch', repo: 'acme-pay', name: 'fix/late-merge', pr: { number: 15, state: 'MERGED' }, bytes: 0 }] });
+    const seen = await serve(page, [dryRun(sweepPlan()), { json: { dryRun: false, changed: true, plan: late } }, { json: sweepResult(late) }]);
+    await sweepButton(page).click();
+    const d = dialog(page);
+    await sweepSlider(page).focus();
+    await page.keyboard.press('End');
+    await expect(d.getByRole('alert')).toHaveText(/Algo cambió/);
+    await expect(d.getByText('fix/late-merge')).toBeVisible();
+    await expect(d.getByText('acme-pay limpio')).toHaveCount(0);
+    await expect(sweepSlider(page)).toHaveAttribute('aria-valuenow', '0');
+    await sweepSlider(page).focus();
+    await page.keyboard.press('End');
+    await expect(d.getByText('acme-pay limpio')).toBeVisible();
+    expect(seen.bodies.map((b) => b.plan ?? null)).toEqual([null, 'fp-sweep-a', 'fp-sweep-b']);
+  });
+
+  test('repo sweep: by keyboard; Escape closes it while it computes, and the focus goes back to the button', async ({ page }) => {
+    let release;
+    const hold = new Promise((resolve) => (release = resolve));
+    const plan = sweepPlan();
+    const seen = await serve(page, [{ hold, json: { dryRun: true, changed: false, plan: emptySweepPlan() } }, dryRun(plan), { json: sweepResult(plan) }]);
+    await sweepButton(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByText('Mirando qué se puede borrar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(sweepButton(page)).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(sweepSlider(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(sweepSlider(page)).toBeFocused();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await expect(dialog(page).getByText('acme-pay limpio')).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Listo' })).toBeFocused();
+    // The screen was rebuilt behind the dialog: the focus finds the new button.
+    await expect(page.locator('section', { hasText: 'Ramas y worktrees' }).getByText(/rama más|ramas más/)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(sweepButton(page)).toBeFocused();
+    expect(seen.bodies.at(-1)).toEqual({ repo: 'acme-pay', dryRun: false, plan: 'fp-sweep-a' });
+    release();
+  });
+
+  test('repo sweep: a dry run that fails, by a 500 or with no server, says so and offers nothing to confirm', async ({ page }) => {
+    await serve(page, [{ status: 500 }, 'abort']);
+    for (let i = 0; i < 2; i++) {
+      await sweepButton(page).click();
+      await expect(dialog(page).getByRole('alert')).toHaveText('No se pudo hablar con Flightdeck. Probá de nuevo en un momento.');
+      await expect(sweepSlider(page)).toHaveCount(0);
+      await dialog(page).getByRole('button', { name: 'Listo' }).click();
+      await expect(dialog(page)).toHaveCount(0);
+    }
+  });
 });
 
 // ---- on a board with globex-shop (fixtures.mjs): sessions the app can open, and a fake gh ----

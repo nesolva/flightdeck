@@ -537,7 +537,10 @@ export function repoScreen(board, view, name, detail) {
     body: [
       needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
       questionRows(questions, board),
-      branches ? (branches.length ? section('Ramas y worktrees', branches.length + (detail.more ?? 0), branchRows(branches, view.now),
+      branches ? (branches.length ? el('section',
+        el('div.shead', el('h2', 'Ramas y worktrees', el('span.n', String(branches.length + (detail.more ?? 0)))),
+          el('button.btn', { type: 'button', 'data-key': `sweep:${name}`, onclick: () => view.closeTask(sweepInfo(name, project)) }, 'Limpiar repo…')),
+        branchRows(branches, view.now),
         detail.more ? el('p.muted.small.more', `y ${plural(detail.more, 'rama más', 'ramas más')}, las de menos actividad`) : null) : null)
         : el('section', el('h2', 'Ramas y worktrees'), view.loading('Leyendo las ramas')),
       cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards.two', cards.flying.map((c) => roadmapCard(c, view, {
@@ -569,6 +572,10 @@ function branchRows(branches, now) {
 }
 
 // ---- roadmap (zoom 2) ----
+
+// What the close dialog needs to sweep a whole repo (close.js): the focus goes back to «Limpiar repo…» after a run.
+const sweepInfo = (repo, project) =>
+  ({ repo, where: joinDot(project && project !== repo ? project : null, 'repo'), group: project ?? '', seed: project === repo ? '' : repo, returnKey: `sweep:${repo}` });
 
 // What the close dialog needs to show a task (close.js). Only a row with its own task id can be closed.
 export const closeInfo = (task, { roadmapTitle, project, repo }) =>

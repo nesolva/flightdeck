@@ -227,7 +227,7 @@ function answerSession(info) {
   openAnswer({ session: info.session, where: info.where, group: info.group, seed: info.seed, returnKeys: info.keys, say });
 }
 
-// `task`: { id, tid, where, group, seed } (screens.js `closeInfo`).
+// `task`: { id, tid, where, group, seed } (screens.js `closeInfo`), or a repo to sweep (screens.js `sweepInfo`).
 function closeTask(task) {
   closeMenu({ restore: false });
   openClose(task, { say, onClosed: () => refresh() });
