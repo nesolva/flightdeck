@@ -28,6 +28,19 @@ const REACHED = '(?:\\s+(?:[Ii]ntegrada|[Ii]ntegrated|[Mm]erged))?';
 const TERM = new RegExp(`^(${ID_PATTERN})${REACHED}(?:\\s*\\([^()]*\\))?${REACHED}$`);
 const NO_GATE = /^(?:none\.?|—|–|-)?$/i;
 
+// The rows a `Depends on` cell names, or null when any term is not the id of one other row of this roadmap (free text,
+// an unknown or repeated id, itself). An empty cell, `none` or a dash names no row: `[]`.
+export function dependsRows(roadmap, task) {
+  const cell = String(task.depends ?? '').trim();
+  if (NO_GATE.test(cell)) return [];
+  const rows = cell.replace(LINK, '$1').split(COMMA_OUTSIDE_PARENTHESES).map((term) => {
+    const id = TERM.exec(term.trim())?.[1];
+    const named = id ? roadmap.tasks.filter((each) => each.tid === id) : [];
+    return named.length === 1 && named[0] !== task ? named[0] : null;
+  });
+  return rows.every(Boolean) ? rows : null;
+}
+
 // A blocked row that only waits for other rows of its roadmap asks nothing of you: those come first. Whatever does
 // not read that way (free text, an id that is not one row here, a gate, a task file that did not read) leaves it
 // waiting on you.
@@ -35,12 +48,8 @@ export function waitsOnRow(roadmap, task) {
   if (task.status !== 'blocked') return false;
   if (!task.detail && (task.link || task.file)) return false;
   if (!NO_GATE.test(task.detail?.gate ?? '')) return false;
-  const rows = String(task.depends ?? '').replace(LINK, '$1').split(COMMA_OUTSIDE_PARENTHESES).map((term) => {
-    const id = TERM.exec(term.trim())?.[1];
-    const named = id ? roadmap.tasks.filter((each) => each.tid === id) : [];
-    return named.length === 1 && named[0] !== task ? named[0] : null;
-  });
-  return rows.every(Boolean) && rows.some((row) => !DELIVERED.has(row.status));
+  const rows = dependsRows(roadmap, task);
+  return Boolean(rows?.some((row) => !DELIVERED.has(row.status)));
 }
 
 // The open questions of a roadmap, or null. A finished roadmap's questions are history.
@@ -77,7 +86,7 @@ export const childAskedItem = (session) => itemOf(session, 'child asked');
 
 const finished = (session) => session.state === 'ended' || (session.state === 'waiting' && session.reason === 'done');
 
-const failingNames = (pull) => [...(pull.checks?.failing ?? []), ...(pull.localFailing ?? []).map((s) => `localci ${s}`)];
+export const failingNames = (pull) => [...(pull.checks?.failing ?? []), ...(pull.localFailing ?? []).map((s) => `localci ${s}`)];
 
 export function needsYou(roadmap) {
   // `roadmap.snoozed` and `session.snoozed` come from `applySnoozes`.

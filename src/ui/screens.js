@@ -59,6 +59,41 @@ function openButton(id, view, { primary, key }) {
   }, busy ? [el('fd-flap', { mode: 'loop', size: 14, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }), 'Pidiendo'] : 'Abrir sesión');
 }
 
+// The next step of a plan kept locally, as a quiet button: it asks for a new Claude session with the command typed, and the
+// user sends it. Said by its words ("Despachar T-02, T-03"), which are its accessible name too. Busy, it keeps the focus.
+const STEP_VERBS = { dispatch: 'Despachar', integrate: 'Integrar' };
+export function stepWords(next) {
+  if (next.step === 'release') return 'Publicar la release';
+  const verb = STEP_VERBS[next.step];
+  if (!verb || !Array.isArray(next.tasks)) return null;
+  const many = next.tasks.length > 3;
+  return many ? `${verb} ${next.tasks.length} tareas` : next.tasks.length ? `${verb} ${next.tasks.join(', ')}` : verb;
+}
+
+function stepButton(card, view) {
+  const words = card.next?.step ? stepWords(card.next) : null;
+  if (!words) return null;
+  const busy = view.shipping.has(card.id);
+  return el('button.btn.step', {
+    type: 'button', 'aria-disabled': busy ? 'true' : null, 'data-key': `step:${card.id}`,
+    // Inside a card that is a link: the click is the button's alone.
+    onclick: (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      view.shipStep(card.id, card.next.step);
+    },
+  }, words);
+}
+
+// Why there is no step to take, said once on the roadmap's own screen and never on its card.
+const WHY_WORDS = {
+  'plan-not-local': 'Plan en git: el paso no se calcula',
+  'pulls-unknown': 'PR sin leer: paso desconocido',
+  'ship-running': 'Ya hay una sesión de gutix:ship en este paso',
+  path: 'La ruta del plan tiene caracteres que no se pueden escribir',
+};
+const stepWhy = (next) => (next && !next.step && WHY_WORDS[next.why] ? el('p.why.muted', WHY_WORDS[next.why]) : null);
+
 // "Responder": opens the panel with the session's question. The hover and the focus only bring forward its first line.
 function answerButton(answer, view, { primary }) {
   const button = el('button.btn.w.answers', {
@@ -221,7 +256,7 @@ export function cardFacets(card) {
   };
 }
 
-function roadmapCard(card, { context = null } = {}) {
+function roadmapCard(card, view, { context = null } = {}) {
   const [word, tone, detail] = liveLine(card);
   const phase = card.phase ? card.phase.replace(/^Phase\s+/i, 'Fase ') : null;
   const node = glass(el('a.panel.card.glass', {
@@ -232,7 +267,8 @@ function roadmapCard(card, { context = null } = {}) {
   el('div.title', card.title),
   card.total ? segments(card.segments) : null,
   el('div.line', el('span', card.total ? `${card.merged} de ${card.total}` : 'sin tareas'), el('span', phase)),
-  el('div.live', el('span.who', { class: tone }, word), el('span.muted', detail))));
+  el('div.live', el('span.who', { class: tone }, word), el('span.muted', detail)),
+  stepButton(card, view)));
   node.menuTarget = { id: card.id, pinned: card.pinned, roadmap: card.id, copy: `fdeck show ${card.ref}` };
   return node;
 }
@@ -371,7 +407,7 @@ export function boardScreen(board, view) {
     body: nothing ? [emptyState()] : [
       needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
       questionRows(questions, board),
-      cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards', cards.flying.map((c) => roadmapCard(c)))) : null,
+      cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards', cards.flying.map((c) => roadmapCard(c, view)))) : null,
       loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
       restingSections(cards, view.now),
       filtered && !outside ? el('section.quiet', el('div.qrow.focusrow', el('span', 'Nada coincide con los filtros'),
@@ -477,7 +513,7 @@ export function projectScreen(board, view, name, detail) {
           : section('Repos', null, view.loading('Leyendo los repos')),
       abandoned.length ? section('PRs abandonados', abandoned.length, pullRows(abandoned, (p) => `sin cambios ${ago(p.updatedAt, view.now)}`)) : null,
       parts.flying.length ? section('En vuelo', parts.flying.length,
-        el('div.cards.two', parts.flying.map((c) => roadmapCard(c, { context: c.repos.join(', ') })))) : null,
+        el('div.cards.two', parts.flying.map((c) => roadmapCard(c, view, { context: c.repos.join(', ') })))) : null,
       loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
       restingSections(parts, view.now),
       focusRow(outside, view),
@@ -501,10 +537,13 @@ export function repoScreen(board, view, name, detail) {
     body: [
       needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
       questionRows(questions, board),
-      branches ? (branches.length ? section('Ramas y worktrees', branches.length + (detail.more ?? 0), branchRows(branches, view.now),
+      branches ? (branches.length ? el('section',
+        el('div.shead', el('h2', 'Ramas y worktrees', el('span.n', String(branches.length + (detail.more ?? 0)))),
+          el('button.btn', { type: 'button', 'data-key': `sweep:${name}`, onclick: () => view.closeTask(sweepInfo(name, project)) }, 'Limpiar repo…')),
+        branchRows(branches, view.now),
         detail.more ? el('p.muted.small.more', `y ${plural(detail.more, 'rama más', 'ramas más')}, las de menos actividad`) : null) : null)
         : el('section', el('h2', 'Ramas y worktrees'), view.loading('Leyendo las ramas')),
-      cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards.two', cards.flying.map((c) => roadmapCard(c, {
+      cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards.two', cards.flying.map((c) => roadmapCard(c, view, {
         context: c.repo === name ? joinDot(c.repos.length > 1 ? `${c.repos.length} repos` : null, 'plan en este repo') : `plan en ${c.repo}`,
       })))) : null,
       loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
@@ -533,6 +572,10 @@ function branchRows(branches, now) {
 }
 
 // ---- roadmap (zoom 2) ----
+
+// What the close dialog needs to sweep a whole repo (close.js): the focus goes back to «Limpiar repo…» after a run.
+const sweepInfo = (repo, project) =>
+  ({ repo, where: joinDot(project && project !== repo ? project : null, 'repo'), group: project ?? '', seed: project === repo ? '' : repo, returnKey: `sweep:${repo}` });
 
 // What the close dialog needs to show a task (close.js). Only a row with its own task id can be closed.
 export const closeInfo = (task, { roadmapTitle, project, repo }) =>
@@ -610,7 +653,8 @@ export function roadmapScreen(board, view, roadmap, plan) {
     band: band(roadmap.project, roadmap.project === roadmap.repo ? '' : roadmap.repo, el('div.rhead',
       el('div', el('div.muted', joinDot(roadmap.project !== roadmap.repo ? roadmap.project : null, roadmap.repos.join(', '),
         /^local\b/i.test(roadmap.plan ?? '') ? 'plan local' : null)),
-        el('h1', inline(roadmap.title)), roadmap.goal ? el('p.goal', inline(roadmap.goal)) : null),
+        el('h1', inline(roadmap.title)), roadmap.goal ? el('p.goal', inline(roadmap.goal)) : null,
+        stepButton(roadmap, view) ?? stepWhy(roadmap.next)),
       roadmap.tasks.length ? el('div.prog', segments(statuses, true),
         el('div.muted', joinDot(`${count((t) => DONE.has(t.status))} terminadas`, roadmap.inProgress ? `${roadmap.inProgress} en progreso` : null, todo ? `${todo} por hacer` : null))) : null)),
     body: [plan ? el('div.panel.md', markdown(roadmap.markdown ?? 'No se pudo leer el archivo.')) : tasksBody],

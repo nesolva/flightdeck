@@ -1,7 +1,7 @@
 // The roadmap's own rows: what ROADMAP.md says.
 import { conflictOf } from '../../index/conflict.mjs';
 import { openRows } from '../../index/needs-you.mjs';
-import { conflictMark, progressText, roadmapObject } from '../_format.mjs';
+import { conflictMark, nextLine, nextObject, progressText, roadmapObject } from '../_format.mjs';
 import { capped, truncate } from '../_output.mjs';
 
 const taskRow = (task) => ({
@@ -72,11 +72,14 @@ export default {
     return { lines, data: { type: 'task', ref: roadmap.ref, state: roadmap.state, ...taskRow(task) } };
   },
 
-  roadmap({ roadmap, all, more }) {
+  roadmap({ roadmap, sessions = [], all, more }) {
     const lines = [`${roadmap.ref}  ${roadmap.state}  ${roadmap.title ?? ''}`];
     if (roadmap.error) lines.push(`unparsed: ${roadmap.error}`, roadmap.path);
     else lines.push(`${progressText(roadmap, true)} · project ${roadmap.project}`);
     if (roadmap.goal) lines.push(`goal: ${all ? roadmap.goal : truncate(roadmap.goal, 160)}`);
+    const next = nextObject(roadmap, sessions);
+    // Outside the ten lines of the rows.
+    if (next) lines.push(nextLine(next));
     const list = all ? { lines: byPhase(roadmap), shown: roadmap.tasks } : openFirst(roadmap, more);
     lines.push(...list.lines);
     if (roadmap.questions.length) {
@@ -89,7 +92,7 @@ export default {
       lines,
       // The rows the text lists, for the old-index warning.
       shown: list.shown,
-      data: { ...summary, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions },
+      data: { ...summary, next, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions },
       rows: roadmap.tasks.map((task) => ({ type: 'task-row', ref: roadmap.ref, ...taskRow(task) })),
     };
   },

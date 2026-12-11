@@ -9,7 +9,10 @@
 - The one exception is the `ask` hook: it may print only an answer the user gave in the app, built from the question
   it received, and it stores and logs no text of it. Any other hook that prints is a violation
   ([decision 0006](../docs/decisions/0006-one-hook-may-print-the-answer-the-user-gave.md)).
-- A close removes only what its plan listed, only under `roots` from `config.json`, and never a main checkout. A check
+- A close removes only what its plan listed, only under `roots` from `config.json`, and never a main checkout, except
+  that of a main checkout, and of a worktree that stays, the build that git ignores goes, and only without a session
+  open there. A sweep removes a branch only when it is merged (in the default branch, or a merged pull request holds its
+  tip), never one that a row not closed, a release line not merged or an open pull request merges into. A check
   that cannot be answered keeps the item. New deletions get a guard, a reason and a test
   ([decision 0003](../docs/decisions/0003-closing-removes-only-what-was-shown-and-is-safe-elsewhere.md)).
 - No runtime npm dependency, no telemetry, and no network access except through `gh` and git

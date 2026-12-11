@@ -1,5 +1,5 @@
 import { hiddenAsOld } from '../index/state.mjs';
-import { roadmapLine, roadmapObject } from './_format.mjs';
+import { nextObject, roadmapLine, roadmapObject } from './_format.mjs';
 import { readIndex } from './_index.mjs';
 import { capped } from './_output.mjs';
 
@@ -18,18 +18,21 @@ export default {
     '  replaced   the roadmap says it is deprecated or superseded',
     '  done       every row is closed or deferred, or its pull request reached the default branch',
     '--all  every line, including roadmaps done for longer than doneHiddenDays',
-    '--json fields: type, ref, state, repo, project, title, total, merged, inProgress, questions, path, error, updatedAt',
+    '--json fields: type, ref, state, repo, project, title, total, merged, inProgress, questions, path, error, updatedAt, next',
+    '  next is the step gutix:ship takes now on a roadmap with a local plan, or null: { step, tasks, why, command }.',
+    '  step is integrate, dispatch or release, tasks the rows it is about (none for release) and command the line to paste;',
+    '  without a step, why says so: plan-not-local, pulls-unknown, ship-running or path. Nothing here changes the state.',
     'Exit 3 when there is no roadmap to list.',
   ],
   async run(ctx) {
-    const { config, roadmaps, now } = await readIndex(ctx);
+    const { config, roadmaps, sessions, now } = await readIndex(ctx);
     const { all } = ctx.values;
     const visible = all
       ? roadmaps
       : roadmaps.filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }));
     const hidden = roadmaps.length - visible.length;
     if (ctx.values.json) {
-      visible.forEach((roadmap) => ctx.json(roadmapObject(roadmap)));
+      visible.forEach((roadmap) => ctx.json({ ...roadmapObject(roadmap), next: nextObject(roadmap, sessions) }));
       return visible.length ? 0 : 3;
     }
     if (!roadmaps.length) {

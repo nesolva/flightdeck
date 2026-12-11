@@ -90,6 +90,16 @@ export async function refSha(repoPath, ref, env) {
   return found.ok ? found.out.trim() : null;
 }
 
+// Every ref under `prefix` with the commit it points at. A list that cannot be read is empty: nothing is a candidate.
+export async function listRefs(repoPath, prefix, env) {
+  const found = await git(repoPath, ['for-each-ref', '--format=%(refname)%09%(objectname)', prefix], { env });
+  if (!found.ok) return [];
+  return found.out.split('\n').filter(Boolean).map((line) => {
+    const [ref, sha] = line.split('\t');
+    return { name: ref.slice(prefix.length + 1), sha };
+  });
+}
+
 export const SLOW_MS = 120_000;
 
 const isAncestor = async (repoPath, sha, ref, env) => (await git(repoPath, ['merge-base', '--is-ancestor', sha, ref], { env })).ok;

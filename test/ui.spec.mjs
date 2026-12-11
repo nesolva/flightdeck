@@ -2,7 +2,7 @@
 // It runs the real daemon and server (test/ui/fixtures.mjs), so the page, its token and the API are the real ones.
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { ASKED_SESSION, QUESTIONS, startFixtureBoard } from './ui/fixtures.mjs';
+import { ASKED_SESSION, QUESTIONS, emptySweepPlan, startFixtureBoard, sweepPlan, sweepResult } from './ui/fixtures.mjs';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -201,6 +201,136 @@ test('closing with the keyboard, from a finished row\'s menu', async ({ page }) 
   expect(fs.existsSync(board.worktrees['T-13'])).toBe(true);
   await page.keyboard.press('ArrowRight');
   await expectClosed(page, 'T-13');
+});
+
+// «Limpiar repo…» (T-21): the same dialog and slider, over a whole repo. The server's answers are synthetic: a sweep
+// test never deletes anything, and the bodies the app sends are what is checked.
+test.describe('repo sweep', () => {
+  test.use({ serviceWorkers: 'block' });
+  const sweepSlider = (page) => page.getByRole('slider', { name: 'Deslizá para limpiar el repo' });
+  const sweepButton = (page) => page.getByRole('button', { name: 'Limpiar repo…' });
+  test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
+  // `answers`, one per POST in order: { json }, { status }, 'abort', or { hold, json } to answer once `hold` resolves.
+  async function serve(page, answers) {
+    const seen = { bodies: [], repoReads: 0, ran: false };
+    // Once a sweep ran, the repo reads one branch more than before, so the screen is rebuilt as after a real one.
+    await page.route('**/api/repos/acme-pay', async (route) => {
+      seen.repoReads += 1;
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: seen.ran ? { ...body, more: (body.more ?? 0) + 1 } : body });
+    });
+    await page.route('**/api/close', async (route) => {
+      const sent = route.request().postDataJSON();
+      seen.bodies.push(sent);
+      const answer = answers.shift();
+      if (answer === 'abort') return route.abort('failed');
+      await answer.hold;
+      if (sent.dryRun === false && !answer.json?.changed) seen.ran = true;
+      await route.fulfill({ status: answer.status ?? 200, json: answer.json ?? {} });
+    });
+    await page.goto(`${board.url}#/repo/acme-pay`);
+    await expect(sweepButton(page)).toBeVisible();
+    return seen;
+  }
+  const dryRun = (plan) => ({ json: { dryRun: true, changed: false, plan } });
+
+  test('repo sweep: what goes by kind, what stays with its reason and the total; sliding sends the fingerprint shown', async ({ page }) => {
+    const plan = sweepPlan();
+    const seen = await serve(page, [dryRun(plan), { json: sweepResult(plan) }]);
+    await sweepButton(page).click();
+    const d = dialog(page);
+    await expect(d.getByRole('heading', { name: 'Limpiar acme-pay' })).toBeVisible();
+    await expect(d.locator('.free')).toHaveText(/1,5\s*GB/);
+    await expect(d.getByText('node_modules 1 GB')).toBeVisible();
+    for (const group of ['Worktrees1', 'Ramas2', 'Ramas remotas1', 'Compilaciones1', 'Se quedan8']) await expect(d.locator('.gh', { hasText: group })).toHaveText(group);
+    await expect(d.getByText('feat/receipt-pdf', { exact: true }).first()).toBeVisible();
+    // Each build folder that goes says where it is, the main checkout's too.
+    await expect(d.locator('.g', { hasText: 'node_modules' })).toHaveText(/node_modules · en acme-pay · 1,0 GB|node_modules · en acme-pay · 1 GB/);
+    for (const why of ['es la rama principal', 'hay una sesión abierta ahí', 'no tiene rama', 'su PR se cerró sin mergear', 'no está mergeada']) {
+      await expect(d.getByText(why, { exact: false })).toBeVisible();
+    }
+    // Only five of eight: the rest is a count, never an English reason.
+    await expect(d.getByText('y 3 más que se quedan')).toBeVisible();
+    await expect(d.getByText('la cierra el release')).toHaveCount(0);
+    await expect(d.getByText(/english words/)).toHaveCount(0);
+
+    const reads = seen.repoReads;
+    await sweepSlider(page).focus();
+    await page.keyboard.press('End');
+    await expect(d.getByText('acme-pay limpio')).toBeVisible();
+    expect(seen.bodies).toEqual([{ repo: 'acme-pay', dryRun: true }, { repo: 'acme-pay', dryRun: false, plan: 'fp-sweep-a' }]);
+    // The repo screen is asked for again once the sweep ran.
+    await expect.poll(() => seen.repoReads).toBeGreaterThan(reads);
+  });
+
+  test('repo sweep: with nothing to remove it says so, lists what stays and offers no slider', async ({ page }) => {
+    const seen = await serve(page, [dryRun(emptySweepPlan())]);
+    await sweepButton(page).click();
+    const d = dialog(page);
+    await expect(d.getByText('No hay nada para quitar en acme-pay.')).toBeVisible();
+    await expect(d.getByText('hay una sesión abierta ahí')).toBeVisible();
+    await expect(d.getByText('y 3 más que se quedan')).toBeVisible();
+    await expect(sweepSlider(page)).toHaveCount(0);
+    await expect(d.getByRole('button', { name: 'Listo' })).toBeFocused();
+    expect(seen.bodies).toHaveLength(1);
+  });
+
+  test('repo sweep: a plan that changed closes nothing and shows the new one, which needs its own slide', async ({ page }) => {
+    const late = sweepPlan({ fingerprint: 'fp-sweep-b', extra: [{ kind: 'branch', repo: 'acme-pay', name: 'fix/late-merge', pr: { number: 15, state: 'MERGED' }, bytes: 0 }] });
+    const seen = await serve(page, [dryRun(sweepPlan()), { json: { dryRun: false, changed: true, plan: late } }, { json: sweepResult(late) }]);
+    await sweepButton(page).click();
+    const d = dialog(page);
+    await sweepSlider(page).focus();
+    await page.keyboard.press('End');
+    await expect(d.getByRole('alert')).toHaveText(/Algo cambió/);
+    await expect(d.getByText('fix/late-merge')).toBeVisible();
+    await expect(d.getByText('acme-pay limpio')).toHaveCount(0);
+    await expect(sweepSlider(page)).toHaveAttribute('aria-valuenow', '0');
+    await sweepSlider(page).focus();
+    await page.keyboard.press('End');
+    await expect(d.getByText('acme-pay limpio')).toBeVisible();
+    expect(seen.bodies.map((b) => b.plan ?? null)).toEqual([null, 'fp-sweep-a', 'fp-sweep-b']);
+  });
+
+  test('repo sweep: by keyboard; Escape closes it while it computes, and the focus goes back to the button', async ({ page }) => {
+    let release;
+    const hold = new Promise((resolve) => (release = resolve));
+    const plan = sweepPlan();
+    const seen = await serve(page, [{ hold, json: { dryRun: true, changed: false, plan: emptySweepPlan() } }, dryRun(plan), { json: sweepResult(plan) }]);
+    await sweepButton(page).focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page).getByText('Mirando qué se puede borrar')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(sweepButton(page)).toBeFocused();
+
+    await page.keyboard.press('Enter');
+    await expect(sweepSlider(page)).toBeVisible();
+    await page.keyboard.press('Tab');
+    await expect(sweepSlider(page)).toBeFocused();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    await expect(dialog(page).getByText('acme-pay limpio')).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: 'Listo' })).toBeFocused();
+    // The screen was rebuilt behind the dialog: the focus finds the new button.
+    await expect(page.locator('section', { hasText: 'Ramas y worktrees' }).getByText(/rama más|ramas más/)).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(sweepButton(page)).toBeFocused();
+    expect(seen.bodies.at(-1)).toEqual({ repo: 'acme-pay', dryRun: false, plan: 'fp-sweep-a' });
+    release();
+  });
+
+  test('repo sweep: a dry run that fails, by a 500 or with no server, says so and offers nothing to confirm', async ({ page }) => {
+    await serve(page, [{ status: 500 }, 'abort']);
+    for (let i = 0; i < 2; i++) {
+      await sweepButton(page).click();
+      await expect(dialog(page).getByRole('alert')).toHaveText('No se pudo hablar con Flightdeck. Probá de nuevo en un momento.');
+      await expect(sweepSlider(page)).toHaveCount(0);
+      await dialog(page).getByRole('button', { name: 'Listo' }).click();
+      await expect(dialog(page)).toHaveCount(0);
+    }
+  });
 });
 
 // ---- on a board with globex-shop (fixtures.mjs): sessions the app can open, and a fake gh ----
@@ -449,7 +579,7 @@ test.describe('older board', () => {
     await shop?.stop();
   });
 
-  const NEWER = new Set(['questions', 'openable', 'conflict', 'stalePulls', 'staleReleasePulls']);
+  const NEWER = new Set(['questions', 'openable', 'conflict', 'stalePulls', 'staleReleasePulls', 'next']);
   const aged = (value) => {
     if (Array.isArray(value)) return value.map(aged);
     if (value === null || typeof value !== 'object') return value;
@@ -475,6 +605,9 @@ test.describe('older board', () => {
     await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Preguntas abiertas' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
+    // A server with no `next` draws the card as it did: no button, no line about the step.
+    await expect(page.locator('a.card', { hasText: 'Gift shop' })).toBeVisible();
+    await expect(page.locator('.btn.step')).toHaveCount(0);
     await expect(needsRow(page, 'Which breakpoint wins?').getByRole('link', { name: 'Ver roadmap' })).toBeVisible();
     await expect(needsRow(page, 'PR #5: falla build').getByRole('link', { name: 'Ver PR' })).toBeVisible();
 
@@ -483,12 +616,160 @@ test.describe('older board', () => {
     await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('.trow')).toHaveCount(5);
+    await expect(page.locator('.btn.step, .why')).toHaveCount(0);
     await expect(page.locator('.conflict, .stale')).toHaveCount(0);
 
     expect(rewritten.some((p) => p.startsWith('/api/roadmaps/'))).toBe(true);
     expect(rewritten.some((p) => p.startsWith('/api/tasks/'))).toBe(true);
     expect(errors).toEqual([]);
     expect(shop.opens).toEqual([]);
+  });
+});
+
+// The server's `next` (C43) for the Gift shop roadmap, rewritten into the board and its detail; `/api/ship` is answered here.
+test.describe('next step', () => {
+  test.use({ serviceWorkers: 'block' });
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  const SHOP = 'Gift shop';
+  async function serve(page, { next, ship = { status: 200, body: { ok: true } }, hold = null }) {
+    const seen = { ship: [], board: 0 };
+    const withNext = (card) => (card?.title === SHOP ? { ...card, next } : card);
+    await page.route('**/api/board', async (route) => {
+      seen.board += 1;
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...body, cards: body.cards.map(withNext) } });
+    });
+    await page.route('**/api/roadmaps/*', async (route) => {
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: withNext(body) });
+    });
+    await page.route('**/api/ship', async (route) => {
+      seen.ship.push(route.request().postDataJSON());
+      await hold;
+      await route.fulfill({ status: ship.status, json: ship.body });
+    });
+    return seen;
+  }
+  const card = (page) => page.locator('a.card', { hasText: SHOP });
+  const openShop = async (page) => {
+    await card(page).click();
+    await expect(page.getByRole('heading', { level: 1, name: SHOP })).toBeVisible();
+  };
+
+  test('the card and the screen say the step; one click is one POST and a notice, and the card does not open', async ({ page }) => {
+    let release;
+    const hold = new Promise((resolve) => (release = resolve));
+    const seen = await serve(page, { next: { step: 'dispatch', tasks: ['T-02', 'T-03'], why: null }, hold });
+    await page.goto(shop.url);
+    const button = card(page).getByRole('button', { name: 'Despachar T-02, T-03' });
+    await button.click();
+    // While it answers the button keeps the focus and takes no second click; the card stays where it is.
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await expect(button).toBeFocused();
+    await button.dispatchEvent('click');
+    release();
+    await expect(page.locator('.notice')).toHaveText('Quedó escrito en Claude: revisalo y envialo');
+    expect(seen.ship).toEqual([{ roadmap: expect.stringMatching(/^[0-9a-f]{16}$/), step: 'dispatch' }]);
+    await expect(page).toHaveURL(shop.url);
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+
+    // The same step on the roadmap's own screen; the card carries no line about why or the like.
+    await openShop(page);
+    await expect(page.locator('.rhead').getByRole('button', { name: 'Despachar T-02, T-03' })).toBeVisible();
+    await expect(page.locator('.why')).toHaveCount(0);
+  });
+
+  test('integrate, release and more than three tasks are worded as the contract says', async ({ page }) => {
+    const next = { step: 'integrate', tasks: ['T-02'], why: null };
+    await serve(page, { next });
+    await page.goto(shop.url);
+    await expect(card(page).getByRole('button', { name: 'Integrar T-02', exact: true })).toBeVisible();
+    for (const [change, words] of [
+      [{ step: 'dispatch', tasks: ['T-01', 'T-02', 'T-03', 'T-04', 'T-05'] }, 'Despachar 5 tareas'],
+      [{ step: 'integrate', tasks: ['T-01', 'T-02', 'T-03', 'T-04'] }, 'Integrar 4 tareas'],
+      [{ step: 'release', tasks: [] }, 'Publicar la release'],
+    ]) {
+      Object.assign(next, change);
+      await page.reload();
+      await expect(card(page).getByRole('button', { name: words, exact: true })).toBeVisible();
+    }
+  });
+
+  test('a 409 says the step changed and asks for the board again; a 502 says it failed and the button stays', async ({ page }) => {
+    const seen = await serve(page, { next: { step: 'integrate', tasks: ['T-02'], why: null }, ship: { status: 409, body: {} } });
+    await page.goto(shop.url);
+    const button = card(page).getByRole('button', { name: 'Integrar T-02' });
+    await expect(button).toBeVisible();
+    const before = seen.board;
+    await button.click();
+    await expect(page.locator('.notice')).toHaveText('El paso cambió');
+    await expect.poll(() => seen.board).toBeGreaterThan(before);
+
+    await page.unroute('**/api/ship');
+    await page.route('**/api/ship', (route) => route.fulfill({ status: 502, json: {} }));
+    await button.click();
+    await expect(page.locator('.notice.fail')).toHaveText(/No se pudo escribir el paso en Claude/);
+    await expect(button).toBeVisible();
+    await expect(button).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('with a reason and no step the screen says why, with no button; the card says nothing', async ({ page }) => {
+    const WHY = {
+      'plan-not-local': 'Plan en git: el paso no se calcula',
+      'pulls-unknown': 'PR sin leer: paso desconocido',
+      'ship-running': 'Ya hay una sesión de gutix:ship en este paso',
+      path: 'La ruta del plan tiene caracteres que no se pueden escribir',
+    };
+    const next = { step: null, tasks: [], why: 'plan-not-local' };
+    await serve(page, { next });
+    await page.goto(shop.url);
+    for (const [why, words] of Object.entries(WHY)) {
+      next.why = why;
+      await page.goto(shop.url);
+      await expect(card(page)).toBeVisible();
+      await expect(card(page).locator('.btn.step, .why')).toHaveCount(0);
+      await expect(card(page)).not.toContainText(words);
+      await openShop(page);
+      await expect(page.locator('.rhead .why')).toHaveText(words);
+      await expect(page.getByRole('button', { name: /Despachar|Integrar|Publicar/ })).toHaveCount(0);
+    }
+  });
+
+  test('the count and the list of what waits for you are the same with and without a step', async ({ page }) => {
+    const waiting = async () => {
+      await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
+      return page.locator('section', { has: page.getByRole('heading', { name: /Te esperan/ }) }).first().innerText();
+    };
+    await serve(page, { next: null });
+    await page.goto(shop.url);
+    const without = await waiting();
+    await expect(page.locator('.btn.step')).toHaveCount(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await serve(page, { next: { step: 'dispatch', tasks: ['T-02'], why: null } });
+    await page.reload();
+    await expect(page.locator('.btn.step')).toHaveCount(1);
+    expect(await waiting()).toBe(without);
+  });
+
+  test('the keyboard reaches the button and Enter is one POST, with no trip to the roadmap', async ({ page }) => {
+    const seen = await serve(page, { next: { step: 'dispatch', tasks: ['T-02'], why: null } });
+    await page.goto(shop.url);
+    const button = card(page).getByRole('button', { name: 'Despachar T-02' });
+    await expect(button).toBeVisible();
+    await page.keyboard.press('Tab');
+    for (let at = 0; at < 40 && !(await button.evaluate((node) => node === document.activeElement)); at += 1) await page.keyboard.press('Tab');
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.notice')).toHaveText('Quedó escrito en Claude: revisalo y envialo');
+    expect(seen.ship).toHaveLength(1);
+    await expect(page).toHaveURL(shop.url);
   });
 });
 
