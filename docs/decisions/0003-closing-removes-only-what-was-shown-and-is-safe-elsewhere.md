@@ -17,7 +17,8 @@ Closing a task deletes worktrees, branches and build output. A wrong delete can 
   commits of its own, holds an ignored git repo or another worktree, or an agent is working in it.
 - A local branch goes only when its work is in the default branch or in a merged or closed pull request. A remote branch
   goes only when its merged pull request holds exactly its latest commit.
-- Build output goes only from the folders in `buildDirs` that git ignores.
+- Build output goes only from the folders in `buildDirs` that git ignores. One inside a folder whose whole content git
+  ignores is not build output (a Python environment has pip's own `build` module).
 - A sweep (the whole of one repo, `fdeck close --sweep`) follows the same rules, and a branch goes in it only when its
   work is merged: in the default branch, or a merged pull request holds its tip. A pull request closed without merging
   is not enough (`closed-pr`), and a branch no one merged stays. Nothing goes that is the default branch, the branch a
@@ -41,5 +42,6 @@ Closing a task deletes worktrees, branches and build output. A wrong delete can 
   and removes nothing, when the plan has changed since".
 - The sweep, in the same file: "a sweep lists what goes and keeps the rest with its reason, and touches nothing", "a sweep
   with gh unanswered removes no branch that is not in the default branch, and no remote one", "a sweep outside the roots, or
-  with none, lists nothing as a candidate" and "a sweep does what its dry run listed and nothing else, stops at the first
-  step that fails, and forgets what it measured".
+  with none, lists nothing as a candidate", "a sweep does what its dry run listed and nothing else, stops at the first
+  step that fails, and forgets what it measured" and "a sweep takes the build output of a versioned package, and nothing
+  inside an ignored folder that is not build output".

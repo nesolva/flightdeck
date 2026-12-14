@@ -310,7 +310,8 @@ The guards, in short:
   locked, one with another worktree inside it, and the branch a release merges into.
 - It deletes a local branch only when its work is in the default branch, or a merged or closed pull request holds it.
 - It deletes a remote branch only when its merged pull request holds exactly its latest commit.
-- It deletes build output only in the folders named by `buildDirs` that git ignores.
+- It deletes build output only in the folders named by `buildDirs` that git ignores, and never one inside another ignored
+  folder, such as a Python `.venv`.
 
 Anything it keeps is listed with the reason. **Other ignored files inside a removed worktree, such as a local
 `.env`, are deleted with it** (a worktree that holds an ignored git repo is kept instead). The list names them.

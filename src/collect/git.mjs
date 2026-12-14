@@ -226,21 +226,31 @@ export async function folderSizes(folders, env) {
   );
 }
 
+// The folders a relative path is inside of, outermost first, without the worktree itself.
+const foldersAbove = (dir) => dir.split(path.sep).slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join(path.sep));
+// A name no repo uses: git ignores it in a folder only when it ignores whatever is put there.
+const ANYTHING = 'fdeck-any-folder';
+
 // The folders named in `buildDirs` under a worktree, by what git says of them: `ignored` is build output; `tracked`
 // holds committed files, so it is source with a build-like name; `unignored` is neither. Paths are absolute.
+// Inside a folder whose whole content git ignores, a build-like name says nothing (a Python environment holds pip's
+// own `build` module), so nothing there is build output. Asking for the content and not for the folder also finds the
+// environments that git ignores through a `*` .gitignore of their own.
 export async function buildFolders(worktree, { buildDirs, worktrees, env = process.env }) {
   const nested = new Set(worktrees.filter((other) => other !== worktree && isWithin(worktree, other)));
   const named = namedFolders(worktree, new Set(buildDirs), nested).map((dir) => path.relative(worktree, dir));
   if (!named.length) return { ignored: [], tracked: [], unignored: [] };
-  const result = await git(worktree, ['check-ignore', '-z', '--stdin'], { env, input: named.map((n) => `${n}/\0`).join('') });
-  const ignored = new Set(result.out.split('\0').filter(Boolean).map((dir) => dir.replace(/\/$/, '')));
-  const rest = named.filter((dir) => !ignored.has(dir));
+  const asked = [...named, ...new Set(named.flatMap(foldersAbove).map((dir) => path.join(dir, ANYTHING)))];
+  const result = await git(worktree, ['check-ignore', '-z', '--stdin'], { env, input: asked.map((n) => `${n}/\0`).join('') });
+  const hit = new Set(result.out.split('\0').filter(Boolean).map((dir) => dir.replace(/\/$/, '')));
+  const ignored = named.filter((dir) => hit.has(dir) && !foldersAbove(dir).some((above) => hit.has(path.join(above, ANYTHING))));
+  const rest = named.filter((dir) => !hit.has(dir));
   const tracked = [];
   for (const dir of rest) {
     if ((await git(worktree, ['ls-files', '-z', '--', `${dir}/`], { env })).out) tracked.push(dir);
   }
   const abs = (list) => list.map((dir) => path.join(worktree, dir));
-  return { ignored: abs([...ignored]), tracked: abs(tracked), unignored: abs(rest.filter((dir) => !tracked.includes(dir))) };
+  return { ignored: abs(ignored), tracked: abs(tracked), unignored: abs(rest.filter((dir) => !tracked.includes(dir))) };
 }
 
 // The size of one worktree, without the worktrees nested in it, and of its build output: folders named in

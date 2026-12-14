@@ -20,7 +20,8 @@ skill again after upgrading.
 - **Rule change in cleanup.** Cleaning up used to never touch a main checkout. `fdeck close --sweep` and **Limpiar repo…**
   now remove the **build output that git ignores** (the folders in `buildDirs`) from a main checkout and from a worktree
   that stays, and only when no session is open there. Nothing else in a checkout that stays is touched, and closing a task
-  (`fdeck close <task-id>`, `--merged`) is unchanged.
+  (`fdeck close <task-id>`, `--merged`) is unchanged. A folder named like build output inside another ignored folder, such
+  as a Python `.venv`, is not build output: it stays, and `fdeck disk` no longer counts it as such.
 - **Changed output: `fdeck branches --forgotten`** now lists only repos that have a roadmap or belong to a project you
   configured. `--every-repo` lists the rest, as before. When rows are left out, the last line says how many and shows
   the command. It exits 3 when it lists nothing.

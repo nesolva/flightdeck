@@ -952,3 +952,51 @@ test('sweep by API: a dry run returns the plan, a run needs its fingerprint, and
     await daemon.stop();
   }
 });
+
+test('a sweep takes the build output of a versioned package, and nothing inside an ignored folder that is not build output', async () => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-venv-')));
+  temps.push(base);
+  const origin = path.join(base, 'origin.git');
+  const repo = path.join(base, 'projects', 'acme-py');
+  git(base, 'init', '-q', '--bare', '-b', 'main', origin);
+  fs.mkdirSync(repo, { recursive: true });
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'remote', 'add', 'origin', origin);
+  write(path.join(repo, '.gitignore'), '.venv/\nbuild/\n');
+  write(path.join(repo, 'packages', 'api', 'setup.py'), 'setup\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'start');
+  git(repo, 'push', '-q', 'origin', 'main');
+  // pip has a module of its own named `build`. `python -m venv` writes a `*` .gitignore inside the environment, so git
+  // ignores what is in `tools/env` without ignoring the folder itself.
+  const pip = path.join('lib', 'python3.14', 'site-packages', 'pip', '_internal', 'operations', 'build', 'wheel.py');
+  const code = [path.join(repo, '.venv', pip), path.join(repo, 'tools', 'env', pip)];
+  code.forEach((file) => write(file, 'code\n'));
+  write(path.join(repo, 'tools', 'env', '.gitignore'), '*\n');
+  write(path.join(repo, 'packages', 'api', 'build', 'api.whl'), 'built\n');
+  // A package no longer versioned here that left only its build behind.
+  write(path.join(repo, 'packages', 'gone', 'build', 'gone.whl'), 'built\n');
+
+  const env = { ...GIT_ENV, FLIGHTDECK_HOME: path.join(base, 'home'), FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), PATH: `${path.dirname(GIT)}:/usr/bin:/bin` };
+  write(path.join(base, 'home', 'config.json'), JSON.stringify({ roots: [path.join(base, 'projects')] }));
+  assert.equal(await main(['reindex'], { env, cwd: base, stdout: { write() {} }, stderr: { write() {} } }), 0);
+  const fx = { env, base };
+  const built = ['api', 'gone'].map((name) => path.join(repo, 'packages', name, 'build'));
+
+  const dry = jsonLines((await sweepCli(fx, '--sweep', 'acme-py', '--json')).out);
+  assert.deepEqual(dry.filter((l) => l.kind === 'build').map((l) => [l.action, l.path]).sort(), built.map((dir) => ['remove', dir]));
+  const daemon = createDaemon({ env, notify: async () => {} });
+  assert.equal((await daemon.open()).ok, true);
+  try {
+    const server = await daemon.serve();
+    const { body } = await request(server.port, server.token, { repo: 'acme-py', dryRun: true });
+    assert.deepEqual(body.plan.items.filter((i) => i.kind === 'build').map((i) => i.path).sort(), built);
+  } finally {
+    await daemon.stop();
+  }
+
+  const run = await sweepCli(fx, '--sweep', 'acme-py', '--yes', '--fingerprint', dry.find((l) => l.type === 'close').fingerprint);
+  assert.equal(run.code, 0, run.err);
+  assert.deepEqual(built.map((dir) => fs.existsSync(dir)), [false, false]);
+  assert.deepEqual(code.map((file) => fs.existsSync(file)), [true, true]);
+});
