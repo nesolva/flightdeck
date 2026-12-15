@@ -106,6 +106,14 @@ a.stale:hover { color: var(--accent-ink); text-decoration: underline; text-under
 .what { min-width: 0; }
 .what .t, .trow .t { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what .m { color: var(--ink2); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* «Ya no va»: quiet, at the end of the meta line; on a row that waited long it stays and asks first */
+.what .m.withdrop { display: flex; align-items: center; gap: 8px; }
+.m.withdrop .mtext { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.m.withdrop .askold { flex: none; margin-left: auto; color: var(--ink2); }
+.m.withdrop .dropbtn { flex: none; margin-left: auto; padding: 0 6px; font-size: inherit; opacity: 0; transition: opacity 150ms; }
+.m.withdrop .askold + .dropbtn { margin-left: 0; }
+.m.withdrop .dropbtn.old, .m.withdrop .dropbtn:focus-visible, .nrow:hover .dropbtn, .nrow:focus-within .dropbtn { opacity: 1; }
+@media (hover: none) { .m.withdrop .dropbtn { opacity: 1; } }
 .nrow, .srow, .rrow, .brow, .trow { display: grid; gap: var(--grid-gap); align-items: center; padding: var(--row-pad); }
 .nrow + .nrow, .srow + .srow, .rrow + .rrow, .brow + .brow, .trow + .trow { border-top: 1px solid var(--line); }
 .nrow:hover, .srow:hover, .rrow:hover, .trow:hover { background: var(--hover); }

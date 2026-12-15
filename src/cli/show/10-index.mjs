@@ -74,6 +74,8 @@ export default {
 
   roadmap({ roadmap, sessions = [], all, more }) {
     const lines = [`${roadmap.ref}  ${roadmap.state}  ${roadmap.title ?? ''}`];
+    // Dropped with `fdeck drop`: the why and when, since the roadmap's own files say nothing of it.
+    if (roadmap.dropped) lines.push(`dropped ${roadmap.dropped.at.slice(0, 10)}${roadmap.dropped.reason ? `: ${roadmap.dropped.reason}` : ''}`);
     if (roadmap.error) lines.push(`unparsed: ${roadmap.error}`, roadmap.path);
     else lines.push(`${progressText(roadmap, true)} · project ${roadmap.project}`);
     if (roadmap.goal) lines.push(`goal: ${all ? roadmap.goal : truncate(roadmap.goal, 160)}`);
@@ -92,7 +94,7 @@ export default {
       lines,
       // The rows the text lists, for the old-index warning.
       shown: list.shown,
-      data: { ...summary, next, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions },
+      data: { ...summary, dropped: roadmap.dropped, next, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions },
       rows: roadmap.tasks.map((task) => ({ type: 'task-row', ref: roadmap.ref, ...taskRow(task) })),
     };
   },

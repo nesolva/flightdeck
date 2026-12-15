@@ -985,3 +985,64 @@ test.describe('answer from the app', () => {
     await expect(page.getByRole('tooltip')).toHaveCount(0);
   });
 });
+
+test.describe('a roadmap that no longer goes', () => {
+  test.use({ serviceWorkers: 'block' });
+  let shop;
+  test.beforeAll(async () => {
+    shop = await startFixtureBoard({ shop: true });
+  });
+  test.afterAll(async () => {
+    await shop?.stop();
+  });
+
+  const row = (page) => needsRow(page, 'PR #5: falla build');
+
+  test('«Ya no va» asks first, names the roadmap, takes its rows out of Te esperan and can be undone', async ({ page }) => {
+    await page.goto(shop.url);
+    await expect(row(page)).toBeVisible();
+    const before = await page.locator('.needs .nrow').count();
+
+    // Cancelling changes nothing.
+    await row(page).hover();
+    await row(page).getByRole('button', { name: /Ya no va/ }).click();
+    const ask = page.getByRole('dialog', { name: /¿Dar de baja .+\?/ });
+    await expect(ask).toContainText('No se toca ningún archivo del proyecto');
+    await ask.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('.needs .nrow')).toHaveCount(before);
+
+    // Confirming drops the roadmap, and the notice offers the way back.
+    await row(page).hover();
+    await row(page).getByRole('button', { name: /Ya no va/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Dar de baja' }).click();
+    await expect(row(page)).toHaveCount(0);
+    await expect(page.locator('.notice')).toContainText('dada de baja');
+    await page.locator('.notice').getByRole('button', { name: 'Deshacer' }).click();
+    await expect(page.locator('.needs .nrow')).toHaveCount(before);
+    await expect(row(page)).toBeVisible();
+  });
+
+  test('a row that waited over a week asks «¿Sigue vigente?» and keeps its action in view; Deshacer brings the roadmap back', async ({ page }) => {
+    await page.route(/\/api\/board$/, async (route) => {
+      const body = await (await route.fetch()).json();
+      const old = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000).toISOString();
+      for (const card of body.cards) card.updatedAt = old;
+      await route.fulfill({ json: body });
+    });
+    await page.goto(shop.url);
+    const stale = page.locator('.needs .nrow', { hasText: '¿Sigue vigente?' }).first();
+    await expect(stale).toBeVisible();
+    await expect(stale.getByRole('button', { name: /Ya no va/ })).toBeVisible();
+    await expect(stale.getByRole('button', { name: /Ya no va/ })).toHaveCSS('opacity', '1');
+
+    const count = await page.locator('.needs .nrow').count();
+    await stale.getByRole('button', { name: /Ya no va/ }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Dar de baja' }).click();
+    // All of that roadmap's rows leave, not only this one.
+    await expect(stale).toHaveCount(0);
+    expect(await page.locator('.needs .nrow').count()).toBeLessThan(count - 1);
+    await page.locator('.notice').getByRole('button', { name: 'Deshacer' }).click();
+    await expect(page.locator('.needs .nrow')).toHaveCount(count);
+  });
+});

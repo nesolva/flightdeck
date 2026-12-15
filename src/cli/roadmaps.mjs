@@ -15,7 +15,7 @@ export default {
     '  unparsed   its task table cannot be read; the line says why',
     '  unknown    rows integrated or ready, or with their pull request merged; none in progress',
     '  idle       never started (whatever its age), or only todo or waiting rows left and changed within staleDays',
-    '  replaced   the roadmap says it is deprecated or superseded',
+    '  replaced   the roadmap says it is deprecated or superseded, or it was dropped (fdeck drop)',
     '  done       every row is closed or deferred, or its pull request reached the default branch',
     '--all  every line, including roadmaps done for longer than doneHiddenDays',
     '--json fields: type, ref, state, repo, project, title, total, merged, inProgress, questions, path, error, updatedAt, next',
