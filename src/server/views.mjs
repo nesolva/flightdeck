@@ -104,6 +104,7 @@ function card(roadmap, needs, pins, known = null, sessions = []) {
     needsYou: needs.filter((item) => item.roadmap === id).length,
     pinned: pins.some((pin) => pin.target.path === roadmap.path),
     snoozed: Boolean(roadmap.snoozed?.all),
+    dropped: roadmap.dropped ?? null,
     sessions: (roadmap.sessions ?? []).filter((s) => s.state !== 'ended').map(publicSession),
     // The step, without its command or the path: the board never says where a file is.
     next: nextStep(roadmap, { sessions }),

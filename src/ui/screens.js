@@ -136,14 +136,18 @@ function needTarget(item, board) {
     ? { session: item.session, where: title, group: item.project, seed: item.session,
       keys: [`answer:${item.session}`, `need:${item.session}:${item.kind}`] }
     : null;
+  // A session's own row is a live one, not a plan: only the rows of a roadmap can be dropped.
+  const drop = item.roadmap && item.kind !== 'session'
+    ? { id: item.roadmap, title: card?.title ?? item.ref, where: item.ref, group: item.project ?? '', seed: card?.repo ?? '' }
+    : null;
   return {
     word: NEED_WORDS[word] ?? [word, 's-q'],
-    title, where, nav, action, open, answer, session, card, gate: item.kind === 'gate' ? item.gate : null,
+    title, where, nav, action, open, answer, session, card, drop, gate: item.kind === 'gate' ? item.gate : null,
     tool: item.tool ? TOOLS[item.tool] : session ? TOOLS[session.tool] : null,
     since: session?.since ?? card?.updatedAt ?? null,
     menu: {
       id: item.session ?? item.task ?? item.roadmap, pinned: item.pinned, prUrl: item.prUrl, open, answer,
-      task: item.task, roadmap: item.roadmap, copy: item.ref ? `fdeck show ${taskRef(item.ref, item.id)}` : null,
+      task: item.task, roadmap: item.roadmap, copy: item.ref ? `fdeck show ${taskRef(item.ref, item.id)}` : null, drop,
     },
   };
 }
@@ -179,6 +183,21 @@ function childrenWords(item, board, hidden) {
 }
 
 const NEEDS_ROWS = 8;
+// A row that has waited longer than this asks whether its roadmap still goes.
+const STALE_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
+
+// The meta line of a row, with «Ya no va» at its end when the row belongs to a roadmap. The button shows on hover or
+// focus, and always on a row that has waited long, which also asks «¿Sigue vigente?».
+function metaLine(t, now, view) {
+  const text = [t.gate ? [el('span.gate', inline(t.gate)), t.where ? ' · ' : null] : null, t.where];
+  if (!t.drop) return el('div.m', text);
+  const since = Date.parse(t.since);
+  const old = Number.isFinite(since) && now - since > STALE_WAIT_MS;
+  return el('div.m.withdrop', el('span.mtext', text),
+    old ? el('span.askold', '¿Sigue vigente?') : null,
+    el('button.textbtn.dropbtn', { type: 'button', class: old ? 'old' : null, 'aria-label': `Ya no va: ${t.drop.title}`,
+      onclick: () => view.dropRoadmap(t.drop) }, 'Ya no va'));
+}
 
 function needsPanel(all, board, now, view) {
   const items = view?.allNeeds || all.length <= NEEDS_ROWS + 1 ? all : all.slice(0, NEEDS_ROWS);
@@ -199,7 +218,7 @@ function needsPanel(all, board, now, view) {
     const row = el('div.nrow', { 'data-href': t.nav, class: depth[index] ? `child${depth[index] > 1 ? ' deep' : ''}` : null },
       el('div.saying', el('span.state', { class: tone }, word), conflictMark(item.conflict)),
       el('div.what', el('a.t', { href: t.nav ?? t.action.href, 'data-nav': '', 'data-key': `need:${t.menu.id}:${item.kind}` }, inline(t.title)),
-        el('div.m', t.gate ? [el('span.gate', inline(t.gate)), t.where ? ' · ' : null] : null, t.where)),
+        metaLine(t, now, view)),
       el('span.agent', t.tool ?? '—'),
       el('span.age', t.since ? age(t.since, now) : ''),
       actions);
@@ -324,7 +343,7 @@ function stillWhy(card, now) {
 function quietRows(cards, say, { key = 'card', kind = null } = {}) {
   return cards.map((card) => {
     const row = el('a.qrow.road', { class: kind, href: hrefs.roadmap(card.id), 'data-nav': '', 'data-key': `${key}:${card.id}` },
-      el('span.name', el('span', { title: card.title }, card.title), card.state === 'replaced' ? el('span.tag', 'Reemplazado') : null),
+      el('span.name', el('span', { title: card.title }, card.title), card.state === 'replaced' ? el('span.tag', card.dropped ? 'Dado de baja' : 'Reemplazado') : null),
       el('span.at', card.project === card.repo ? card.repo : joinDot(card.project, card.repo)),
       el('span.say', { title: card.error || null }, say(card)));
     row.menuTarget = { id: card.id, pinned: card.pinned, roadmap: card.id, copy: `fdeck show ${card.ref}` };

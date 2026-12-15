@@ -1,9 +1,11 @@
 // Reads for the CLI. They come from the index only and never touch the scanned files.
+import { droppedOf, listDrops } from './drops.mjs';
 import { isWithin } from './paths.mjs';
 import { STATE_ORDER, lastChange, quietOf, roadmapState } from './state.mjs';
 
 export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) {
   const tasks = Map.groupBy(db.prepare('SELECT * FROM tasks ORDER BY roadmap, ord').all(), (t) => t.roadmap);
+  const drops = listDrops(db);
   const roadmaps = db
     .prepare('SELECT * FROM roadmaps WHERE duplicate_of IS NULL')
     .all()
@@ -14,7 +16,9 @@ export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) 
       const roadmap = {
         ...row,
         ref: `${row.repo}/${row.slug}`,
-        replaced: row.replaced === 1,
+        // Dropped by the user: replaced in every way that counts, with the why and when kept for `show`.
+        dropped: droppedOf(drops, row.path),
+        replaced: row.replaced === 1 || drops.some((drop) => drop.path === row.path),
         questions: JSON.parse(row.questions),
         releases: releases.map((release) => release.text),
         releasePhases: releases.map((release) => release.phase),
