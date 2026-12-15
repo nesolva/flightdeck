@@ -702,15 +702,31 @@ test.describe('next step', () => {
     }
   });
 
-  test('a 409 says the step changed and asks for the board again; a 502 says it failed and the button stays', async ({ page }) => {
-    const seen = await serve(page, { next: { step: 'integrate', tasks: ['T-02'], why: null }, ship: { status: 409, body: {} } });
+  test('a 409 while the card still offers the same step says the main checkout is not known, not that the step changed', async ({ page }) => {
+    await serve(page, { next: { step: 'integrate', tasks: ['T-02'], why: null }, ship: { status: 409, body: {} } });
     await page.goto(shop.url);
-    const button = card(page).getByRole('button', { name: 'Integrar T-02' });
-    await expect(button).toBeVisible();
+    await card(page).getByRole('button', { name: 'Integrar T-02' }).click();
+    await expect(page.locator('.notice.fail')).toHaveText('No se pudo abrir: no se conoce el checkout principal de este repo');
+    await expect(card(page).getByRole('button', { name: 'Integrar T-02' })).toBeVisible();
+  });
+
+  test('a 409 says the step changed and asks for the board again; a 502 says it failed and the button stays', async ({ page }) => {
+    const next = { step: 'integrate', tasks: ['T-02'], why: null };
+    const seen = await serve(page, { next, ship: { status: 409, body: {} } });
+    await page.unroute('**/api/ship');
+    // The step moves on while the click is in flight: the board read after it offers another one.
+    await page.route('**/api/ship', (route) => {
+      Object.assign(next, { step: 'dispatch', tasks: ['T-03'] });
+      return route.fulfill({ status: 409, json: {} });
+    });
+    await page.goto(shop.url);
+    await expect(card(page).getByRole('button', { name: 'Integrar T-02' })).toBeVisible();
     const before = seen.board;
-    await button.click();
+    await card(page).getByRole('button', { name: 'Integrar T-02' }).click();
     await expect(page.locator('.notice')).toHaveText('El paso cambió');
     await expect.poll(() => seen.board).toBeGreaterThan(before);
+    const button = card(page).getByRole('button', { name: 'Despachar T-03' });
+    await expect(button).toBeVisible();
 
     await page.unroute('**/api/ship');
     await page.route('**/api/ship', (route) => route.fulfill({ status: 502, json: {} }));

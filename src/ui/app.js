@@ -200,7 +200,7 @@ async function openSession(id) {
 }
 
 // The next step of a plan kept locally. The server only asks the Claude app for a new session with the command typed: the
-// user sends it, so the words say it was written and not that it ran. A 409 is a step that moved on: the board is read again.
+// user sends it, so the words say it was written and not that it ran. A 409 is a step that moved on, or a repo whose main checkout is not known: the board is read again to tell.
 async function shipStep(id, step) {
   if (state.shipping.has(id)) return;
   state.shipping.add(id);
@@ -210,8 +210,12 @@ async function shipStep(id, step) {
     tell('Quedó escrito en Claude: revisalo y envialo');
   } catch (error) {
     if (error.status === 409) {
-      tell('El paso cambió');
-      refresh();
+      // Two causes share the 409: the step moved on, or the repo's main checkout is not known. The board says which: the
+      // same step still offered after reading it again is the second.
+      await refresh();
+      const same = state.board?.cards.find((c) => c.id === id)?.next?.step === step;
+      if (same) tell('No se pudo abrir: no se conoce el checkout principal de este repo', { failed: true });
+      else tell('El paso cambió');
     } else {
       tell('No se pudo escribir el paso en Claude. Probá de nuevo.', { failed: true });
     }
