@@ -310,6 +310,7 @@ async function planSweep(target, { db, config, signals, env = process.env, cwd =
       }
       const folders = outside || w.prunable ? null : await buildFolders(w.path, { buildDirs: config.buildDirs, worktrees: paths, env });
       folders?.unignored.forEach((dir) => keep({ kind: 'build', repo: repo.name, path: dir, worktree: w.path }, 'not-ignored'));
+      folders?.holding.forEach((dir) => keep({ kind: 'build', repo: repo.name, path: dir, worktree: w.path }, 'nested'));
       if (!reason && !w.main) {
         const sha = w.head ?? (await refSha(repo.path, `refs/heads/${w.branch}`, env));
         if (!sha) reason = 'no-own-commits';

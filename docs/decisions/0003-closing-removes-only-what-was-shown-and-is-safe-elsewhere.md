@@ -43,5 +43,6 @@ Closing a task deletes worktrees, branches and build output. A wrong delete can 
 - The sweep, in the same file: "a sweep lists what goes and keeps the rest with its reason, and touches nothing", "a sweep
   with gh unanswered removes no branch that is not in the default branch, and no remote one", "a sweep outside the roots, or
   with none, lists nothing as a candidate", "a sweep does what its dry run listed and nothing else, stops at the first
-  step that fails, and forgets what it measured" and "a sweep takes the build output of a versioned package, and nothing
+  step that fails, and forgets what it measured", "a sweep keeps a build folder that holds another worktree, and a run leaves that
+  worktree and its work" and "a sweep takes the build output of a versioned package, and nothing
   inside an ignored folder that is not build output".

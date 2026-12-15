@@ -668,8 +668,8 @@ async function buildSweep() {
 }
 
 // What a sweep of acme-sweep would do (or does, with `run`), as `fdeck close --sweep` would ask for it.
-async function sweep({ run, expect, cwd, config } = {}) {
-  const fx = await sweepFixture();
+async function sweep({ run, expect, cwd, config, fixture } = {}) {
+  const fx = fixture ?? (await sweepFixture());
   const index = await readIndex({ env: fx.env, cwd: cwd ?? fx.base, values: {}, warn() {} });
   try {
     const identity = repoRows(index.db).find((row) => row.name === 'acme-sweep').identity;
@@ -739,6 +739,24 @@ test('a sweep keeps the build output where a session is open that the board hide
   // The fixture is shared: put the sessions back as they were.
   await hook('SessionEnd', id, fx.repo, 'T-01 Open', fx.env);
   for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);
+});
+
+test('a sweep keeps a build folder that holds another worktree, and a run leaves that worktree and its work', async () => {
+  const fx = await buildSweep();
+  await hook('SessionEnd', '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);
+  // `dist/` is ignored, so it is build output: but a worktree was made inside it, with work that is not committed.
+  const inner = path.join(fx.repo, 'dist', 'wt');
+  git(fx.repo, 'worktree', 'add', '-q', '-b', 'feat/inner', inner);
+  write(path.join(inner, 'draft.txt'), 'not committed\n');
+
+  const dry = await sweep({ fixture: fx });
+  assert.deepEqual(leaves(fx, dry, 'build').filter((n) => n.startsWith('main/')), ['main/node_modules']);
+  assert.equal(stays(fx, dry, 'build')['main/dist'], 'nested');
+
+  const done = await sweep({ fixture: fx, run: true, expect: dry.fingerprint });
+  assert.equal(done.result.ok, true);
+  assert.equal(fs.readFileSync(path.join(inner, 'draft.txt'), 'utf8'), 'not committed\n');
+  assert.equal(git(fx.repo, 'rev-parse', '--verify', 'feat/inner').length > 0, true);
 });
 
 test('a sweep with gh unanswered removes no branch that is not in the default branch, and no remote one', async () => {
