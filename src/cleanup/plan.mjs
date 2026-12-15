@@ -7,6 +7,7 @@ import { taskRepos } from '../collect/gh.mjs';
 import { repoRows } from '../collect/signals.mjs';
 import { CLOSED, taskBranches } from '../index/parse.mjs';
 import { isWithin } from '../index/paths.mjs';
+import { hiddenLiveSessions } from '../index/sessions.mjs';
 import { defaultRefs, hasOwnCommits, holds, holdsRepo, inDefault, insideRoots, isDirty, listRefs, onRemote, otherIgnored, pullHolding, realRoots, refSha } from './guards.mjs';
 
 // A session in one of these is busy: its folder and its listing stay.
@@ -253,7 +254,8 @@ async function planSweep(target, { db, config, signals, env = process.env, cwd =
   const kept = [];
   const keep = keeper(kept);
   // D13: a session counts as open in any state but `ended`, with its folder in the worktree, nested worktrees included.
-  const open = signals.sessions.filter((s) => s.state !== 'ended');
+  // Those the board hides (archived, or hidden by a close) count too: nothing says they ended.
+  const open = [...signals.sessions.filter((s) => s.state !== 'ended'), ...hiddenLiveSessions(db)];
   const rows = repoRows(db).filter((row) => row.identity === target.identity);
   const repos = await readRepos(rows, { env, roots: [], branches: false });
 

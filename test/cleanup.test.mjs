@@ -17,6 +17,7 @@ import { planClose } from '../src/cleanup/plan.mjs';
 import { peek, put } from '../src/collect/cache.mjs';
 import { repoRows } from '../src/collect/signals.mjs';
 import { openIndex } from '../src/index/db.mjs';
+import { closeSession } from '../src/cleanup/closed.mjs';
 
 const GIT = execFileSync('/usr/bin/env', ['which', 'git']).toString().trim();
 const GIT_ENV = {
@@ -721,6 +722,23 @@ test('a sweep lists what goes and keeps the rest with its reason, and touches no
 
   assert.deepEqual([fs.readdirSync(path.join(fx.repo, '.claude', 'worktrees')).sort(), git(fx.repo, 'for-each-ref', '--format=%(refname) %(objectname)')], [trees, refs]);
   assert.ok(fs.existsSync(path.join(fx.repo, 'node_modules', 'pkg', 'index.js')));
+});
+
+test('a sweep keeps the build output where a session is open that the board hides, hidden by a close or archived', async () => {
+  const fx = await sweepFixture();
+  // The agent in `sess` ends, so only the hidden sessions below can hold the main checkout.
+  await hook('SessionEnd', '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);
+  const id = '0c0c0c0c-0000-4000-8000-000000000003';
+  for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, id, fx.repo, 'T-01 Open', fx.env);
+  const db = await openIndex(fx.home);
+  closeSession(db, { tool: 'claude', sessionId: id }, 'T-01', Date.now() + 1000);
+  db.close();
+  const p = await sweep();
+  assert.deepEqual(stays(fx, p, 'build')['main/node_modules'], 'session-open');
+  assert.deepEqual(leaves(fx, p, 'build').filter((n) => n.startsWith('main/')), []);
+  // The fixture is shared: put the sessions back as they were.
+  await hook('SessionEnd', id, fx.repo, 'T-01 Open', fx.env);
+  for (const event of ['UserPromptSubmit', 'Stop']) await hook(event, '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);
 });
 
 test('a sweep with gh unanswered removes no branch that is not in the default branch, and no remote one', async () => {
