@@ -1,4 +1,4 @@
-// Closing a task: the dry run, slide to confirm, then what was freed. The dialog lives
+// Closing a task, or sweeping a whole repo: the dry run, slide to confirm, then what was freed. The dialog lives
 // on the body, not in the page, which re-renders on every change.
 import { el, loadingWave, postJson } from './dom.js';
 import { glass } from './glass.js';
@@ -26,8 +26,14 @@ const KEPT = {
   'pushed-after-merge': 'tiene commits después del merge',
   'setting-off': 'apagado en la configuración',
   'session-busy': 'el agente sigue trabajando',
+  'session-open': 'hay una sesión abierta ahí',
+  detached: 'no tiene rama',
+  'closed-pr': 'su PR se cerró sin mergear',
 };
 const KINDS = { worktree: 'Worktree', branch: 'Rama', remote: 'Remota', session: 'Sesión', build: 'Compilación' };
+const GROUPS = { worktree: 'Worktrees', branch: 'Ramas', remote: 'Ramas remotas', session: 'Sesiones', build: 'Compilaciones' };
+// A sweep can keep dozens of things: the first few are shown, then how many more.
+const KEPT_SHOWN = 5;
 const DONE_WORDS = { worktree: 'borrado', branch: 'borrada', remote: 'borrada', session: 'oculta del tablero', build: 'borrada' };
 const TOOLS = { claude: 'Claude Code', cursor: 'Cursor' };
 const STEP = 0.25;
@@ -45,14 +51,32 @@ function named(item) {
   return el('span.mono', item.kind === 'worktree' || item.kind === 'build' ? base(item.path) : item.name);
 }
 
-function goneRow(item) {
+function goneRow(item, { grouped = false } = {}) {
   const pr = item.pr ? ` · PR #${item.pr.number} ${item.pr.state === 'MERGED' ? 'mergeado' : 'cerrado'}` : '';
   const also = item.ignored?.length ? ` · también ${item.ignored.slice(0, 3).join(', ')}${item.ignored.length > 3 ? '…' : ''}` : '';
-  const detail = item.kind === 'session' ? ', se oculta del tablero' : item.kind === 'branch' && !item.pr ? ' · mergeada' : item.kind === 'worktree' ? also : pr;
+  const detail = item.kind === 'build' ? ` · en ${base(item.worktree ?? item.path)} · ${size(item.bytes ?? 0)}` : item.kind === 'session' ? ', se oculta del tablero' : item.kind === 'branch' && !item.pr ? ' · mergeada' : item.kind === 'worktree' ? also : pr;
+  if (grouped) return el('div.g.one', el('span', named(item), el('span.muted', detail)));
   return el('div.g', el('span.kind', KINDS[item.kind]), el('span', named(item), el('span.muted', detail)));
 }
 
 const keptRow = (item) => el('div.g.keep', el('span.kind', 'Se queda'), el('span', named(item), ` · ${KEPT[item.reason] ?? item.why}`));
+
+// A sweep: what goes, grouped by kind (build folders last, each with where it is), then what stays with its reason,
+// bounded. In a sweep the build is most of what goes, also from checkouts that stay, so each folder has its row.
+function sweepRows(items, kept) {
+  const kinds = [...new Set(items.map((i) => i.kind))].sort((a, b) => (a === 'build') - (b === 'build'));
+  const groups = kinds.map((kind) => {
+    const rows = items.filter((i) => i.kind === kind);
+    return [el('h3.gh', GROUPS[kind] ?? KINDS[kind], el('span.n', String(rows.length))), ...rows.map((item) => goneRow(item, { grouped: true }))];
+  });
+  const more = kept.length - KEPT_SHOWN;
+  const stays = kept.length ? [
+    el('h3.gh', 'Se quedan', el('span.n', String(kept.length))),
+    ...kept.slice(0, KEPT_SHOWN).map((item) => el('div.g.keep', el('span.kind', KINDS[item.kind] ?? ''), el('span', named(item), ` · ${KEPT[item.reason] ?? item.why}`))),
+    more > 0 ? el('p.gmore.muted', `y ${more} más que se ${more === 1 ? 'queda' : 'quedan'}`) : null,
+  ] : [];
+  return el('div.gone.swept', ...groups.flat(), ...stays);
+}
 
 // Build output by folder name, then the rest of the worktrees as "código", largest first.
 function breakdown(items) {
@@ -71,11 +95,11 @@ function freeBlock(bytes, words) {
 
 // Left to right confirms: by pointer (mouse, pen or touch), or by arrows (four steps) and End. A tap, Enter or Space
 // shows how. Reset when it is let go short of the end, or when it loses focus.
-function slider(say, confirm) {
+function slider(say, confirm, { verb = 'cerrar', what = 'la tarea' } = {}) {
   const knob = el('span.knob', { 'aria-hidden': 'true' }, '›');
-  const words = el('span.slabel', 'Deslizá para cerrar');
+  const words = el('span.slabel', `Deslizá para ${verb}`);
   const track = el('div.slide', {
-    role: 'slider', tabindex: '0', 'aria-label': 'Deslizá para cerrar la tarea', 'aria-valuemin': '0', 'aria-valuemax': '100',
+    role: 'slider', tabindex: '0', 'aria-label': `Deslizá para ${verb} ${what}`, 'aria-valuemin': '0', 'aria-valuemax': '100',
     'aria-valuenow': '0', 'aria-valuetext': 'sin confirmar',
   }, words, knob);
   let at = 0;
@@ -99,7 +123,7 @@ function slider(say, confirm) {
     track.classList.remove('hint');
     void track.offsetWidth;
     track.classList.add('hint');
-    say('Deslizá el círculo hasta el final para cerrar');
+    say(`Deslizá el círculo hasta el final para ${verb}`);
   };
   track.addEventListener('animationend', () => track.classList.remove('hint'));
 
@@ -153,12 +177,16 @@ export function dismissClose() {
   if (open && !open.busy) open.dismiss();
 }
 
-// `task`: { id, tid, where, group, seed }. `onClosed` runs after a close that did something.
+// `task`: { id, tid, where, group, seed } closes a task; { repo, where, group, seed, returnKey } sweeps that repo. The
+// focus goes back to the `returnKey` element when the page was rebuilt meanwhile. `onClosed` runs after a run.
 export function openClose(task, { say, onClosed }) {
   if (open) return;
+  const sweep = task.repo !== undefined;
+  const name = sweep ? task.repo : task.tid;
+  const asked = sweep ? { repo: task.repo } : { id: task.id };
   const returnTo = document.activeElement;
   const scrim = el('div.scrim2', { onclick: () => dismissClose() });
-  const title = el('h2.dt', { id: 'close-title' }, `Cerrar ${task.tid}`);
+  const title = el('h2.dt', { id: 'close-title' }, sweep ? `Limpiar ${name}` : `Cerrar ${name}`);
   const band = glass(el('div.dband.glass', { 'data-group': task.group ?? '', 'data-seed': task.seed ?? '' },
     el('div.muted', task.where), title));
   const body = el('div.dbody');
@@ -172,7 +200,8 @@ export function openClose(task, { say, onClosed }) {
       dialog.remove();
       document.body.classList.remove('dialog-open');
       open = null;
-      returnTo?.focus?.({ preventScroll: true });
+      const again = task.returnKey ? document.querySelector(`[data-key="${CSS.escape(task.returnKey)}"]`) : null;
+      (again ?? (returnTo?.isConnected ? returnTo : null))?.focus?.({ preventScroll: true });
     },
   };
 
@@ -200,11 +229,11 @@ export function openClose(task, { say, onClosed }) {
     const parts = breakdown(plan.items);
     const total = parts.reduce((sum, [, bytes]) => sum + bytes, 0) || 1;
     if (!plan.items.length) {
-      body.replaceChildren(
-        el('p.nothing', 'No hay nada para borrar.'),
-        plan.kept.length ? el('div.gone', plan.kept.map(keptRow)) : null,
+      body.replaceChildren(...[
+        el('p.nothing', sweep ? `No hay nada para quitar en ${name}.` : 'No hay nada para borrar.'),
+        !plan.kept.length ? null : sweep ? sweepRows([], plan.kept) : el('div.gone', plan.kept.map(keptRow)),
         doneButton(),
-      );
+      ].filter(Boolean));
       body.querySelector('button').focus();
       return;
     }
@@ -213,8 +242,8 @@ export function openClose(task, { say, onClosed }) {
       freeBlock(plan.bytes, 'se liberan'),
       parts.length ? el('div.fbar', { 'aria-hidden': 'true' }, parts.map(([, bytes]) => el('i', { style: `flex:${bytes / total}` }))) : null,
       parts.length ? el('div.flegend.muted', parts.map(([name, bytes]) => el('span', el('b', { 'aria-hidden': 'true' }), `${name} ${size(bytes)}`))) : null,
-      el('div.gone', plan.items.filter((i) => i.kind !== 'build').map(goneRow), plan.kept.map(keptRow)),
-      slider(say, () => run(plan)),
+      sweep ? sweepRows(plan.items, plan.kept) : el('div.gone', plan.items.filter((i) => i.kind !== 'build').map((i) => goneRow(i)), plan.kept.map(keptRow)),
+      slider(say, () => run(plan), sweep ? { verb: 'limpiar', what: 'el repo' } : undefined),
       cancel(),
     ].filter(Boolean));
     dialog.focus({ preventScroll: true });
@@ -223,13 +252,14 @@ export function openClose(task, { say, onClosed }) {
   function showResult(result) {
     const failed = result.items.find((i) => i.status === 'failed');
     band.className = 'dband tall glass';
-    band.replaceChildren(el('div.muted', failed ? `${task.tid} quedó a medias` : `${task.tid} cerrada`),
+    const outcome = failed ? `${name} quedó a medias` : sweep ? `${name} limpio` : `${name} cerrada`;
+    band.replaceChildren(el('div.muted', outcome),
       el('div.big', ...freeBlock(result.freed, '').children), el('div.muted', 'liberados'));
     const rows = result.items.filter((i) => i.kind !== 'build').map((item) => el('div.g', { class: item.status === 'done' ? null : 'fail' },
       el('span.kind', KINDS[item.kind]),
       el('span', named(item), el('span.muted', ` · ${item.status === 'done' ? DONE_WORDS[item.kind] : item.status === 'failed' ? `falló: ${item.error}` : 'no se intentó'}`))));
     body.replaceChildren(el('div.gone', rows), doneButton());
-    say(failed ? `${task.tid} quedó a medias: ${size(result.freed)} liberados` : `${task.tid} cerrada: ${size(result.freed)} liberados`);
+    say(`${outcome}: ${size(result.freed)} liberados`);
     body.querySelector('button').focus();
   }
 
@@ -241,9 +271,9 @@ export function openClose(task, { say, onClosed }) {
   async function run(plan) {
     open.busy = true;
     body.querySelector('.dfoot')?.remove();
-    body.append(loadingWave('Cerrando'));
+    body.append(loadingWave(sweep ? 'Limpiando' : 'Cerrando'));
     try {
-      const answer = await postJson('/api/close', { id: task.id, dryRun: false, plan: plan.fingerprint });
+      const answer = await postJson('/api/close', { ...asked, dryRun: false, plan: plan.fingerprint });
       open.busy = false;
       if (answer.changed) return showPlan(answer.plan, 'Algo cambió desde que abriste esto: revisá la lista de nuevo.');
       showResult(answer.result);
@@ -256,5 +286,5 @@ export function openClose(task, { say, onClosed }) {
 
   body.replaceChildren(loadingWave('Mirando qué se puede borrar'));
   dialog.focus({ preventScroll: true });
-  postJson('/api/close', { id: task.id, dryRun: true }).then((answer) => open && showPlan(answer.plan), () => open && showError());
+  postJson('/api/close', { ...asked, dryRun: true }).then((answer) => open && showPlan(answer.plan), () => open && showError());
 }

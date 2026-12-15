@@ -14,6 +14,17 @@ const listFingerprint = (targets) => createHash('sha256')
 
 const TASK_ID = /^(?:[^:\s]+:)?[A-Z][A-Z0-9]{0,5}-\d+[a-z]?$/;
 
+// The repos a folder name stands for, one per identity (a repo and its worktrees are rows of one identity), the main
+// checkout's row first. The CLI and the server both resolve `<repo>` of a sweep with this.
+export function reposNamed(rows, name) {
+  const found = new Map();
+  for (const row of rows.filter((r) => r.name === name)) {
+    const have = found.get(row.identity);
+    if (!have || (row.main && !have.main)) found.set(row.identity, row);
+  }
+  return [...found.values()];
+}
+
 export const size = (bytes) =>
   bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
     : bytes >= 1024 ** 2 ? `${Math.round(bytes / 1024 ** 2)} MB` : `${Math.round(bytes / 1024)} KB`;
@@ -39,13 +50,15 @@ function header(plan, result) {
     : `close ${plan.label} stopped: ${done} of ${plan.items.length} removed, ${total} freed`;
 }
 
-function report(ctx, plan, result) {
+// A sweep has no task: its label is the repo's name, and `task` is null.
+function report(ctx, plan, result, sweep = false) {
   const items = result ? result.items : plan.items;
   if (ctx.values.json) {
-    items.forEach((item) => ctx.json({ type: 'item', task: plan.label, action: 'remove', ...item }));
-    plan.kept.forEach((item) => ctx.json({ type: 'item', task: plan.label, action: 'keep', ...item }));
-    ctx.json({ type: 'close', task: plan.label, dryRun: !result, removing: plan.items.length, kept: plan.kept.length,
-      bytes: plan.bytes, freed: result?.freed ?? null, ok: result?.ok ?? null, fingerprint: plan.fingerprint });
+    const task = sweep ? null : plan.label;
+    items.forEach((item) => ctx.json({ type: 'item', task, action: 'remove', ...item }));
+    plan.kept.forEach((item) => ctx.json({ type: 'item', task, action: 'keep', ...item }));
+    ctx.json({ type: 'close', task, ...(sweep ? { repo: plan.label } : {}), dryRun: !result, removing: plan.items.length,
+      kept: plan.kept.length, bytes: plan.bytes, freed: result?.freed ?? null, ok: result?.ok ?? null, fingerprint: plan.fingerprint });
     return;
   }
   const lines = [
@@ -80,12 +93,47 @@ async function mergedTargets(index, context) {
   return found;
 }
 
+// `--sweep <repo>`: everything of one repo that is finished. Without --yes it lists and ends with the fingerprint; with
+// --yes it runs only the plan that fingerprint belongs to.
+async function sweepRepo(ctx, index, context, name) {
+  const { yes } = ctx.values;
+  const expected = ctx.values.fingerprint;
+  const found = reposNamed(repoRows(index.db), name);
+  if (!found.length) {
+    // A task id or a branch is not a repo's name: say it is usage, not that the repo is missing.
+    if (TASK_ID.test(name) || name.includes('/')) throw new CliError('--sweep takes a repo name, not a task or a branch: see fdeck help close', 2);
+    throw new CliError(`no repo "${name}" in the index`, 3);
+  }
+  if (found.length > 1) {
+    if (ctx.values.json) found.forEach((row) => ctx.json({ type: 'candidate', repo: row.name, path: row.path, identity: row.identity }));
+    else {
+      ctx.print(`"${name}" is the name of ${found.length} different repos; nothing was done`);
+      capped(found.map((row) => `  ${row.path}`), { all: ctx.values.all, limit: 9, more: `${ctx.typed} --all` }).forEach(ctx.print);
+    }
+    return 2;
+  }
+  const target = { label: name, identity: found[0].identity, sweep: true };
+  const dry = !yes || Boolean(ctx.values['dry-run']);
+  if (dry) {
+    const plan = await planClose(target, context);
+    report(ctx, plan, undefined, true);
+    if (ctx.values.json) return plan.items.length ? 0 : 3;
+    ctx.print(`fingerprint ${plan.fingerprint}`);
+    return plan.items.length ? 0 : 3;
+  }
+  const { changed, plan, result } = await closeTarget(target, context, { expect: expected });
+  if (changed) throw new CliError(STALE);
+  report(ctx, plan, plan.items.length ? result : undefined, true);
+  if (!result.ok) return 1;
+  return plan.items.length ? 0 : 3;
+}
+
 export default {
   summary: 'remove a finished task\'s worktree, branches and build output, and hide its sessions',
-  usage: 'fdeck close <task-id|roadmap:task-id|branch> [--repo <name>] [--dry-run] [--fingerprint <fp>] [--all] [--json]  ·  fdeck close --merged [--yes] [--fingerprint <fp>]',
+  usage: 'fdeck close <task-id|roadmap:task-id|branch> [--repo <name>] [--dry-run] [--fingerprint <fp>] [--all] [--json]  ·  fdeck close --merged [--yes] [--fingerprint <fp>]  ·  fdeck close --sweep <repo> [--yes --fingerprint <fp>] [--all] [--json]',
   options: {
     'dry-run': { type: 'boolean' }, merged: { type: 'boolean' }, yes: { type: 'boolean' }, repo: { type: 'string' },
-    fingerprint: { type: 'string' },
+    fingerprint: { type: 'string' }, sweep: { type: 'boolean' },
   },
   details: [
     'Removes what belongs to the task: its worktrees, its local and origin branches (from its task file\'s Branch:',
@@ -108,10 +156,16 @@ export default {
     '--merged  every task whose pull request merged and whose worktree is still there, and every task with a branch',
     '       from Branch: or "Branch to integrate" that is merged into the default branch and still here (as a local',
     '       branch or a worktree), pull request or not: a dry run unless --yes',
+    '--sweep <repo>  everything finished in one repo, named as the board shows it (its folder name): the build output',
+    '       that git ignores in every checkout, the main one included, and the worktrees, local branches and origin',
+    '       branches whose work is merged. It never runs without a fingerprint: without --yes it lists what goes and what',
+    '       stays and ends with "fingerprint <value>"; --yes --fingerprint <value> runs only that list, and when the plan',
+    '       worked out now differs it removes nothing and exits 1. --yes without --fingerprint, or --sweep with a task, a',
+    '       branch, --merged or --repo, is usage (exit 2). Two repos with that folder name: exit 2 with both listed.',
     '--json fields: type "item": task, action (remove, keep), kind (build, worktree, branch, remote, session), repo,',
     '       path, name, branch, sha, bytes, reason and why (keep), status and error (after a run: done, failed,',
     '       not run); then type "close": task, dryRun, removing, kept, bytes, freed, ok, fingerprint; --merged adds',
-    '       type "merged": tasks, fingerprint.',
+    '       type "merged": tasks, fingerprint. With --sweep, task is null and type "close" adds repo.',
     'Exit 0 done, 1 a step failed, 2 usage or several matches, 3 nothing to remove.',
   ],
   positionals: 1,
@@ -119,14 +173,23 @@ export default {
     const [query] = ctx.positionals;
     const { merged, yes } = ctx.values;
     const dryRun = Boolean(ctx.values['dry-run']);
-    if (merged ? query : !query) throw new CliError('close needs a task id or a branch, or --merged: see fdeck help close', 2);
-    if (yes && !merged) throw new CliError('--yes goes with --merged: fdeck close <task> runs without it', 2);
+    const { sweep, repo, fingerprint: given } = ctx.values;
+    if (sweep) {
+      if (merged || repo !== undefined) throw new CliError('--sweep takes one repo name, and no --merged or --repo: see fdeck help close', 2);
+      if (!query) throw new CliError('--sweep needs the name of a repo: see fdeck help close', 2);
+      if (yes && given === undefined) throw new CliError('--sweep --yes needs the --fingerprint a dry run ended with: run fdeck close --sweep <repo> first', 2);
+      if (given !== undefined && !yes) throw new CliError('--fingerprint goes with --yes: without --yes a sweep only lists', 2);
+    } else {
+      if (merged ? query : !query) throw new CliError('close needs a task id or a branch, or --merged: see fdeck help close', 2);
+      if (yes && !merged) throw new CliError('--yes goes with --merged: fdeck close <task> runs without it', 2);
+    }
     const index = await readIndex(ctx);
     const context = { db: index.db, config: index.config, signals: index, env: ctx.env, cwd: ctx.cwd, now: Date.now(),
       log: () => {} };
 
     const expected = ctx.values.fingerprint;
     if (expected !== undefined && !expected.trim()) throw new CliError('--fingerprint needs the fingerprint a --dry-run ended with', 2);
+    if (sweep) return sweepRepo(ctx, index, context, query);
     let targets;
     let listed = null;
     if (merged) {

@@ -18,6 +18,11 @@ async function removeBuild(item, env) {
   if (!real || !worktree || real === worktree || !isWithin(worktree, real)) throw new Error('it is no longer inside its worktree');
   const rel = path.relative(worktree, real);
   if (!(await git(worktree, ['check-ignore', '-q', `${rel}/`], { env })).ok) throw new Error('git no longer ignores it');
+  // A worktree of the repo inside it is not build output, whatever the plan said.
+  const trees = await git(worktree, ['worktree', 'list', '--porcelain'], { env });
+  if (!trees.ok) throw new Error('git could not list the worktrees');
+  const held = trees.out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => realPath(l.slice(9)) ?? l.slice(9));
+  if (held.some((other) => other !== worktree && isWithin(real, other))) throw new Error('another worktree is inside it');
   await fs.rm(real, { recursive: true });
 }
 
@@ -91,8 +96,10 @@ export async function runPlan(plan, { db, env = process.env, now = Date.now(), l
       results.push({ ...item, status: 'failed', error: error.code ? `${item.kind} failed (${error.code})` : error.message });
     }
   }
-  const removed = results.filter((r) => r.kind === 'worktree' && r.status === 'done').map((r) => `disk:${r.path}`);
-  removed.forEach((key) => db.prepare('DELETE FROM cache WHERE key = ?').run(key));
+  // What `fdeck disk` measured of a worktree is wrong once the worktree, or the build output in it, is gone.
+  const changed = new Set(results.filter((r) => r.status === 'done' && (r.kind === 'worktree' || r.kind === 'build'))
+    .map((r) => `disk:${r.kind === 'build' ? r.worktree : r.path}`));
+  changed.forEach((key) => db.prepare('DELETE FROM cache WHERE key = ?').run(key));
   const freed = results.filter((r) => r.status === 'done').reduce((sum, r) => sum + r.bytes, 0);
   const count = (status) => results.filter((r) => r.status === status).length;
   log(`close ${plan.label}: ${count('done')} done, ${count('failed')} failed, ${count('not run')} not run, ${freed} bytes freed`);

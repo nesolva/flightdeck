@@ -92,6 +92,17 @@ export function isArchived(db, id) {
   ).get(id));
 }
 
+// Sessions the board leaves out (archived in the app, or hidden by a close) that never ended: they can still be alive
+// in a folder. Only a check that something is open somewhere reads them (a sweep); `identity` and `branch` as `place` says.
+export function hiddenLiveSessions(db) {
+  const closed = closedLookup(db);
+  const resolve = repoResolver(db.prepare('SELECT * FROM repos').all());
+  const archived = db.prepare('SELECT archived FROM desktop_records WHERE cli_id = ? ORDER BY mtime DESC LIMIT 1');
+  return db.prepare("SELECT * FROM sessions WHERE state != 'ended'").all()
+    .filter((row) => (row.tool === 'claude' && archived.get(row.session_id)?.archived) || closed(row))
+    .map((row) => ({ state: row.state, cwd: row.cwd, ...place(row, resolve) }));
+}
+
 // Archived sessions and those of a closed task are left out. Ended ones are returned, for the caller to hide.
 export function loadSessions(db, config, { home, env, now = Date.now() }) {
   foldSessions(db, home);

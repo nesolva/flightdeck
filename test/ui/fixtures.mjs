@@ -359,3 +359,36 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 }
+
+// ---- a repo sweep's dry run (T-21), as `POST /api/close { repo, dryRun: true }` answers it for acme-pay ----
+
+const MB = 1024 ** 2;
+const WT = '/srv/roots/acme-pay-worktrees';
+// Eight things stay, one of each reason the dialog words, so that only five show and "y 3 más" follows.
+const SWEEP_KEPT = [
+  { kind: 'branch', repo: 'acme-pay', name: 'main', reason: 'default-branch' },
+  { kind: 'worktree', repo: 'acme-pay', path: `${WT}/tax-lines`, branch: 'feat/tax-lines', reason: 'session-open' },
+  { kind: 'worktree', repo: 'acme-pay', path: `${WT}/scratch`, branch: null, reason: 'detached' },
+  { kind: 'branch', repo: 'acme-pay', name: 'feat/old-export', reason: 'closed-pr' },
+  { kind: 'branch', repo: 'acme-pay', name: 'feat/wip', reason: 'unmerged' },
+  { kind: 'remote', repo: 'acme-pay', name: 'origin/main', branch: 'main', reason: 'default-branch' },
+  { kind: 'branch', repo: 'acme-pay', name: 'release/acme-q4', reason: 'base-branch' },
+  { kind: 'build', repo: 'acme-pay', path: '/srv/roots/acme-pay/dist', worktree: '/srv/roots/acme-pay', reason: 'not-ignored' },
+].map((k) => ({ ...k, why: `english words for ${k.reason}` }));
+
+export function sweepPlan({ fingerprint = 'fp-sweep-a', extra = [] } = {}) {
+  const items = [
+    { kind: 'build', repo: 'acme-pay', path: '/srv/roots/acme-pay/node_modules', worktree: '/srv/roots/acme-pay', bytes: 1024 * MB },
+    { kind: 'worktree', repo: 'acme-pay', path: `${WT}/receipt-pdf`, branch: 'feat/receipt-pdf', ignored: [], bytes: 512 * MB },
+    { kind: 'branch', repo: 'acme-pay', name: 'feat/receipt-pdf', pr: { number: 11, state: 'MERGED' }, bytes: 0 },
+    { kind: 'branch', repo: 'acme-pay', name: 'fix/rounding', pr: null, bytes: 0 },
+    ...extra,
+    { kind: 'remote', repo: 'acme-pay', name: 'origin/feat/receipt-pdf', branch: 'feat/receipt-pdf', pr: { number: 11, state: 'MERGED' }, bytes: 0 },
+  ];
+  return { label: 'acme-pay', items, kept: SWEEP_KEPT, bytes: items.reduce((sum, i) => sum + i.bytes, 0), fingerprint };
+}
+
+export const emptySweepPlan = () => ({ label: 'acme-pay', items: [], kept: SWEEP_KEPT, bytes: 0, fingerprint: 'fp-sweep-none' });
+
+export const sweepResult = (plan) =>
+  ({ dryRun: false, changed: false, result: { items: plan.items.map((i) => ({ ...i, status: 'done' })), freed: plan.bytes } });

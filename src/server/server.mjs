@@ -170,6 +170,7 @@ export async function startServer({
     ['/api/pin', (body) => api.pin(body)],
     ['/api/close', (body) => api.close(body)],
     ['/api/open', (body) => api.open(body)],
+    ['/api/ship', (body) => api.ship(body)],
     ['/api/show', (body) => api.show(body)],
     ['/api/question', (body) => api.question(body)],
     ['/api/answer', (body) => api.answer(body)],
@@ -177,7 +178,7 @@ export async function startServer({
   ]);
 
   // Writes with no read, and say so.
-  const WRITE_ONLY = new Set(['/api/open', '/api/show', '/api/ask', '/api/question', '/api/answer']);
+  const WRITE_ONLY = new Set(['/api/open', '/api/ship', '/api/show', '/api/ask', '/api/question', '/api/answer']);
 
   async function route(req, res) {
     const pathname = req.url.split('?')[0];

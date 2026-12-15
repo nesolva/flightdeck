@@ -13,18 +13,19 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
 | What is waiting on the user, most urgent first? | `fdeck waiting` (`--focus`: pinned only) |
 | Which questions are the roadmaps still open on? | `fdeck waiting --questions` (not counted as waiting) |
 | Which roadmaps exist, and in what state? | `fdeck roadmaps` |
-| One roadmap, or one task in full | `fdeck show <roadmap\|task-id\|roadmap:task-id>` |
+| One roadmap, or one task in full; the next `gutix:ship` step | `fdeck show <roadmap\|task-id\|roadmap:task-id>` (`next:` line; `next` in `--json`) |
 | Which agent sessions are there, on which task? | `fdeck sessions` |
 | Which projects are configured? | `fdeck project list` |
 | A project's repos, PRs and review requests | `fdeck project show <name>` (reporting only: run it on your own; `null` is unknown, not none) |
 | What is a setting's value? | `fdeck config get <key>` (`fdeck help config` lists the keys) |
 | Roadmaps nothing has touched for N days | `fdeck stale --days 3` |
-| Branches left behind | `fdeck branches --forgotten` |
+| Branches left behind, in repos with a roadmap or a project | `fdeck branches --forgotten` (`--every-repo`: every repo) |
 | Disk used by worktrees and build output | `fdeck disk` |
 | What is snoozed or pinned? | `fdeck snoozed`, `fdeck pin` |
 | Hidden Claude sessions not yet archived | `fdeck closed` |
 | Is the background service running? | `fdeck daemon status` |
 | What would closing a task remove? | `fdeck close <task-id> --dry-run` |
+| What would cleaning up a whole repo remove? | `fdeck close --sweep <repo>` (only lists, ends with a fingerprint) |
 
 ## Reading the output
 
@@ -54,5 +55,13 @@ Ask `fdeck` before reading roadmaps: it answers from a local index in a few line
   the user the whole list (`--all`), including ignored files such as `.env` that go with a worktree, and run
   `fdeck close <task-id> --fingerprint <fp>` only after they say yes, with the fingerprint the dry run ended with. It
   does not ask again, and removes nothing (with `--merged`, skips that task) if what it would remove has changed since.
+- `fdeck show` and `fdeck roadmaps --json` carry `next`: the step `gutix:ship` would take on a roadmap with a local plan
+  (`integrate`, `dispatch` or `release`, with its `tasks`). A `why` (`plan-not-local`, `pulls-unknown`, `ship-running`, `path`)
+  means unknown, not "nothing to do"; only `null` is nothing to do. Report it; never run `/gutix:ship` on your own because
+  of it.
+- `fdeck close --sweep <repo>` without `--yes` only lists what finishing a whole repo would remove (build output in every
+  checkout, merged worktrees and branches), so you may run it on your own. Before `--sweep <repo> --yes`, show the user the
+  whole list (`--all`) and wait for their yes, then pass `--yes --fingerprint <fp>` with the fingerprint of that same dry
+  run. It never runs without one, and removes nothing, exit 1, if the repo changed since.
 - `fdeck close --merged` only lists. Add `--yes --fingerprint <fp>` only after the user approves that list.
 - `fdeck hook` is for the installed hooks. Never run it.

@@ -11,6 +11,7 @@ import sessionSection from '../cli/show/30-session.mjs';
 import { firstFailure } from '../collect/localci.mjs';
 import { runScope, runSeconds, taskRuns } from '../collect/task-runs.mjs';
 import { conflictOf } from '../index/conflict.mjs';
+import { nextStep } from '../index/next-step.mjs';
 import { findTarget, isPinned, targetKey } from '../index/snoozes.mjs';
 import { hiddenAsOld } from '../index/state.mjs';
 import { canOpen, taskSession } from './open-session.mjs';
@@ -88,7 +89,7 @@ const UNFINISHED = new Set(['todo', 'in progress', 'needs you', 'changes asked',
 
 // The repos a roadmap touches: its own and those its task rows name, when they are indexed repos. The Repo column
 // is free text ("acme-web (reads acme-api)"), and only real names belong in a filter or a link.
-function card(roadmap, needs, pins, known = null) {
+function card(roadmap, needs, pins, known = null, sessions = []) {
   const id = roadmapId(roadmap.path);
   const { type, path, ...summary } = roadmapObject(roadmap);
   return {
@@ -104,6 +105,8 @@ function card(roadmap, needs, pins, known = null) {
     pinned: pins.some((pin) => pin.target.path === roadmap.path),
     snoozed: Boolean(roadmap.snoozed?.all),
     sessions: (roadmap.sessions ?? []).filter((s) => s.state !== 'ended').map(publicSession),
+    // The step, without its command or the path: the board never says where a file is.
+    next: nextStep(roadmap, { sessions }),
   };
 }
 
@@ -130,7 +133,7 @@ export function boardView({ signals, pins, snoozes }, { config, now }) {
     })),
     cards: roadmaps
       .filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }))
-      .map((r) => card(r, needsYou, pins, repoNames(signals))),
+      .map((r) => card(r, needsYou, pins, repoNames(signals), sessions)),
     loose: sessions.filter((s) => !s.roadmap && s.state !== 'ended').map(publicSession),
     snoozed: snoozes.map((s) => ({
       id: targetId(s.target), label: s.label, title: titleNow(s.target, signals), kind: s.target.kind, mode: s.mode, until: s.until,
@@ -179,7 +182,7 @@ const rowFlags = (roadmap, task, pins) => ({
 export function roadmapView(roadmap, { signals, pins }) {
   const needs = needsItems(signals.roadmaps, signals.sessions, pins).filter((i) => i.roadmap === roadmapId(roadmap.path));
   return {
-    ...card(roadmap, needs, pins, repoNames(signals)),
+    ...card(roadmap, needs, pins, repoNames(signals), signals.sessions),
     needsYou: needs,
     goal: roadmap.goal,
     plan: roadmap.plan,
