@@ -34,6 +34,10 @@
   ([decision 0007](../docs/decisions/0007-a-roadmap-says-where-it-stands-without-guessing.md)).
 - Pull requests are fetched per repo only for configured projects, and what `gh` could not answer is `null`, never `[]`
   ([decision 0008](../docs/decisions/0008-a-project-is-a-configured-set-of-repos.md)).
+- The next step is computed only for `Plan: local` roadmaps and never sent: `POST /api/ship` recomputes it, builds the
+  link from the fixed `/gutix:ship <step> <path>` template and indexed values only, and opens Claude with it unsent. It
+  never counts in «Te esperan» or notifies, and the board's JSON has no path or command
+  ([decision 0009](../docs/decisions/0009-the-next-step-is-written-never-sent.md)).
 - Fixtures, tests, docs and screenshots use synthetic data: no real project, path, host or person.
 
 ## Human-read paths (read line by line before merge)
