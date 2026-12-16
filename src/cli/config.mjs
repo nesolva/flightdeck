@@ -1,4 +1,5 @@
 import os from 'node:os';
+import path from 'node:path';
 import { daemonBeat, isAlive } from '../collect/keeper.mjs';
 import { SETTING_KEYS, homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
@@ -57,6 +58,13 @@ const ACTIONS = {
   set: {
     args: 2,
     async run(ctx, key, json) {
+      // Switching the autopilot on, its merge policy and its limits are the user's: an agent cannot raise them.
+      if (key === 'pilot' || key.startsWith('pilot.')) {
+        const where = key === 'pilot.enabled'
+          ? 'switch a roadmap on in the Flightdeck app; fdeck pilot off turns it off'
+          : `edit ${path.join(homeDir(ctx.env), 'config.json')} by hand or use the app's settings`;
+        throw new CliError(`${key} cannot be changed from the CLI: ${where}`, 2);
+      }
       let value;
       try {
         value = JSON.parse(json);
@@ -79,6 +87,7 @@ export default {
     ...[0, 6, 12].map((from) => `  ${SETTING_KEYS.slice(from, from + 6).join(', ')}`),
     'Without a running daemon, set says on stderr to run fdeck reindex.',
     '--json fields: type "config", key, value',
+    'pilot.* is not set here: the merge policy and the limits are edited in config.json or the app.',
     'Exit 2 on an unknown key, a value that is not JSON or one the check refuses (config.json is left as it was),',
     '1 when config.json is invalid on disk or changed while being written. Never exits 3.',
   ],

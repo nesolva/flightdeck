@@ -242,3 +242,24 @@ test('config cli: reindex and the settings API suggest the same, and its line is
       + " with fdeck project set 'o'\\''brien notes' 'o'\\''brien notes' 'umbrella'",
   ]);
 });
+
+test('config cli: pilot keys are refused with exit 2, say where they change and write nothing', async () => {
+  const ws = scratch();
+  const before = fs.readFileSync(ws.file, 'utf8');
+
+  for (const [key, value, where] of [
+    ['pilot.enabled', 'true', 'switch a roadmap on in the Flightdeck app'],
+    ['pilot.merge', '{"acme":"after-review"}', `edit ${ws.file} by hand`],
+    ['pilot.maxSessions', '8', `edit ${ws.file} by hand`],
+    ['pilot', '{"enabled":true}', `edit ${ws.file} by hand`],
+  ]) {
+    const refused = await ws.fdeck('config', 'set', key, value);
+    assert.equal(refused.code, 2, key);
+    assert.equal(refused.out, '');
+    assert.ok(refused.err.startsWith(`fdeck: ${key} cannot be changed from the CLI: `), refused.err);
+    assert.ok(refused.err.includes(where), refused.err);
+  }
+  assert.equal(fs.readFileSync(ws.file, 'utf8'), before);
+  // A key that merely starts like it is an ordinary unknown key, not the pilot's.
+  assert.equal((await ws.fdeck('config', 'set', 'pilots', '1')).code, 2);
+});

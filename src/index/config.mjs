@@ -16,6 +16,14 @@ export const DEFAULTS = {
   buildDirs: ['target', 'node_modules', 'dist', '.next', 'build'],
   cache: { ghSeconds: 180, localciSeconds: 120 },
   cleanup: { deleteRemoteBranch: true, hideSession: true },
+  pilot: {
+    enabled: false,
+    maxSessions: 4,
+    maxPerRepo: 3,
+    usageStop: { fiveHour: 85, sevenDay: 90 },
+    models: { step: 'sonnet', worker: 'sonnet', release: 'opus' },
+    merge: {},
+  },
 };
 
 export function expandHome(value) {
@@ -85,13 +93,60 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
       config.cleanup[key] = DEFAULTS.cleanup[key];
     }
   }
+  checkPilot(config, user.pilot, warn);
   return config;
+}
+
+// The app's settings write never touches `pilot`, so a wrong value is a hand-edited file: each falls back to its
+// own default and `warn` says which. `merge` keeps what was written: the policy reads each entry itself.
+function checkPilot(config, given, warn) {
+  const defaults = DEFAULTS.pilot;
+  const wrote = isObject(given) ? given : {};
+  if (given !== undefined && !isObject(given)) warn('pilot must be an object: using the defaults');
+  const inRange = (value, [fewest, most]) => Number.isInteger(value) && value >= fewest && value <= most;
+  const between = ([fewest, most]) => `must be a whole number from ${fewest} to ${most}`;
+  const pilot = { ...wrote, enabled: defaults.enabled, models: { ...defaults.models }, usageStop: { ...defaults.usageStop }, merge: {} };
+  if (wrote.enabled !== undefined) {
+    if (typeof wrote.enabled === 'boolean') pilot.enabled = wrote.enabled;
+    else warn(`pilot.enabled must be true or false: using ${defaults.enabled}`);
+  }
+  for (const key of ['maxSessions', 'maxPerRepo']) {
+    pilot[key] = defaults[key];
+    if (wrote[key] === undefined) continue;
+    if (inRange(wrote[key], PILOT_RANGES[key])) pilot[key] = wrote[key];
+    else warn(`pilot.${key} ${between(PILOT_RANGES[key])}: using ${defaults[key]}`);
+  }
+  const group = (name, note) => {
+    if (wrote[name] === undefined) return {};
+    if (isObject(wrote[name])) return wrote[name];
+    warn(`pilot.${name} ${note}: using the defaults`);
+    return {};
+  };
+  const stop = group('usageStop', 'must hold fiveHour and sevenDay');
+  for (const key of Object.keys(defaults.usageStop)) {
+    if (stop[key] === undefined) continue;
+    if (inRange(stop[key], PILOT_RANGES[key])) pilot.usageStop[key] = stop[key];
+    else warn(`pilot.usageStop.${key} ${between(PILOT_RANGES[key])}: using ${defaults.usageStop[key]}`);
+  }
+  const named = group('models', 'must name a model for step, worker and release');
+  for (const key of Object.keys(defaults.models)) {
+    if (named[key] === undefined) continue;
+    if (typeof named[key] === 'string' && MODEL_NAME.test(named[key])) pilot.models[key] = named[key];
+    else warn(`pilot.models.${key} must be a model name: using ${defaults.models[key]}`);
+  }
+  if (wrote.merge !== undefined) {
+    if (isObject(wrote.merge)) pilot.merge = { ...wrote.merge };
+    else warn('pilot.merge must map an owner or owner/repo to never or after-review: nothing will merge');
+  }
+  config.pilot = pilot;
 }
 
 // ---- the keys the app may change ----
 
 export const NOTIFY_STATES = ['asked', 'permission', 'done', 'changes asked', 'stuck'];
 export const THEMES = ['system', 'light', 'dark'];
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+export const PILOT_RANGES = { maxSessions: [1, 16], maxPerRepo: [1, 16], fiveHour: [1, 100], sevenDay: [1, 100] };
 export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240], abandonedDays: [1, 365] };
 const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession'];
 export const SETTING_KEYS = [
