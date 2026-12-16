@@ -46,6 +46,11 @@ export function parsePayload(input) {
 }
 
 async function record(home, tool, event, stdin) {
+  // The status line, not a session event: it keeps the plan's usage, not a session file.
+  if (tool === 'claude' && event === 'usage') {
+    const { runUsage } = await import('./usage.mjs');
+    return runUsage(home, stdin);
+  }
   if (!knownEvent(tool, event)) throw new HookError('unknown tool or event');
   const payload = parsePayload(await readStdin(stdin));
   if (isCursorCaller(tool, payload)) return;
@@ -70,7 +75,7 @@ export async function runHook([tool = '', event = ''], { env = process.env, stdi
   } catch (error) {
     // Only this file's own words and error codes reach the log.
     const reason = error instanceof HookError ? error.message : (error?.code ?? error?.name ?? 'error');
-    const label = knownEvent(tool, event) ? `${tool} ${event}` : '(unknown)';
+    const label = knownEvent(tool, event) || (tool === 'claude' && event === 'usage') ? `${tool} ${event}` : '(unknown)';
     if (home) logLine(home, `hook ${label}: ${reason}`);
   }
   return 0;

@@ -182,15 +182,28 @@ test('whatever it is given, the hook prints nothing, exits 0 and logs no payload
     [['claude', 'SYNTHETIC-USER-TEXT'], '{}'],
     [['claude', 'Stop', '--help'], ''],
     [[], ''],
+    // The usage hook is a status line: it is no exception either.
+    [['claude', 'usage'], '{"model": SYNTHETIC-USER-TEXT'],
+    [['claude', 'usage'], 'null'],
   ];
   for (const [args, input] of cases) {
     const result = run(args, input);
     assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', ''], `${args} ${input}`);
   }
+  // A status line without limits is normal, not an error: nothing is saved and nothing is logged.
+  for (const input of ['{}', '{"rate_limits": null}', '{"rate_limits": {"five_hour": "SYNTHETIC-USER-TEXT"}}']) {
+    const result = run(['claude', 'usage'], input);
+    assert.deepEqual([result.status, result.stdout, result.stderr], [0, '', ''], input);
+  }
   assert.deepEqual(fs.readdirSync(home), ['flightdeck.log']);
   const log = fs.readFileSync(path.join(home, 'flightdeck.log'), 'utf8');
   assert.equal(log.trim().split('\n').length, cases.length);
   assert.doesNotMatch(log, USER_TEXT);
+
+  // Good limits are saved without any of the text around them, and the hook still prints nothing.
+  const good = run(['claude', 'usage'], JSON.stringify({ model: { display_name: 'SYNTHETIC-USER-TEXT' }, rate_limits: { five_hour: { used_percentage: 20, resets_at: 4102444800 } } }));
+  assert.deepEqual([good.status, good.stdout, good.stderr], [0, '', '']);
+  assert.doesNotMatch(fs.readFileSync(path.join(home, 'usage.json'), 'utf8'), USER_TEXT);
 
   // A data dir that cannot be written is Flightdeck broken: still silent.
   write(path.join(tempDir(), 'file'), 'x');
@@ -198,6 +211,12 @@ test('whatever it is given, the hook prints nothing, exits 0 and logs no payload
     input: JSON.stringify(payload('stop')), env: { ...process.env, FLIGHTDECK_HOME: path.join(temps.at(-1), 'file') }, encoding: 'utf8',
   });
   assert.deepEqual([broken.status, broken.stdout, broken.stderr], [0, '', '']);
+  const brokenUsage = spawnSync(process.execPath, [BIN, 'hook', 'claude', 'usage'], {
+    input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 20, resets_at: 4102444800 } } }),
+    env: { ...process.env, FLIGHTDECK_HOME: path.join(temps.at(-1), 'file') },
+    encoding: 'utf8',
+  });
+  assert.deepEqual([brokenUsage.status, brokenUsage.stdout, brokenUsage.stderr], [0, '', '']);
 
   // So is an install whose node or script is gone: the installed command itself stays silent.
   const command = hookCommand('claude', 'Stop', { node: "/nowhere/it's node", script: '/nowhere/bin/deck.mjs' });

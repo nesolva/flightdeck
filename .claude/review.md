@@ -4,7 +4,8 @@
 - Nothing writes to a roadmap, a task file or another app's session records. Unreadable data is unknown, never a guess
   ([decision 0001](../docs/decisions/0001-roadmaps-are-the-source-of-truth.md)).
 - A hook prints nothing, exits 0 whatever it is given, and stores or logs no prompt, response, tool input or command
-  text. It opens no database
+  text. It opens no database. The `usage` status-line command keeps only two percentages, two reset times and the
+  time of the reading
   ([decision 0002](../docs/decisions/0002-hooks-are-silent-and-store-no-text.md)).
 - The one exception is the `ask` hook: it may print only an answer the user gave in the app, built from the question
   it received, and it stores and logs no text of it. Any other hook that prints is a violation
