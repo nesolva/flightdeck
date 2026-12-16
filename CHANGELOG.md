@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: 0.7.1
+
+- **Retire a roadmap you gave up on, without touching the project.** `fdeck drop <roadmap> [--reason <text>]` makes it
+  `replaced`, as if its `Status:` line said superseded, from Flightdeck's own state: no roadmap file is edited, so it
+  needs no commit or push. It leaves `fdeck waiting`, «Te esperan» and the in-flight counts; `fdeck show` still shows it
+  with the reason and the date (`dropped` in `--json`). `fdeck undrop <roadmap>` brings it back. `docs/agents.md` tells
+  agents to run `fdeck drop` with the reason when the user abandons a roadmap.
+- **The app:** each row of «Te esperan» that belongs to a roadmap has a quiet **Ya no va** action, with a confirmation
+  that names the roadmap and a **Deshacer** right after. A row that has waited more than 7 days shows «¿Sigue vigente?»
+  beside it. A dropped roadmap is tagged «Dado de baja» under Terminados.
+
 ## 0.7.0
 
 The next step of a roadmap, and cleaning up a whole repo. You don't need to run `fdeck install` again. Agents: copy the

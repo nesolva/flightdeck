@@ -1,4 +1,4 @@
-// What the routes do. Reads come from the index and the caches; the writes are snoozes, pins and closing a task. One
+// What the routes do. Reads come from the index and the caches; the writes are snoozes, pins, dropping a roadmap and closing a task. One
 // request goes to the Claude app, to open a session or to start a step in a new one, and one to Flightdeck.app, to show
 // a screen.
 import { find } from '../cli/_find.mjs';
@@ -7,6 +7,7 @@ import { planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { projectRepos } from '../collect/project-view.mjs';
 import { collectSignals, repoRows } from '../collect/signals.mjs';
+import { addDrop, removeDrop } from '../index/drops.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { nextStep, shipCommand } from '../index/next-step.mjs';
 import { isArchived } from '../index/sessions.mjs';
@@ -175,6 +176,16 @@ export function createApi({
         until = addSnooze(db, { target, label, mode: body.mode, fingerprint: mark }, now());
       });
       return { ok: true, id: body.id, mode: body.mode, until };
+    },
+    // { id, dropped }: retires a roadmap in Flightdeck only (true), or brings it back (false). Only a roadmap.
+    async drop(body) {
+      if (typeof body.dropped !== 'boolean') throw new HttpError(400, 'dropped is true or false');
+      const data = await read({ fresh: true });
+      const { roadmap } = found(body.id, data, 'roadmap');
+      if (body.dropped) addDrop(db, { path: roadmap.path, ref: roadmap.ref }, now());
+      else removeDrop(db, roadmap.path);
+      snapshot.invalidate();
+      return { ok: true, id: body.id, dropped: body.dropped };
     },
     // { id, dryRun, plan } closes a task; { repo, dryRun, plan } sweeps a whole repo (its folder name). A dry run returns
     // the plan; a run needs that plan's fingerprint, and when the plan worked out now differs it runs nothing and

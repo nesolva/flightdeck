@@ -67,7 +67,7 @@ async function readBody(req, limit = BODY_BYTES) {
   return value;
 }
 
-// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), close(body), open(body), show(body),
+// `api`: { board(), roadmap(id), task(id), repo(name), snooze(body), pin(body), drop(body), close(body), open(body), show(body),
 // ask(body, settle), question(body), answer(body), dropAsk(id), releaseAsks(), ready() }.
 // The token is new on every start.
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
@@ -168,6 +168,7 @@ export async function startServer({
   const WRITES = new Map([
     ['/api/snooze', (body) => api.snooze(body)],
     ['/api/pin', (body) => api.pin(body)],
+    ['/api/drop', (body) => api.drop(body)],
     ['/api/close', (body) => api.close(body)],
     ['/api/open', (body) => api.open(body)],
     ['/api/ship', (body) => api.ship(body)],

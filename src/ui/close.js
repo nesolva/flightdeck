@@ -177,18 +177,14 @@ export function dismissClose() {
   if (open && !open.busy) open.dismiss();
 }
 
-// `task`: { id, tid, where, group, seed } closes a task; { repo, where, group, seed, returnKey } sweeps that repo. The
-// focus goes back to the `returnKey` element when the page was rebuilt meanwhile. `onClosed` runs after a run.
-export function openClose(task, { say, onClosed }) {
-  if (open) return;
-  const sweep = task.repo !== undefined;
-  const name = sweep ? task.repo : task.tid;
-  const asked = sweep ? { repo: task.repo } : { id: task.id };
+// The dialog's frame, shared by closing and dropping: a scrim, a band with `where` and the title, and a body. Focus
+// stays in the dialog and its keys go no further. `returnKey`: where the focus goes back when the page was rebuilt.
+function frame({ where, group, seed, returnKey, heading }) {
   const returnTo = document.activeElement;
   const scrim = el('div.scrim2', { onclick: () => dismissClose() });
-  const title = el('h2.dt', { id: 'close-title' }, sweep ? `Limpiar ${name}` : `Cerrar ${name}`);
-  const band = glass(el('div.dband.glass', { 'data-group': task.group ?? '', 'data-seed': task.seed ?? '' },
-    el('div.muted', task.where), title));
+  const title = el('h2.dt', { id: 'close-title' }, heading);
+  const band = glass(el('div.dband.glass', { 'data-group': group ?? '', 'data-seed': seed ?? '' },
+    el('div.muted', where), title));
   const body = el('div.dbody');
   const dialog = el('div.dlg', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'close-title', tabindex: '-1' }, band, body);
   document.body.append(scrim, dialog);
@@ -200,12 +196,11 @@ export function openClose(task, { say, onClosed }) {
       dialog.remove();
       document.body.classList.remove('dialog-open');
       open = null;
-      const again = task.returnKey ? document.querySelector(`[data-key="${CSS.escape(task.returnKey)}"]`) : null;
+      const again = returnKey ? document.querySelector(`[data-key="${CSS.escape(returnKey)}"]`) : null;
       (again ?? (returnTo?.isConnected ? returnTo : null))?.focus?.({ preventScroll: true });
     },
   };
 
-  // Focus stays in the dialog; keys go no further than it.
   dialog.addEventListener('keydown', (event) => {
     event.stopPropagation();
     if (event.key === 'Escape') return dismissClose();
@@ -221,6 +216,47 @@ export function openClose(task, { say, onClosed }) {
       first.focus();
     }
   });
+  return { band, body, dialog };
+}
+
+// `roadmap`: { id, title, where, group, seed, returnKey }. Asks once, naming the roadmap, then retires it in Flightdeck
+// only. `onDropped` runs after it was; the page offers the way back.
+export function openDrop(roadmap, { say, onDropped }) {
+  if (open) return;
+  const { body, dialog } = frame({ ...roadmap, heading: `¿Dar de baja ${roadmap.title}?` });
+  const stay = el('button.textbtn', { type: 'button', onclick: () => dismissClose() }, 'Cancelar');
+  const note = el('p.note', { role: 'alert', hidden: true }, 'No se pudo dar de baja. Probá de nuevo en un momento.');
+  const confirm = el('button.btn.primary.full', { type: 'button', onclick: async () => {
+    open.busy = true;
+    confirm.disabled = true;
+    note.hidden = true;
+    try {
+      await postJson('/api/drop', { id: roadmap.id, dropped: true });
+      open.busy = false;
+      dismissClose();
+      onDropped?.();
+    } catch {
+      open.busy = false;
+      confirm.disabled = false;
+      note.hidden = false;
+    }
+  } }, 'Dar de baja');
+  body.replaceChildren(
+    el('p', 'Deja de aparecer en «Te esperan» y en «En vuelo». No se toca ningún archivo del proyecto.'),
+    note, confirm, el('div.dfoot', stay));
+  say?.(`¿Dar de baja ${roadmap.title}?`);
+  dialog.focus({ preventScroll: true });
+  confirm.focus({ preventScroll: true });
+}
+
+// `task`: { id, tid, where, group, seed } closes a task; { repo, where, group, seed, returnKey } sweeps that repo. The
+// focus goes back to the `returnKey` element when the page was rebuilt meanwhile. `onClosed` runs after a run.
+export function openClose(task, { say, onClosed }) {
+  if (open) return;
+  const sweep = task.repo !== undefined;
+  const name = sweep ? task.repo : task.tid;
+  const asked = sweep ? { repo: task.repo } : { id: task.id };
+  const { band, body, dialog } = frame({ ...task, heading: sweep ? `Limpiar ${name}` : `Cerrar ${name}` });
 
   const cancel = () => el('div.dfoot', el('button.textbtn', { type: 'button', onclick: () => dismissClose() }, 'Cancelar'));
   const doneButton = () => el('button.btn.primary.full', { type: 'button', onclick: () => dismissClose() }, 'Listo');

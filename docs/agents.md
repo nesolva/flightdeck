@@ -73,6 +73,7 @@ acme-docs/plan:T-02  todo  Search box
 | `fdeck close --sweep <repo>` | what finishing a whole repo would remove and keep: a dry run that ends with a fingerprint; removes only with `--yes --fingerprint <fp>` |
 | `fdeck closed` | hidden Claude sessions the app has not archived, for an agent to archive with its own tool |
 | `fdeck snooze`, `snoozed`, `unsnooze`, `pin` | set items aside, or focus on them |
+| `fdeck drop <roadmap> [--reason <text>]`, `undrop <roadmap>` | retire a roadmap the user abandoned, or bring it back; Flightdeck's own state, no project file is touched |
 | `fdeck project show <name>` | one project: its repos' git state, open pull requests, review requests and abandoned pull requests |
 | `fdeck project list\|set\|rm` | list, set or remove projects; `set` and `rm` only when asked |
 | `fdeck config get\|set` | read or change one setting; `set` only when asked |
@@ -102,7 +103,7 @@ it, put it in a code block.
 | `unparsed` | its task table cannot be read; the line says why |
 | `unknown` | none `in progress`, and its open rows don't say what is running (`integrated`, `ready` or a row whose pull request is merged, for example) |
 | `idle` | never started, whatever its age; or only `todo` and waiting rows are left and something changed within `staleDays` |
-| `replaced` | the roadmap says it is deprecated or superseded |
+| `replaced` | the roadmap says it is deprecated or superseded, or the user dropped it (`fdeck drop`) |
 | `done` | every row is closed, parked or overtaken by a pull request that reached the default branch |
 
 - **Never started** means that no row is `merged`, `done` or `integrated`, and every open row is `todo` or only waits
@@ -124,7 +125,7 @@ it, put it in a code block.
   row's note). `deferred` is **parked**: the row stays listed, but it does not keep a roadmap open, and neither the
   row nor a failing check on its pull request is a wait.
 - **`replaced`** takes a line that starts with `Status:` before the first `##` heading and says `deprecated` or
-  `superseded`. Such a roadmap is never `needs you` or `in flight`, adds no waits and no open questions, gets no
+  `superseded`, or a roadmap dropped with `fdeck drop`. Such a roadmap is never `needs you` or `in flight`, adds no waits and no open questions, gets no
   sessions linked to it, and `fdeck show <task-id>` prefers another roadmap with that id. A row's `superseded` status
   is something else: that row is still open.
 - **Why a roadmap is `stuck`:** `fdeck show <roadmap>` lists the rows still open, and `fdeck stale` how many days it
@@ -427,10 +428,27 @@ Flightdeck, run `fdeck reindex` once so older records get it too.
 {"type":"session","tool":"claude","sessionId":"0c0c0c0c-0000","parent":{"id":"0b0b0b0b-0000","title":"Dispatch acme"}, …}
 ```
 
+## Retiring a roadmap
+
+`fdeck drop <roadmap> [--reason <text>]` retires a roadmap that the user abandoned, and `fdeck undrop <roadmap>` brings
+it back. `<roadmap>` is what `fdeck show` takes; a task id is refused (exit 2). The roadmap becomes `replaced`, with
+the same meaning as the `Status:` line above, but from Flightdeck's own state: no roadmap or task file is read for it
+or written, so there is nothing to commit or push. **When the user says they abandoned a roadmap, run `fdeck drop` with
+the reason**, instead of editing the roadmap. Dropping again replaces the reason.
+
+```
+fdeck drop acme-api/old-idea --reason "superseded by checkout" --json
+{"type":"drop","ref":"acme-api/old-idea","reason":"superseded by checkout","at":"2026-12-15T10:00:00.000Z"}
+```
+
+`fdeck undrop --json` prints `{"type":"undrop","ref":…}`. Both exit 1 when nothing matches (or, for `undrop`, when the
+roadmap is not dropped) and 2 when several roadmaps match. `fdeck show` prints a line `dropped <date>: <reason>` under
+the first one, and its `--json` roadmap object has `dropped: { reason, at }`, or `null`.
+
 ## What the agent may do on its own
 
 The skill lets the agent run the commands that only report, `fdeck project list` and `fdeck config get` among them. It
-snoozes, pins, installs or opens the app only when asked, and the same goes for `fdeck project set`, `fdeck project rm`
+snoozes, pins, installs or opens the app only when asked (`fdeck drop` is for when the user says a roadmap is abandoned), and the same goes for `fdeck project set`, `fdeck project rm`
 and `fdeck config set`: a `fdeck reindex` suggestion is yours to accept. Before `fdeck close` without `--dry-run`, or
 `fdeck close --merged --yes`, it shows you the full list and waits for your yes, because the command itself does not
 ask. It passes `--fingerprint` with the value the dry run ended with, so that what the command removes is what you

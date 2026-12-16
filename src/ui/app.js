@@ -4,7 +4,7 @@ import { el, getJson, loadingWave, postJson, theme } from './dom.js';
 import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
 import { repaintAll } from './glass.js';
 import { answerOpen, focusQuietly, openAnswer, settlePeek, syncAnswer } from './answer.js';
-import { closeOpen, openClose } from './close.js';
+import { closeOpen, openClose, openDrop } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
 import {
   boardScreen, cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
@@ -57,12 +57,14 @@ const say = (words) => {
 };
 
 let noticeTimer = null;
-function tell(words, { failed = false } = {}) {
+// `undo`: a way back, offered while the notice stays.
+function tell(words, { failed = false, undo = null } = {}) {
   clearTimeout(noticeTimer);
   notice.textContent = '';
   notice.classList.toggle('fail', failed);
-  requestAnimationFrame(() => (notice.textContent = words));
-  noticeTimer = setTimeout(() => (notice.textContent = ''), failed ? 10_000 : 6000);
+  requestAnimationFrame(() => notice.replaceChildren(words, ...(undo
+    ? [' ', el('button.textbtn.link', { type: 'button', onclick: undo }, 'Deshacer')] : [])));
+  noticeTimer = setTimeout(() => (notice.textContent = ''), failed || undo ? 10_000 : 6000);
 }
 
 // ---- routes ----
@@ -237,6 +239,25 @@ function closeTask(task) {
   openClose(task, { say, onClosed: () => refresh() });
 }
 
+// `roadmap`: { id, title, where, group, seed, returnKey } (screens.js `dropInfo`). The way back is offered right after.
+function dropRoadmap(roadmap) {
+  closeMenu({ restore: false });
+  openDrop(roadmap, { say, onDropped: () => {
+    refresh();
+    tell(`${roadmap.title} dada de baja.`, { undo: () => undropRoadmap(roadmap) });
+  } });
+}
+
+async function undropRoadmap(roadmap) {
+  try {
+    await postJson('/api/drop', { id: roadmap.id, dropped: false });
+    refresh();
+    tell(`${roadmap.title} volvió.`);
+  } catch {
+    tell('No se pudo deshacer. Probá con fdeck undrop.', { failed: true });
+  }
+}
+
 function copy(text) {
   navigator.clipboard.writeText(text).then(() => say(`Copiado: ${text}`), () => say('No se pudo copiar'));
 }
@@ -260,6 +281,7 @@ function menuItems(target) {
     target.copy ? { label: 'Copiar', mono: target.copy, action: () => copy(target.copy) } : null,
     'sep',
     target.close ? { label: 'Cerrar tarea…', danger: true, action: () => closeTask(target.close) } : null,
+    target.drop ? { label: 'Ya no va…', danger: true, action: () => dropRoadmap(target.drop) } : null,
   ].filter(Boolean);
   // No separator at either end, nor two in a row.
   const out = [];
@@ -365,6 +387,7 @@ const view = () => ({
   },
   loading: loadingWave,
   closeTask,
+  dropRoadmap,
   answerSession,
   opening: state.opening,
   openSession,

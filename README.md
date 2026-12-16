@@ -239,6 +239,23 @@ fdeck snooze <id> tomorrow
 `fdeck snoozed` lists what is snoozed, `fdeck unsnooze <id>` wakes it, and `fdeck pin <id>` pins it
 (`fdeck --focus` shows the pinned items).
 
+## Retire a roadmap you gave up on
+
+A roadmap you abandoned stays in **Te esperan** until it is retired. Retire it from Flightdeck without touching the
+project: each row of **Te esperan** that belongs to a roadmap has a quiet **Ya no va** button (on hover; always shown
+once the row has waited more than 7 days, next to «¿Sigue vigente?»). It asks first, names the roadmap, and the notice
+that follows has **Deshacer**. From the terminal:
+
+```bash
+fdeck drop <roadmap> --reason "superseded by the new checkout"
+fdeck undrop <roadmap>
+```
+
+A dropped roadmap is **replaced**, as if its `Status:` line said so: it leaves `fdeck waiting`, **Te esperan** and the
+in-flight counts, is tagged "Dado de baja" under **Terminados**, and `fdeck show` still shows it with the reason and the
+date. This lives in Flightdeck only: no roadmap or task file is written, so it needs no commit. A row of a session
+that asks has no button, since it is a live session and not a plan.
+
 ## The Flightdeck app
 
 Flightdeck.app is the board in a window of its own, a menu-bar item and the sender of Flightdeck's notifications. It
