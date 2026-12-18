@@ -1,6 +1,6 @@
 // Claude desktop session records. They are the app's own undocumented files: only ever read,
-// and anything missing or in another shape reads as unknown. Of the app's text, only the title is kept, and of
-// `spawnedFrom` only the id of the record it names.
+// and anything missing or in another shape reads as unknown. Of the app's text, only the title is kept, of
+// `spawnedFrom` only the id of the record it names, and of each pull request only its state.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +25,19 @@ export const desktopDir = (env) =>
 const text = (value) => (typeof value === 'string' && value ? value : null);
 const list = (value) => (Array.isArray(value) ? value : []);
 
+const PR_STATES = new Set(['OPEN', 'MERGED', 'CLOSED']);
+
+// The state of each pull request of the session, or null when the record has no list. One the session only saw, or
+// did not read as its own, counts only while it is not known to be over: it can hold the session back, never finish it.
+function prStates(prs) {
+  if (!Array.isArray(prs)) return null;
+  return prs.flatMap((pr) => {
+    const state = PR_STATES.has(pr?.state) ? pr.state : 'UNKNOWN';
+    const seen = pr?.onlySeen === true || pr?.notOwnRead === true;
+    return seen && (state === 'MERGED' || state === 'CLOSED') ? [] : [state];
+  });
+}
+
 export function parseRecord(source) {
   let record = null;
   try {
@@ -47,6 +60,8 @@ export function parseRecord(source) {
     cwd: text(record?.originCwd) ?? text(record?.cwd),
     added: [...new Set(added)],
     parentId: parent && DESKTOP_ID.test(parent) ? parent : null,
+    createdAt: Number.isFinite(record?.createdAt) ? record.createdAt : null,
+    prStates: prStates(record?.prs),
   };
 }
 
@@ -89,12 +104,13 @@ export function syncDesktopRecords(db, dir, { modifiedAfter = 0 } = {}) {
   if (!fresh.length && !gone.length) return true;
   transaction(db, () => {
     const save = db.prepare(
-      `INSERT OR REPLACE INTO desktop_records (path, mtime, cli_id, title, needs_user, archived, cwd, added, record_id, parent_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO desktop_records
+         (path, mtime, cli_id, title, needs_user, archived, cwd, added, record_id, parent_id, created_at, pr_states)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const r of fresh) {
       save.run(r.file, r.mtime, r.cliId, r.title, r.needsUser ? 1 : 0, r.archived ? 1 : 0, r.cwd, JSON.stringify(r.added),
-        path.basename(r.file, '.json'), r.parentId);
+        path.basename(r.file, '.json'), r.parentId, r.createdAt, r.prStates && JSON.stringify(r.prStates));
     }
     const drop = db.prepare('DELETE FROM desktop_records WHERE path = ?');
     gone.forEach((file) => drop.run(file));
