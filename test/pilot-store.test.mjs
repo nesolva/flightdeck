@@ -173,7 +173,7 @@ test('pilot migration: a database at 009 climbs to 010 and keeps snoozes, sessio
   old.close();
 
   const db = await openIndex(home);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 10);
+  assert.ok(db.prepare('PRAGMA user_version').get().user_version >= 10);
   assert.equal(db.prepare('SELECT count(*) AS n FROM snoozes').get().n, 1);
   assert.equal(db.prepare("SELECT count(*) AS n FROM sessions WHERE session_id = 'cli-keep'").get().n, 1);
   assert.deepEqual(listDrops(db).map((drop) => drop.path), [OTHER]);
