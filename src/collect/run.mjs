@@ -8,7 +8,7 @@ export function run(command, args, { cwd, env = process.env, timeout = 15_000, i
       resolve({ code: null, stdout: '', stderr: `${cwd} is gone`, missing: false });
       return;
     }
-    const child = execFile(command, args, { cwd, env, timeout, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+    const child = execFile(command, args, { cwd, env, timeout, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
       const missing = error?.code === 'ENOENT';
       const code = !error ? 0 : typeof error.code === 'number' ? error.code : null;
       const why = error?.killed ? `${command} timed out` : stderr || error?.message || '';

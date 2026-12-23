@@ -1,6 +1,7 @@
 // `sessions/<tool>-<id>.json` and `flightdeck.log`. This is all a hook touches: it never opens SQLite.
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '../platform/files.mjs';
 
 const LOG_BYTES = 5 * 1024 * 1024;
 
@@ -22,7 +23,7 @@ export function writeJson(file, value) {
   const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(temp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-    fs.renameSync(temp, file);
+    replaceFile(temp, file);
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;

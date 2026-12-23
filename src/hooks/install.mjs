@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { expandHome } from '../index/config.mjs';
 import { CLAUDE_MATCHER } from './events.mjs';
 import { readJson, readSessionFiles, writeJson } from './session-files.mjs';
+import { replaceFile } from '../platform/files.mjs';
 
 const HOOKS = {
   claude: ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionEnd'],
@@ -42,6 +43,9 @@ export function nodePath(execPath = process.execPath, stable = ['/opt/homebrew/b
 }
 
 export const scriptPath = () => fileURLToPath(new URL('../../bin/deck.mjs', import.meta.url));
+
+// What is installed from a git worktree stops working when that is removed.
+export const inWorktree = () => /[\\/]\.claude[\\/]worktrees[\\/]/.test(scriptPath());
 
 // The shell part keeps the promise when Flightdeck cannot even start: silent, and exit 0.
 export const hookCommand = (tool, event, { node, script }) =>
@@ -181,7 +185,7 @@ export function writeSettings({ file, before, after }) {
   try {
     fs.writeFileSync(temp, after, { mode });
     fs.chmodSync(temp, mode);
-    fs.renameSync(temp, target);
+    replaceFile(temp, target);
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;

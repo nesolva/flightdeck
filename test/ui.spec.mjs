@@ -2,6 +2,7 @@
 // It runs the real daemon and server (test/ui/fixtures.mjs), so the page, its token and the API are the real ones.
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { openCommand } from '../src/platform/open.mjs';
 import { ASKED_SESSION, QUESTIONS, emptySweepPlan, startFixtureBoard, sweepPlan, sweepResult } from './ui/fixtures.mjs';
 
 test.describe.configure({ mode: 'serial' });
@@ -335,7 +336,7 @@ test.describe('repo sweep', () => {
 
 // ---- on a board with globex-shop (fixtures.mjs): sessions the app can open, and a fake gh ----
 
-const link = (name) => ['/usr/bin/open', [`claude://claude.ai/epitaxy/${name}`]];
+const link = (name) => openCommand(`claude://claude.ai/epitaxy/${name}`);
 const LOOSE = 'claude:0a0a0a0a-0000-4000-8000-000000000002';
 
 const openStoreTask = async (page, shop, title) => {

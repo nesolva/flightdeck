@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { openCommand } from '../src/platform/open.mjs';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
 import { canOpen } from '../src/server/open-session.mjs';
@@ -21,7 +22,7 @@ const write = (file, content) => {
   fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content));
 };
 
-const link = (name) => ['/usr/bin/open', [`claude://claude.ai/epitaxy/${name}`]];
+const link = (name) => openCommand(`claude://claude.ai/epitaxy/${name}`);
 const iso = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
 
 // One repo, `acme-api`, with one roadmap, served by a daemon whose runner records its calls and answers `result`.

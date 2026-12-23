@@ -20,7 +20,7 @@ export const DEFAULTS = {
 
 export function expandHome(value) {
   if (value === '~') return os.homedir();
-  return value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+  return /^~[\\/]/.test(value) ? path.join(os.homedir(), value.slice(2)) : value;
 }
 
 export function homeDir(env = process.env) {

@@ -10,6 +10,7 @@ import { SETTING_KEYS, configFrom, settingError } from '../index/config.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { configProject, unplacedSuggestions } from '../index/projects.mjs';
 import { HttpError } from './server.mjs';
+import { replaceFile } from '../platform/files.mjs';
 
 const TOOLS = ['claude', 'cursor'];
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -164,7 +165,7 @@ export function writeConfig({ home, homeFolder, version, patch }) {
   try {
     fs.writeFileSync(temp, out, { mode, flag: 'wx' });
     fs.chmodSync(temp, mode);
-    fs.renameSync(temp, file);
+    replaceFile(temp, file);
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;

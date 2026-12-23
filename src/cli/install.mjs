@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { run } from '../collect/run.mjs';
 import { APP_FOLDERS, APP_NAME, BUNDLE_ID, bundleId } from '../daemon/app.mjs';
 import {
-  leavesNothing, planInstall, quietTools, quietWarning, recordInstall, scriptPath, writeSettings,
+  leavesNothing, planInstall, quietTools, quietWarning, recordInstall, inWorktree, writeSettings,
 } from '../hooks/install.mjs';
 import { expandHome, homeDir } from '../index/config.mjs';
 import { lineDiff } from './_diff.mjs';
@@ -214,7 +214,7 @@ export async function install(ctx, {
   if (!dryRun) {
     recordInstall(home, plans, { remove, now: Date.now() });
     if (!remove) {
-      if (scriptPath().includes('/.claude/worktrees/')) {
+      if (inWorktree()) {
         ctx.warn('the hooks point into a git worktree and stop working when it is removed: install from a lasting checkout');
       }
       quietTools(home, Date.now()).forEach((quiet) => ctx.warn(quietWarning(quiet)));

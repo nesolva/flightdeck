@@ -4,6 +4,7 @@
 // not a documented API of the app.
 import { run } from '../collect/run.mjs';
 import { isWithin } from '../index/paths.mjs';
+import { openLink } from '../platform/open.mjs';
 
 // The one place the link is made. Both parts are encoded, so a path with a space or an `&` arrives whole.
 export const shipLink = (command, folder) =>
@@ -16,8 +17,13 @@ export function mainCheckoutOf(rows, roadmap) {
   return rows.find((row) => row.main && row.identity === roadmap.identity && isWithin(row.path, roadmap.path))?.path ?? null;
 }
 
-// Resolves to the exit code, null when there was none. `open` echoes the link when it fails, so its output is not read.
-export async function openShip(command, folder, runner = run) {
-  const { code } = await runner('/usr/bin/open', [shipLink(command, folder)]);
-  return code;
+// The same for the terminal: Claude Code's own documented link, for a machine without the desktop app.
+export const terminalLink = (command, folder) =>
+  `claude-cli://open?q=${encodeURIComponent(command)}&cwd=${encodeURIComponent(folder)}`;
+
+// Resolves to the exit code, null when there was none. Where the desktop app may not be there (Linux), a link nothing
+// answers is followed by the terminal's.
+export async function openShip(command, folder, runner = run, { platform = process.platform } = {}) {
+  const code = await openLink(shipLink(command, folder), runner, { platform });
+  return code === 0 || platform !== 'linux' ? code : openLink(terminalLink(command, folder), runner, { platform });
 }
