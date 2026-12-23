@@ -14,6 +14,7 @@ import {
 } from './screens.js';
 import { initSettings, isSettings, settingsScreen, settingsStamp } from './settings.js';
 import { sheetOpen } from './sheet.js';
+import { recapScreen, recapStamp } from './recap.js';
 import { menuButton, sidebar, updateStamp } from './sidebar.js';
 import { language, tr } from './words.js';
 
@@ -98,6 +99,7 @@ function route() {
   if (kind === 'p' && id) return { kind: 'project', id, key: `p:${id}`, api: `/api/project/${encodeURIComponent(id)}` };
   if (kind === 'repo' && id) return { kind: 'repo', id, key: `repo:${id}`, api: `/api/repos/${encodeURIComponent(id)}` };
   if (kind === 'ajustes') return { kind: 'settings', id: id || 'general', key: `settings:${id || 'general'}` };
+  if (kind === 'compartir') return { kind: 'recap', key: 'recap' };
   if (kind === 'v' && id) return { kind: 'board', id, key: `v:${id}` };
   return { kind: 'board', id: null, key: 'board' };
 }
@@ -495,7 +497,7 @@ function titleBar(r, screen) {
   editButton.setAttribute('aria-label', editing ? tr('Listo') : tr('Editar esta página'));
   editButton.classList.toggle('primary', Boolean(editing));
   editButton.onclick = () => view().edit(editing ? null : screen.page.id);
-  placeChildren(titleRight, r.kind === 'settings' ? []
+  placeChildren(titleRight, r.kind === 'settings' || r.kind === 'recap' ? []
     : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, screen.page ? editButton : null, screen.page ? pageMore : null].filter(Boolean));
 }
 
@@ -525,6 +527,7 @@ function screenFor(r) {
     return { back: { label: tr('Inicio'), href: hrefs.board }, title: tr('No encontrada'), body: [el('div.empty', el('h1', tr('Esa página ya no está')), el('p.muted', tr('Elegí otra en la barra lateral.')))] };
   }
   if (r.kind === 'settings') return settingsScreen(r.id);
+  if (r.kind === 'recap') return recapScreen(v);
   if (r.kind === 'project') return projectScreen(board, v, r.id, detail);
   if (r.kind === 'repo') return repoScreen(board, v, r.id, detail?.error ? { branches: [] } : detail?.data ?? null);
   const what = r.kind === 'task' ? tr('la tarea') : tr('el roadmap');
@@ -570,8 +573,8 @@ function render() {
   const r = route();
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
   // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
-  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? [settingsStamp(), state.board.update] : state.board.version, state.detail?.key === r.key ? state.detail : null,
-    [...state.hidden], [...state.opening], [...state.shipping], [...state.sending], state.editing, updateStamp(), state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
+  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? [settingsStamp(), state.board.update] : r.kind === 'recap' ? recapStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
+    [...state.hidden], [...state.opening], [...state.shipping], [...state.sending], state.editing, updateStamp(), state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), r.kind === 'recap' ? null : Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
   const started = performance.now();

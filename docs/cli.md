@@ -40,6 +40,7 @@ do too. `fdeck help` lists the commands and `fdeck help <command>` is what is be
 | [`fdeck plan`](#fdeck-plan) | make a roadmap in Flightdeck and work through it: new, list, next, edit, autopilot, log, export |
 | [`fdeck plugin`](#fdeck-plugin) | the user's own blocks for the app: make one that works, and list them |
 | [`fdeck project`](#fdeck-project) | list, set, remove or show the projects in config.json |
+| [`fdeck recap`](#fdeck-recap) | the last 7 or 30 days in numbers: roadmaps, tasks, results, lines of code and tokens |
 | [`fdeck reindex`](#fdeck-reindex) | scan the roots and update the index (the only command that scans) |
 | [`fdeck result`](#fdeck-result) | show what a task or roadmap is making: images, videos, 3D models, sound, pages, documents, links |
 | [`fdeck roadmaps`](#fdeck-roadmaps) | every roadmap with its state |
@@ -383,6 +384,21 @@ run fdeck reindex.
        sessions, waits (the objects of fdeck roadmaps, sessions and waiting). null is unknown, never an empty list.
 Exit 3 when list has no project to show or rm or show finds no project of that name. Exit 2 on wrong usage or a value
 the check refuses (config.json is left as it was), 1 when config.json is invalid on disk or changed meanwhile.
+```
+
+## fdeck recap
+
+The last 7 or 30 days in numbers: roadmaps, tasks, results, lines of code and tokens.
+
+```text
+fdeck recap [week|month] [--json]
+
+Counted on this computer when you ask, and sent nowhere. The app draws it as a card to share: Share my week.
+lines: what your commits (git user.email or user.name) added to the default branch of each repo Flightdeck knows,
+without lock files, minified files, dist or vendor. tokens: what Claude Code and Codex sent, stored and answered, from
+the transcripts they keep here; reading again what was already stored is not counted.
+--json fields: type "recap", period, from, to, roadmaps, tasks, results, lines { added, removed, commits }, tokens { total,
+claude, codex, models }, days { active, total }, agents, projects, finished. lines or tokens is null when it cannot be known.
 ```
 
 ## fdeck reindex

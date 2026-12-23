@@ -13,7 +13,7 @@ const flag = (name, value) => (value === undefined || value === '' ? [] : [`--${
 
 // The commands an agent may run through `flightdeck_command`: none that deletes work, installs, or changes what
 // autopilot may do.
-const OPEN = new Set(['board', 'waiting', 'roadmaps', 'show', 'sessions', 'stale', 'help', 'plan', 'task', 'result', 'page', 'plugin', 'doctor', 'snoozed', 'reindex']);
+const OPEN = new Set(['board', 'waiting', 'roadmaps', 'show', 'sessions', 'stale', 'help', 'plan', 'task', 'result', 'page', 'plugin', 'recap', 'doctor', 'snoozed', 'reindex']);
 
 export const TOOLS = {
   flightdeck_status: tool('What needs the user and what is in flight, across every project.', {}, [], () => ['board']),

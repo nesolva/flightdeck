@@ -6,6 +6,7 @@ import { reposNamed } from '../cli/close.mjs';
 import { planClose } from '../cleanup/plan.mjs';
 import { closeTarget } from '../cleanup/run.mjs';
 import { projectRepos } from '../collect/project-view.mjs';
+import { PERIODS, createRecap } from '../collect/recap.mjs';
 import { collectSignals, repoRows } from '../collect/signals.mjs';
 import { addDrop, removeDrop } from '../index/drops.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
@@ -34,6 +35,7 @@ export function createApi({
   db, config, env, home, now = Date.now, publish, watching, log, openSession, showInApp = () => {},
   autopilot = null, restart = null,
 }) {
+  const recap = createRecap();
   const own = createOwn({ db, config, env, home, now, autopilot, restart, log, invalidate: () => snapshot.invalidate() });
   // The questions waiting for an answer, in memory. A change in them is a change of the board.
   let reconciling = false;
@@ -188,6 +190,11 @@ export function createApi({
         own: Boolean(roadmap.own), ...(roadmap.own ? own.detail(roadmap, task.tid) : {}), results: publicResults(roadmap, own.results(roadmap, task.tid)),
       };
       return taskView(roadmap, task, data, { db, config: config(), env, now: now(), extra });
+    },
+    // The last days in numbers. Counted when it is asked for: it reads git and the transcripts.
+    async recap(period) {
+      if (!Object.hasOwn(PERIODS, period)) throw new HttpError(404, 'not found');
+      return recap({ db, roadmaps: (await read()).signals.roadmaps, period, env, now: now() });
     },
     blocks: () => own.blocks(),
     welcome: (port) => own.welcome(port),

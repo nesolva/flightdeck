@@ -16,6 +16,8 @@ after upgrading.
   `fdeck plugin new`: it runs apart from the app, with no network.
 - **Results.** Images, textures, 3D models, videos, sound, pages and documents of a task, with their versions, while they are
   made: `fdeck result add`. Each deck can show them or not.
+- **Share your week.** A picture with the roadmaps and tasks you finished, your lines of code and the tokens your agents used,
+  over 7 or 30 days. You choose what it shows, and it is drawn on your computer. `fdeck recap` prints the numbers.
 - **Autopilot.** A switch in each of Flightdeck's own roadmaps: its tasks run one after another in Claude Code, on a branch of
   their own, within the limits you set, and it stops when it needs you. Off until you turn it on.
 - **Linux and Windows.** The board opens in the browser. A systemd user service or a logon entry keeps it running.

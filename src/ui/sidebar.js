@@ -85,7 +85,7 @@ export function sidebar(view, here) {
     }), el('button.navrow.quietrow', { type: 'button', 'data-key': 'newpage', onclick: () => view.newPage() }, icon('plus'), el('span', tr('Nueva página')))),
     projects.length ? el('nav.projects', { 'aria-label': tr('Proyectos') }, el('h2', tr('Proyectos')), projects.slice(0, PROJECTS).map((each) => el('a.navrow', { href: `#/p/${encodeURIComponent(each.name)}`, 'aria-current': here.kind === 'project' && here.id === each.name ? 'page' : null, 'data-key': `project:${each.name}` },
       projectDot(each.name), el('span', each.name), each.waits ? el('span.count.soft', String(each.waits)) : each.working ? el('i.live', { title: tr('Hay un agente trabajando') }) : null))) : null,
-    el('div.sidefoot', updateCard(view), el('a.navrow', { href: '#/ajustes/general', 'aria-current': settings ? 'page' : null, 'aria-label': tr('Ajustes'), title: tr('Ajustes (⌘,)'), 'data-key': 'settings' }, icon('gear'), el('span', tr('Ajustes')))),
+    el('div.sidefoot', updateCard(view), el('nav', { 'aria-label': tr('Más') }, el('a.navrow', { href: '#/compartir', 'aria-current': here.kind === 'recap' ? 'page' : null, 'data-key': 'recap' }, icon('share'), el('span', tr('Compartir mi semana'))), el('a.navrow', { href: '#/ajustes/general', 'aria-current': settings ? 'page' : null, 'aria-label': tr('Ajustes'), title: tr('Ajustes (⌘,)'), 'data-key': 'settings' }, icon('gear'), el('span', tr('Ajustes'))))),
   ];
 }
 export const menuButton = (toggle) => iconButton('menu', tr('Menú'), toggle, { class: 'burger', 'aria-expanded': 'false' });

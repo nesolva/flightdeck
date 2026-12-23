@@ -24,7 +24,7 @@ test('in English no screen has Spanish in it', async ({ page }) => {
   const wrong = [];
   const look = async (where) => wrong.push(...(await spoken(page)).filter((text) => SPANISH.test(text) && text !== 'Español').map((text) => `${where}: ${text}`));
   const hashes = ['#/', ...board.pages.map((each) => `#/v/${each.id}`), `#/r/${encodeURIComponent(board.cards[0].id)}`, `#/t/${encodeURIComponent(board.tasks[0].id)}`,
-    ...['Lamps', 'nothing'].map((name) => `#/p/${name}`), '#/repo/acme-lamps', ...['general', 'proyectos', 'notificaciones', 'apariencia', 'autopilot', 'integraciones', 'limpieza', 'actualizacion'].map((id) => `#/ajustes/${id}`)];
+    ...['Lamps', 'nothing'].map((name) => `#/p/${name}`), '#/repo/acme-lamps', '#/compartir', ...['general', 'proyectos', 'notificaciones', 'apariencia', 'autopilot', 'integraciones', 'limpieza', 'actualizacion'].map((id) => `#/ajustes/${id}`)];
   await page.goto(demo.url);
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Claude and Codex are working on 3 things.');
   for (const hash of hashes) {

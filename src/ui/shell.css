@@ -340,3 +340,22 @@ button.box:hover { border-color: var(--accent); }
   .viewmain { gap: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+/* ---- the card to share (recap.js) ---- */
+@font-face { font-family: "Flightdeck B612"; font-weight: 400; src: url("/fonts/b612-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Flightdeck B612"; font-weight: 700; src: url("/fonts/b612-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Flightdeck B612 Mono"; font-weight: 700; src: url("/fonts/b612-mono-latin-700-normal.woff2") format("woff2"); }
+.recap { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 28px; align-items: start; max-width: var(--page-max); }
+.recapshow { display: grid; gap: 14px; }
+.recapshow p { margin: 0; }
+.recapcard { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--r-panel); }
+.recapside { display: grid; gap: 20px; justify-items: stretch; }
+.recapside .seg { justify-self: start; }
+.recapset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.recapset legend { padding: 0; margin-bottom: 4px; }
+.recapopt { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+.recapopt input { margin: 0; accent-color: var(--accent-fill); }
+.recapopt .n { margin-left: auto; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.recapopt:has(:disabled) { cursor: default; color: var(--ink2); }
+.recaphow { margin: 0; font-size: var(--text-meta); }
+@media (max-width: 900px) { .recap { grid-template-columns: minmax(0, 1fr); } }

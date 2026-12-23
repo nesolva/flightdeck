@@ -36,7 +36,10 @@
   for them, no setting skips every permission, the prompt carries no text of a task, and a run never pushes or merges on its
   own ([decision 0012](../docs/decisions/0012-autopilot-is-turned-on-by-the-user-and-bounded.md)).
 - What a session does is read from its tool's own files: only step names, the last tool and the name of its file, kept in
-  memory. Never a prompt, an answer, a command or its output.
+  memory. To count tokens, only the numbers, the model, the time and the id of each answer. Never a prompt, an answer, a
+  command or its output.
+- The recap is counted when the user asks, stays on the machine, and names no project until they say so. What cannot be
+  known is `null`, never 0 ([decision 0016](../docs/decisions/0016-a-week-in-numbers-is-counted-here-and-shared-by-the-user.md)).
 - An update installs only the version found here, and only when the user asks.
 - Agent-facing output keeps the contract in `docs/agents.md`
   ([decision 0005](../docs/decisions/0005-the-cli-is-the-agents-interface.md)).

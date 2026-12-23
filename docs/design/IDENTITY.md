@@ -82,6 +82,9 @@ One family, the system stack (`-apple-system`, SF Pro). Monospace (`ui-monospace
 could paste into a terminal: branch names, commands, paths, globs, `fdeck` commands, search tokens like
 `agente:cursor`. Never for labels or numbers.
 
+The one exception is the picture of [Share your week](../guide.md#share-your-week): it leaves the app, so it wears the
+website's typeface, B612 (`src/ui/fonts/`), and looks the same whatever computer drew it.
+
 | Role | Size | Weight | Notes |
 | --- | --- | --- | --- |
 | Body, rows, buttons | 13px | 400 / 500 | line-height 1.4 |

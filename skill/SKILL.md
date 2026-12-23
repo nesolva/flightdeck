@@ -60,6 +60,7 @@ on your own.
 | One roadmap or task in full | `fdeck show <roadmap\|T-02\|roadmap:T-02>` (`--all`: every row by phase) |
 | What happened lately? | `fdeck plan log` |
 | What was made? | `fdeck result list [<task\|roadmap>]` |
+| What was done this week, with lines of code and tokens? | `fdeck recap [week\|month]`; as a picture to share: **Share my week**, in the app |
 | Which sessions are open, on what? | `fdeck sessions` |
 | A project's repos, pull requests and reviews | `fdeck project show <name>` |
 | Branches and disk left behind | `fdeck branches --forgotten`, `fdeck disk` |

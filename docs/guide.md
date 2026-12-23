@@ -166,6 +166,23 @@ are `notify` in [Settings](settings.md); `fdeck help daemon` lists every state y
 If nothing appears: `fdeck doctor`, then your system's own notification settings. macOS asks for your permission when the
 first notification is due. Cursor sends no approval event, so its sessions never show as waiting for approval.
 
+## Share your week
+
+**Share my week**, at the foot of the side bar, draws the last 7 or 30 days as a picture to post: a split-flap board with
+the numbers you choose. Copy it or save it as a PNG. In the Mac app, copy it.
+
+| Number | What it counts |
+|---|---|
+| Roadmaps, tasks | those finished in those days. One read from a file counts by when its pull requests were merged |
+| Lines of code | what your commits added to the default branch of each repo Flightdeck knows, without lock files, minified files, `dist` or `vendor`. Yours are those with the repo's `user.name` or `user.email` |
+| Tokens | what Claude Code and Codex sent, stored and answered in every session on this computer. Reading again what was already stored is not counted: it is most of what their own reports show |
+| Results | those your agents added |
+| Days with work | days with a finished task, a commit or a token |
+
+The names of your projects are off until you turn them on. The picture is drawn on your computer and goes nowhere by
+itself. Claude Code deletes its transcripts after 30 days unless you change it, so older tokens cannot be counted.
+`fdeck recap` prints the same numbers.
+
 ## Close a finished task
 
 Closing removes what a finished task left behind: its worktrees, the build output in them, its local and `origin`
@@ -280,6 +297,9 @@ each live session's transcript. From a transcript it takes only: the name of the
 touches, the short description the agent gave a command, and the steps of the agent's own list. **Never what you or the
 agent wrote, a command, or what came back.** It keeps them in memory while the session lives: not in the index, not in a
 file, not in the log.
+
+To count [tokens](#share-your-week), when you ask for them, it reads the transcripts of the last days whole. From them it
+takes only the numbers, the model's name, the time and the id of each answer, and keeps them in memory too.
 
 ## What else stays on your machine
 

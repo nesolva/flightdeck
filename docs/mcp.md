@@ -106,7 +106,7 @@ Show the user what a task is making: an image, video, 3D model (glb, stl, obj), 
 
 ### flightdeck_command
 
-Any other fdeck command, as a list of words. Start with ["help"] or ["help", "page"]. Allowed: board, waiting, roadmaps, show, sessions, stale, help, plan, task, result, page, plugin, doctor, snoozed, reindex.
+Any other fdeck command, as a list of words. Start with ["help"] or ["help", "page"]. Allowed: board, waiting, roadmaps, show, sessions, stale, help, plan, task, result, page, plugin, recap, doctor, snoozed, reindex.
 
 | Argument | Type | Required | What it is |
 |---|---|---|---|

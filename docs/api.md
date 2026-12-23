@@ -40,6 +40,7 @@ There are no CORS headers. The app cannot be put in a frame. `~/.flightdeck/serv
 | `GET /api/tasks/<id>` | a task in full: `goal`, `criteria`, `depends`, `note`, `question`, `answer`, `result`, `results`, `sessions`, `pulls`, `localci`, and `events` and `runs` for an own one. It also takes `T-02` and `<ref>:T-02` |
 | `GET /api/project/<name>` | `{ name, configured, repos, roadmaps, sessions, waits }` |
 | `GET /api/repos/<name>` | `{ name, project, head, branches, buildBytes, pulls, more }` |
+| `GET /api/recap/<period>` | `week` or `month`: the last 7 or 30 days in numbers, as [`fdeck recap --json`](cli.md#fdeck-recap) without `type`. Counted when asked: it reads git and the tools' transcripts |
 | `GET /api/blocks` | `{ blocks, icons, sizes }`: what a page can be made of. The same as in [Pages and blocks](pages.md) |
 | `GET /api/welcome` | what `fdeck doctor` checks: `[{ id, state, text, fix }]` |
 | `GET /api/settings` | `{ version, config, sources, roots, integrations, daemon, projects }` |

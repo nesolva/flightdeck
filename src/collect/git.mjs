@@ -49,6 +49,9 @@ function defaultOf(list) {
   return { name, refs: name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter(has) : [] };
 }
 
+// The refs that hold a repo's default branch: none when it has no commit yet, or git cannot say.
+export const defaultRefs = async (cwd, options) => defaultOf(await refs(cwd, ['refs/heads', 'refs/remotes/origin'], options)).refs;
+
 // When a branch was created, and whether it ever got a commit of its own, from its reflog.
 function readReflog(commonDir, branch) {
   let text = '';
