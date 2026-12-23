@@ -11,6 +11,8 @@ let board;
 test.beforeAll(async () => {
   board = await startFixtureBoard();
 });
+// A board asked for as a test ends is nobody's: its handler must not fail the test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterAll(async () => {
   await board?.stop();
 });
