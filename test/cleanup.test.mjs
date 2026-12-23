@@ -670,7 +670,7 @@ async function buildSweep() {
 // What a sweep of acme-sweep would do (or does, with `run`), as `fdeck close --sweep` would ask for it.
 async function sweep({ run, expect, cwd, config, fixture } = {}) {
   const fx = fixture ?? (await sweepFixture());
-  const index = await readIndex({ env: fx.env, cwd: cwd ?? fx.base, values: {}, warn() {} });
+  const index = await readIndex({ env: fx.env, cwd: cwd ?? fx.base, values: {}, warn() {}, closeAfter() {} });
   try {
     const identity = repoRows(index.db).find((row) => row.name === 'acme-sweep').identity;
     const context = { db: index.db, config: config ? config(index.config) : index.config, signals: index, env: fx.env, cwd: cwd ?? fx.base, log: () => {} };

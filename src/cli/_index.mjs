@@ -19,12 +19,13 @@ export const ghDebug = (ctx) =>
   String(ctx.env.FLIGHTDECK_DEBUG ?? '').split(',').includes('gh') ? (line) => ctx.warn(`debug ${line}`) : undefined;
 
 // For commands that only read: they never scan, so a missing index is an error that says what to run.
-export async function openReading({ env, cwd, values }) {
+export async function openReading({ env, cwd, values, closeAfter }) {
   const home = homeDir(env);
   const config = loadConfig(home);
   const roots = explicitRoots(values, cwd);
   const db = await openIndex(home, { create: false });
   if (!db) throw new CliError('no index yet: run fdeck reindex');
+  closeAfter(db);
   const now = Date.now();
   return { db, config, home, roots, now };
 }

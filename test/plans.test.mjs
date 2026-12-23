@@ -181,3 +181,14 @@ test('what a call gets wrong exits 2 and changes nothing', async () => {
   db.close();
   assert.deepEqual([roadmap.tasks.length, roadmap.tasks[0].status], [1, 'todo']);
 });
+
+// `fdeck mcp` runs every command in one process, and Windows deletes no open file.
+test('a command leaves the index closed, also when it fails', { skip: process.platform !== 'linux' && 'reads /proc' }, async () => {
+  const ws = workspace();
+  const open = () => fs.readdirSync('/proc/self/fd').filter((fd) => {
+    try { return fs.readlinkSync(`/proc/self/fd/${fd}`).startsWith(ws.home); } catch { return false; }
+  });
+  await ws.user('plan', 'new', 'Cuotas', '--task', 'Uno');
+  for (const argv of [['reindex'], ['roadmaps'], ['waiting'], ['task', 'note', 'T-09', 'x'], ['show', 'nope'], ['page']]) await ws.user(...argv);
+  assert.deepEqual(open(), []);
+});

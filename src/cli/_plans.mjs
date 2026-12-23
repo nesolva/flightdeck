@@ -19,6 +19,7 @@ export async function openPlans(ctx) {
   const home = homeDir(ctx.env);
   const config = loadConfig(home);
   const db = await openIndex(home);
+  ctx.closeAfter(db);
   const now = Date.now();
   const session = sessionOf(ctx.env);
   return { db, config, home, now, session, held: holder(home, config, now), plans: loadPlans(db, config, { now }) };
