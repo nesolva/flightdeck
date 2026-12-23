@@ -410,7 +410,11 @@ searchInput.addEventListener('input', () => {
 });
 
 const view = () => ({
-  board: state.board,
+  // The board as it is when it is read: what is on screen stays while another one, with nothing new, takes its place, and a
+  // change made from there on the one it was drawn with would be lost.
+  get board() {
+    return state.board;
+  },
   filters: state.filters,
   searching: Boolean(state.search.trim()) || activeCount(state.filters) > 0,
   search: parseSearch(state.search),

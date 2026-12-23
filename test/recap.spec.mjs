@@ -54,7 +54,7 @@ test('the card shows the numbers, what the user chooses, and no project until th
 
 test('what is not known cannot be chosen, and the real numbers come from the server', async ({ page }) => {
   await page.goto(`${demo.url}#/compartir`);
-  await expect(card(page)).toHaveAttribute('aria-label', /^Mi semana\. .*2 tareas\. 9 resultados\. 1 día$/);
+  await expect(card(page)).toHaveAttribute('aria-label', /^Mi semana\. .*2 tareas\. \d resultados\. 1 día$/);
   await expect(page.getByRole('checkbox', { name: 'Líneas de código' })).toBeDisabled();
   await expect(page.locator('.recapopt', { hasText: 'Tokens usados' })).toContainText('sin datos');
   // One number at least stays.

@@ -294,7 +294,7 @@ function contentOf(block, view, editing) {
   }
   const definition = known.blocks[block.block];
   const options = optionsOf(definition, block);
-  const change = (patch) => save(withBlock(pageOf(board, shown.page), block.id, { options: { ...block.options, ...patch } }), view);
+  const change = (patch) => save(withBlock(pageOf(view.board, shown.page), block.id, { options: { ...block.options, ...patch } }), view);
   const nodes = [RENDER[block.block]?.({ board, view, options, definition, change }) ?? null].flat(Infinity).filter(Boolean);
   if (!nodes.length) return editing ? [el('div.bhead', el('h2', block.title ?? definition?.title ?? block.block)), el('div.nothing-here', el('p.muted', WHEN_EMPTY[block.block] ?? tr('Nada para mostrar ahora.')))] : null;
   if (block.title) {
@@ -319,7 +319,8 @@ export function pageScreen(view, page, editing) {
   }
   let data = null;
   let look = null;
-  const mine = { ...view, pluginData: () => (data ??= pluginData(board)), theme: () => (look ??= themeOf()) };
+  // On the view, not a copy: its board is always the last one.
+  const mine = Object.assign(Object.create(view), { pluginData: () => (data ??= pluginData(board)), theme: () => (look ??= themeOf()) });
   const drawn = page.blocks.map((block) => ({ block, nodes: contentOf(block, mine, editing), span: SPAN[block.size] ?? 6 }));
   // A block with nothing to say leaves its room to the ones beside it.
   const lines = [];

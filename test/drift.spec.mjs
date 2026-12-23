@@ -56,6 +56,8 @@ test('headers drift and cards stay still with the default switches', async ({ pa
   const card = page.locator('a.card').first();
   await expect(card).toBeVisible();
   await expect(page.locator('a.card.anim')).toHaveCount(0);
+  // Its glass is drawn once it is laid out.
+  await expect(card).toHaveAttribute('style', /--blobs/);
   const cardBefore = await card.getAttribute('style');
   await page.waitForTimeout(500);
   expect(await card.getAttribute('style')).toBe(cardBefore);

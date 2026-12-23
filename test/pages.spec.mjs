@@ -127,6 +127,41 @@ test('results: each opens in the viewer, with its versions, and a 3D model is dr
   await expect(sheet(page)).toContainText(/3840 triángulos|3\.840 triángulos|no puede/);
 });
 
+test('two blocks added one after the other both stay, also when the board was read again in between', async ({ page }) => {
+  await page.addInitScript(() => {
+    const Real = window.EventSource;
+    window.EventSource = class extends Real {
+      constructor(...args) {
+        super(...args);
+        window.boardEvents = this;
+      }
+    };
+  });
+  const id = JSON.parse(await demo.fdeck('acme-lamps', ['page', 'new', 'Dos bloques', '--json'])).id;
+  await demo.daemon.tick();
+  await page.goto(`${demo.url}#/v/${id}`);
+  await page.getByRole('button', { name: 'Editar esta página' }).click();
+  await expect(page.getByRole('button', { name: 'Agregar un bloque' })).toBeVisible();
+  // The same board once more: nothing to draw, but another object.
+  await Promise.all([page.waitForResponse('**/api/board'), page.evaluate(() => window.boardEvents.dispatchEvent(new MessageEvent('board')))]);
+  await page.waitForTimeout(100);
+  // The saves are held, so that no board comes to put things right.
+  let release;
+  const held = new Promise((done) => (release = done));
+  await page.route('**/api/page', async (route) => {
+    await held;
+    await route.continue();
+  });
+  for (const name of ['Resultados', 'Mi semana']) {
+    await page.getByRole('button', { name: 'Agregar un bloque' }).click();
+    await sheet(page).locator('.pickcard', { has: page.getByText(name, { exact: true }) }).click();
+  }
+  await expect(page.locator('.block')).toHaveCount(2);
+  release();
+  await expect.poll(async () => (await (await fetch(`${demo.url}api/board`)).json()).pages.find((each) => each.id === id).blocks.length).toBe(2);
+  await demo.fdeck('acme-lamps', ['page', 'reset', id]);
+});
+
 test('a page is arranged where it is shown, and stays so', async ({ page }) => {
   await page.goto(`${demo.url}#/v/roadmaps`);
   await pages(page).getByRole('button', { name: 'Nueva página' }).click();

@@ -473,6 +473,7 @@ test.describe('questions and marks', () => {
   test('open questions sit apart and uncounted; a contradiction is marked; closed pull requests list no checks', async ({ page }) => {
     await page.goto(shop.url);
     const waiting = page.getByRole('heading', { name: /Te esperan/ });
+    await expect(waiting).toBeVisible();
     await expect(waiting.locator('.n')).toHaveText(String(await page.locator('.needs .nrow').count()));
     await expect(page.locator('.needs')).not.toContainText('Which courier');
     // Right below what waits for you, with no count on its heading.
