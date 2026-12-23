@@ -1,13 +1,10 @@
 // What `fdeck plan` and `fdeck task` share: who is asking, which roadmap they mean, and how it is told.
-import { readSessionFiles } from '../hooks/session-files.mjs';
 import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex } from '../index/db.mjs';
-import { PlanError, loadPlans, placeOf, readPlan } from '../index/plans.mjs';
+import { holder } from '../index/holder.mjs';
+import { PlanError, loadPlans, placeOf } from '../index/plans.mjs';
 import { CliError, truncate } from './_output.mjs';
 
-const DAY = 24 * 60 * 60 * 1000;
-// With no hooks nothing says a session is alive: one that wrote this recently is taken as such.
-const RECENT_MS = 30 * 60 * 1000;
 const EXIT = { usage: 2, missing: 1, conflict: 1 };
 
 // The agent session this command runs in, from the variable each tool sets for the commands it runs, or null.
@@ -17,23 +14,12 @@ export function sessionOf(env) {
   return found ? { tool: found[0], sessionId: found[1] } : null;
 }
 
-// Whether the session that has a task may still be on it.
-export function holder(home, config, now) {
-  const sessions = readSessionFiles(home);
-  return (task) => {
-    const found = sessions.find((each) => each.tool === task.tool && each.sessionId === task.session_id);
-    if (!found) return now - task.updated < RECENT_MS;
-    return found.state !== 'ended' && now - (Date.parse(found.lastEvent) || 0) < config.staleDays * DAY;
-  };
-}
-
 // These two commands make the index when it is not there: a roadmap needs no scan to exist.
 export async function openPlans(ctx) {
   const home = homeDir(ctx.env);
   const config = loadConfig(home);
   const db = await openIndex(home);
   const now = Date.now();
-  // Autopilot tells its own runs apart from the user's.
   const session = sessionOf(ctx.env);
   return { db, config, home, now, session, held: holder(home, config, now), plans: loadPlans(db, config, { now }) };
 }
@@ -133,5 +119,3 @@ export function briefing(plan, task) {
   if (task.result) lines.push(`earlier result: ${truncate(task.result, 400)}`);
   return lines;
 }
-
-export const refreshed = (db, plan) => readPlan(db, plan.id);

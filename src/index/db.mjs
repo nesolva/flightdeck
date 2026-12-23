@@ -13,6 +13,8 @@ async function loadMigrations() {
 }
 
 export function transaction(db, work) {
+  // Inside another one it is part of it: a failure undoes both.
+  if (db.isTransaction) return work();
   db.exec('BEGIN IMMEDIATE');
   try {
     const result = work();

@@ -21,9 +21,11 @@ import {
   lastPort, privateDir, rememberPort, removeServerFile, writeAppFile, writeServerFile,
 } from '../server/server-file.mjs';
 import { createNotifier } from '../platform/notify.mjs';
+import { applyUpdate, checkUpdate, updateStatus } from '../platform/update.mjs';
 import { startServer } from '../server/server.mjs';
 import { createSettings, versionOf } from '../server/settings.mjs';
 import { ownAgentLoaded, startDaemon } from '../cli/app.mjs';
+import { createAutopilot } from './autopilot.mjs';
 import { createAppChannel, launchApp as launchInstalledApp } from './app.mjs';
 import { createProbe, recordChanged } from './freshness.mjs';
 import { dueNotifications } from './notify.mjs';
@@ -47,10 +49,11 @@ const RECORD_GAP_MS = 1000;
 // `launchApp({ home })`: starts Flightdeck.app (app.mjs's) on this data dir, once the server listens and again when an
 // event finds it not listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
 // `desktop`: notifications go to the system's own notifier, where there is no Flightdeck.app.
+// `autopilotWith`: runs the own roadmaps' autopilot, with these options (createAutopilot's). Null, as in a test, runs none.
 // `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
   env = process.env, now = Date.now, notify = null, pid = process.pid, restart = null, launchApp = null, openSession,
-  desktop = false,
+  desktop = false, autopilotWith = null,
 } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
@@ -63,6 +66,7 @@ export function createDaemon({
   let stopped = false;
   // The app's server and what it answers from, once `serve` ran. `serving` once server.json says where it is.
   let server = null;
+  let autopilot = null;
   let api = null;
   let serving = false;
   // Marks what the app shows as out of date. Without a listener it is rebuilt on the next request.
@@ -207,6 +211,7 @@ export function createDaemon({
       enqueue('scan', () => scan()).then(() => queueTick());
     }
     changed();
+    autopilot?.poke();
     server?.broadcast('settings', { version });
   }
 
@@ -242,6 +247,7 @@ export function createDaemon({
         setInterval(() => {
           pulse();
           this.tick();
+          autopilot?.poke();
         }, TICK_MS),
         setInterval(() => this.scan(), FULL_SCAN_MS),
       ];
@@ -309,10 +315,25 @@ export function createDaemon({
         closers.push(() => touched.stop());
       };
 
+      if (autopilotWith) {
+        autopilot = createAutopilot({
+          db, config, home, env, now, log, ...autopilotWith,
+          changed: () => {
+            changed();
+            this.tick();
+          },
+        });
+        autopilot.prune();
+        autopilot.poke();
+      }
+
       const probe = createProbe({ db, now });
       const look = () => {
         try {
-          if (probe()) changed();
+          if (probe()) {
+            changed();
+            autopilot?.poke();
+          }
           logChange('probe', '');
         } catch (error) {
           logChange('probe', `failed (${error.code ?? error.name})`);
@@ -335,7 +356,7 @@ export function createDaemon({
         log(`app.json not written (${error.code ?? error.name})`);
       }
       api = createApi({
-        db, config, env, home, now, log, openSession,
+        db, config, env, home, now, log, openSession, autopilot,
         showInApp: (route) => app.send('show', route),
         publish: (name, data) => server?.broadcast(name, data),
         watching: () => server?.watching() ?? false,
@@ -365,6 +386,7 @@ export function createDaemon({
     async stop() {
       closers.splice(0).forEach((close) => close());
       serving = false;
+      await autopilot?.stop();
       // The server goes first: nothing may write through it once the index starts to close.
       if (server) {
         await server.close();
@@ -398,7 +420,7 @@ export async function runDaemon({
     again = true;
     ask();
   };
-  const daemon = createDaemon({ env, restart, launchApp, desktop });
+  const daemon = createDaemon({ env, restart, launchApp, desktop, autopilotWith: {} });
   const claim = await daemon.open();
   if (claim.invalid) {
     print(`config.json invalid: ${claim.reason}`);

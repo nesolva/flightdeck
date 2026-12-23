@@ -18,6 +18,8 @@ export const DEFAULTS = {
   cleanup: { deleteRemoteBranch: true, hideSession: true },
   // What the daemon may do with the roadmaps whose autopilot is on. `enabled` false holds them all.
   autopilot: { enabled: true, permissionMode: 'acceptEdits', parallel: 2, maxMinutes: 60, maxBudgetUsd: 0, model: '', allowedTools: [] },
+  // Asking the npm registry, once a day, whether there is a newer Flightdeck.
+  updates: { check: true },
 };
 
 export function expandHome(value) {
@@ -117,7 +119,7 @@ export const THEMES = ['system', 'light', 'dark'];
 export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240], abandonedDays: [1, 365],
   'autopilot.parallel': [1, 6], 'autopilot.maxMinutes': [5, 480], 'autopilot.maxBudgetUsd': [0, 500] };
 const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession',
-  'autopilot.enabled'];
+  'autopilot.enabled', 'updates.check'];
 export const SETTING_KEYS = [
   'roots', 'exclude', 'projects', 'projectsIgnored', 'reviewsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme',
   'buildDirs', 'autopilot.permissionMode', 'autopilot.model', 'autopilot.allowedTools', ...BOOLEANS,

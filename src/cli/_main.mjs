@@ -21,7 +21,7 @@ const COMMON = {
   root: { type: 'string', multiple: true },
 };
 
-export async function main(argv, { env = process.env, cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr } = {}) {
+export async function main(argv, { env = process.env, cwd = process.cwd(), stdin, stdout = process.stdout, stderr = process.stderr } = {}) {
   try {
     const wantsHelp = argv.includes('--help') || argv.includes('-h');
     const rest = argv.filter((arg) => arg !== '--help' && arg !== '-h');
@@ -44,6 +44,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdou
     return await command.run({
       env,
       cwd,
+      stdin,
       values,
       positionals,
       // The command as typed, so "see more" hints can repeat it.

@@ -255,6 +255,10 @@ export function setAutopilot(db, id, on, { session = null } = {}, now) {
   });
 }
 
+// Asks the daemon to stop the run of this roadmap, if there is one. Returns whether there was.
+export const stopRuns = (db, id) =>
+  db.prepare("UPDATE plan_runs SET state = 'stopping', error = 'stopped' WHERE plan = ? AND state = 'running'").run(id).changes > 0;
+
 // One change of one task: `change(task, plan)` returns { values, kind, words } or null for nothing to do.
 function changeTask(db, id, tid, { session = null, actor = actorOf(session) }, now, change) {
   return transaction(db, () => {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  claimNext, createPlan, editPlan, pickNext, placeOf, planEvents, planMarkdown, readPlan, setAutopilot,
+  claimNext, createPlan, editPlan, pickNext, placeOf, planEvents, planMarkdown, readPlan, setAutopilot, stopRuns,
 } from '../index/plans.mjs';
 import { briefing, openPlans, planLine, planNamed, planObject, said, taskLine, taskObject } from './_plans.mjs';
 import { CliError, capped, truncate } from './_output.mjs';
@@ -82,12 +82,14 @@ const actions = {
   autopilot(ctx, given, context) {
     const state = given.at(-1);
     if (state !== 'on' && state !== 'off') throw new CliError('say on or off: fdeck plan autopilot [<roadmap>] on|off', 2);
+    if (ctx.env.FLIGHTDECK_AUTOPILOT) throw new CliError('an autopilot run cannot turn autopilot on or off');
     const plan = planNamed(context, ctx, given.length > 1 ? given[0] : null);
+    if (state === 'off' && ctx.values.now) stopRuns(context.db, plan.id);
     const next = said(() => setAutopilot(context.db, plan.id, state === 'on', { session: context.session }, context.now));
     if (ctx.values.json) ctx.json(planObject(next));
     else ctx.print(`autopilot ${state} for ${next.repo}/${next.slug}`);
     if (state === 'on' && !context.config.autopilot.enabled) {
-      ctx.warn('autopilot is paused for every roadmap: turn it on in the app\'s settings, or fdeck autopilot on');
+      ctx.warn('autopilot is paused for every roadmap: fdeck config set autopilot.enabled true');
     }
     return 0;
   },
@@ -134,7 +136,7 @@ export default {
   usage: 'fdeck plan <new|list|next|edit|autopilot|log|export> [...] [--json]',
   options: {
     goal: { type: 'string' }, title: { type: 'string' }, task: { type: 'string', multiple: true }, from: { type: 'string' },
-    autopilot: { type: 'boolean' }, claim: { type: 'boolean' },
+    autopilot: { type: 'boolean' }, now: { type: 'boolean' }, claim: { type: 'boolean' },
   },
   details: [
     'new "<title>" [--goal <text>] [--task <title>]… [--from <file.json|->] [--autopilot]',
@@ -145,7 +147,9 @@ export default {
     '     --claim puts it in progress in this session. Exit 3 when nothing can start: what is open is listed.',
     'list [--all]                 the unfinished ones. fdeck show <roadmap> shows one in full.',
     'edit [<roadmap>] --title <text> --goal <text>',
-    'autopilot [<roadmap>] on|off   let the daemon run its tasks one by one (fdeck help autopilot). Only the user decides.',
+    'autopilot [<roadmap>] on|off [--now]   the daemon runs its tasks one by one, each in a new Claude Code session, on a',
+    '     branch and worktree of the roadmap\'s own. Only the user decides this. off lets the current task end; --now stops it.',
+    '     What a run may do: fdeck config get autopilot.permissionMode, autopilot.allowedTools, autopilot.maxMinutes, …',
     'log [<roadmap>]              what happened, newest first.      export [<roadmap>]   as Markdown, on stdout.',
     'Without <roadmap> (its ref, slug or id): the one this session is on, else the only unfinished one of this folder.',
     'fdeck drop <roadmap> retires one. Tasks are changed with fdeck task.',
