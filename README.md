@@ -34,7 +34,7 @@ Then open a new session of your agent and say: **"Let's use Flightdeck to keep m
 - **Is yours to shape.** Everything on a page is a [block](docs/pages.md): move it, group it, filter it, or ask your agent to
   [make a new one](docs/plugins.md).
 - **Cleans up after.** The worktrees, branches and build output a finished task left, removed after showing you the list.
-- **Stays on your computer.** No account, no telemetry. [What it reads and keeps](docs/guide.md#what-the-hooks-store).
+- **Stays on your computer.** No account needed, no telemetry. [What it reads and keeps](docs/guide.md#what-the-hooks-store).
 
 The app is in English and Spanish: it follows your browser, or what you choose in its settings. The command line and the
 documentation are in English.

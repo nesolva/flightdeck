@@ -27,6 +27,9 @@ after upgrading.
 - **Easier to ask for.** `fdeck setup` does everything a new install needs. `fdeck doctor` says what is wrong with its fix.
   `fdeck install` also puts the skill in place, for Claude Code and Codex. `fdeck mcp` is a local MCP server for apps that
   cannot run commands.
+- **Accounts, ready for when they open.** Signing up and in, the plan, the teams and the computers signed in: in **Settings**
+  and with `fdeck account`. There is no server yet, so nothing of it is on screen and nothing is sent. Flightdeck keeps
+  working in full without one.
 - **Documentation** of every command, tool, route and block, in [`docs/`](docs/README.md).
 - **Changed license.** From this version on, Flightdeck is free for personal and noncommercial use, under the PolyForm
   Noncommercial License 1.0.0. [Commercial use](docs/license.md) needs a license. Versions up to 0.7.0 stay under MIT.

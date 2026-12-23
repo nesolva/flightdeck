@@ -56,6 +56,23 @@ textarea.list { padding: 6px 10px; font-family: var(--mono); font-size: var(--te
 .swatch.glass::before { inset: 0; filter: none; }
 .preview { height: 64px; border-radius: 10px; margin: 12px; display: flex; align-items: end; padding: 10px 12px; font-weight: 600; }
 
+/* the account (account.js) */
+.signin { background: var(--surface); border: 1px solid var(--panel-edge); border-radius: var(--r-group); box-shadow: var(--shadow); padding: 28px 24px; display: grid; gap: 14px; justify-items: center; text-align: center; }
+.signin h2 { margin: 0; font-size: 20px; }
+.signin p { margin: 0; max-width: 42ch; }
+.signin .small { font-size: var(--text-meta); }
+.signin .ferr { margin: 0; }
+.ways { display: grid; gap: 8px; width: min(100%, 280px); margin: 6px 0; }
+.ways .btn { width: 100%; justify-content: center; }
+.ways.side { grid-template-columns: 1fr 1fr; width: min(100%, 340px); }
+.inlink { color: var(--accent-ink); }
+.signin .textbtn { padding: 2px 4px; }
+.usercode { font: 700 30px/1.2 var(--mono); letter-spacing: .08em; user-select: all; }
+.waitline { display: flex; align-items: center; gap: 8px; color: var(--ink2); }
+.avatar { width: 20px; height: 20px; border-radius: 10px; flex: none; display: inline-grid; place-content: center; background: var(--accent-soft); color: var(--accent-ink); font-size: 9px; font-weight: 700; }
+.who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.who .avatar { width: 36px; height: 36px; border-radius: 18px; font-size: 14px; }
+
 @media (max-width: 640px) {
   .settings { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .side-nav { position: static; display: flex; overflow-x: auto; }

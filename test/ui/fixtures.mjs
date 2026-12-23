@@ -309,7 +309,7 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false, p
     opens.push([command, args]);
     return { code: opener.code };
   };
-  const daemon = createDaemon({ env, notify: async () => {}, openSession });
+  const daemon = createDaemon({ env, notify: async () => {}, openSession, openUrl: async () => {} });
   if (!(await daemon.open()).ok) throw new Error('daemon did not open');
   // The server reads gh's answers from the cache only: a tick puts them there, as the daemon's timer would.
   if (shop || project) await daemon.tick();

@@ -12,7 +12,7 @@ import { startPrompt } from '../src/index/next-step.mjs';
 
 const source = (dir, end) => fs.readdirSync(new URL(dir, import.meta.url)).filter((name) => name.endsWith(end) && name !== 'words-en.js')
   .map((name) => [name, fs.readFileSync(new URL(dir + name, import.meta.url), 'utf8')]);
-const files = [...source('../src/ui/', '.js').filter(([name]) => name !== 'words.js'), ...source('../src/daemon/', '.mjs'), ...source('../src/index/', '.mjs')];
+const files = [...source('../src/account/', '.mjs'), ...source('../src/ui/', '.js').filter(([name]) => name !== 'words.js'), ...source('../src/daemon/', '.mjs'), ...source('../src/index/', '.mjs')];
 
 // What is written in `tr('…')`, tr`…` and words()`…`, with {0} for each value. A value may hold a `tr` of its own.
 function texts(code) {

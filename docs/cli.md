@@ -21,6 +21,7 @@ do too. `fdeck help` lists the commands and `fdeck help <command>` is what is be
 
 | Command | What it does |
 |---|---|
+| [`fdeck account`](#fdeck-account) | your Flightdeck account on this computer: sign in or up, see it, sign out |
 | [`fdeck app`](#fdeck-app) | open the Flightdeck app, starting the daemon if needed |
 | [`fdeck board`](#fdeck-board) | what needs you, then the roadmaps in flight (plain `fdeck`) |
 | [`fdeck branches`](#fdeck-branches) | branches that were left behind |
@@ -55,6 +56,25 @@ do too. `fdeck help` lists the commands and `fdeck help <command>` is what is be
 | [`fdeck unsnooze`](#fdeck-unsnooze) | wake a snoozed item now |
 | [`fdeck update`](#fdeck-update) | say whether there is a newer Flightdeck, and install it |
 | [`fdeck waiting`](#fdeck-waiting) | what is waiting on you, most urgent first |
+
+## fdeck account
+
+Your Flightdeck account on this computer: sign in or up, see it, sign out.
+
+```text
+fdeck account [status|login|signup|logout|devices|remove <device>] [--code] [--provider <name>] [--json]
+
+Flightdeck works in full without an account. One is only for what needs a server: docs/account.md says what that is.
+login and signup open the browser, and wait there until you finish. You type nothing here: no password reaches Flightdeck.
+--code: for a computer with no browser. Prints an address and a code to enter from any other.
+--provider: google, github, email. Goes straight to that way of signing in. Not with --code.
+devices: the computers signed in. remove <device>: signs another one out.
+logout: this computer forgets the session, and tells the server.
+An autopilot run cannot sign in or out.
+--json fields: type "account", state ("in", "out", "waiting"), name, email, plan, commercial, organizations, checkedAt.
+While waiting: url and code. devices: type "device", id, name, platform, lastSeen, here
+Exit 3 when signed out, or while Flightdeck has no accounts yet.
+```
 
 ## fdeck app
 

@@ -34,7 +34,7 @@ i.live, .mark i.live { width: 8px; height: 8px; border-radius: 4px; background: 
 .sidebar nav.projects { margin-top: 18px; }
 .sidebar h2 { font-size: var(--text-meta); font-weight: 500; color: var(--ink2); margin: 0 0 4px; padding: 0 10px; }
 .navrow { font: inherit; display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); text-align: left; cursor: pointer; }
-.navrow > span:not(.count, .dot) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.navrow > span:not(.count, .dot, .avatar) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .navrow .icon { color: var(--ink2); }
 .navrow:hover { background: var(--hover); }
 .navrow[aria-current] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }

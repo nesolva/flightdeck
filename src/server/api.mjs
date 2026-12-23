@@ -33,10 +33,10 @@ const ASKING = /^claude:[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 // `showInApp({ task, roadmap })`: tells Flightdeck.app which screen to show.
 export function createApi({
   db, config, env, home, now = Date.now, publish, watching, log, openSession, showInApp = () => {},
-  autopilot = null, restart = null,
+  autopilot = null, account = null, restart = null,
 }) {
   const recap = createRecap();
-  const own = createOwn({ db, config, env, home, now, autopilot, restart, log, invalidate: () => snapshot.invalidate() });
+  const own = createOwn({ db, config, env, home, now, autopilot, account, restart, log, invalidate: () => snapshot.invalidate() });
   // The questions waiting for an answer, in memory. A change in them is a change of the board.
   let reconciling = false;
   let sweep = null;
@@ -78,7 +78,7 @@ export function createApi({
     for (const session of signals.sessions) session.answerable = asks.has(sessionId(session));
     const data = { signals, pins: listPins(db), snoozes: listSnoozes(db) };
     const extra = {
-      pages: own.pages(), plugins: own.plugins(), update: own.update(),
+      pages: own.pages(), plugins: own.plugins(), update: own.update(), account: own.account(),
       events: recentEvents(db, signals.roadmaps, { idOf: (r) => roadmapId(r.path), taskIdOf: taskKey }),
       folders: foldersOf(signals).map(({ name, project }) => ({ name, project })),
       autopilotEnabled: current.autopilot.enabled,
@@ -218,6 +218,8 @@ export function createApi({
     page: (body) => own.changePage(body),
     result: (body) => own.changeResult(body),
     update: (body) => own.changeUpdate(body),
+    account: () => own.accountDetail(),
+    changeAccount: (body) => own.changeAccount(body),
 
     // { id, mode }: mode null wakes it.
     async snooze(body) {

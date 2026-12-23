@@ -26,7 +26,7 @@ There are no CORS headers. The app cannot be put in a frame. `~/.flightdeck/serv
 - Reads are `GET`. Writes are `POST` with a JSON object of at most 8 KB, or 512 KB where it says **large**.
 - Answers are JSON. An error is `{ "error": "…" }`, with `message` when it has something for the user to read.
 - `400` the request is wrong, `403` refused, `404` there is no such thing, `405` wrong method, `409` not possible now,
-  `413` too long, `500` a failure of the server, `502` another app did not open, `503` too many at once.
+  `413` too long, `500` a failure of the server, `502` another app did not open or the accounts server did not answer, `503` too many at once.
 - Dates are ISO text. `null` is unknown or none, never zero.
 - An id is given by the server, and is not the name people write. Encode it in an address.
 
@@ -42,6 +42,7 @@ There are no CORS headers. The app cannot be put in a frame. `~/.flightdeck/serv
 | `GET /api/repos/<name>` | `{ name, project, head, branches, buildBytes, pulls, more }` |
 | `GET /api/recap/<period>` | `week` or `month`: the last 7 or 30 days in numbers, as [`fdeck recap --json`](cli.md#fdeck-recap) without `type`. Counted when asked: it reads git and the tools' transcripts |
 | `GET /api/blocks` | `{ blocks, icons, sizes }`: what a page can be made of. The same as in [Pages and blocks](pages.md) |
+| `GET /api/account` | `{ account, devices }`: `account` as in the board, and the computers of the account, `id`, `name`, `platform`, `lastSeen`, `here`. It asks the accounts server; signed out, `devices` is empty and nothing is asked |
 | `GET /api/welcome` | what `fdeck doctor` checks: `[{ id, state, text, fix }]` |
 | `GET /api/settings` | `{ version, config, sources, roots, integrations, daemon, projects }` |
 | `GET /api/events` | a [stream](#events) |
@@ -63,6 +64,7 @@ There are no CORS headers. The app cannot be put in a frame. `~/.flightdeck/serv
 | `events` | the last things that happened in own roadmaps: `kind`, `actor`, `text`, `task`, `roadmap`, `at` |
 | `pages`, `plugins` | the pages with their blocks, and the user's plugins with their options and `error` |
 | `update` | `current`, `latest`, `available`, `checkedAt`, `error`, `byHand` (the command), `updating` |
+| `account` | `null` while Flightdeck has no accounts. Else `state` (`out`, `waiting`, `in`), `error` (why the last try ended), `waiting` (`how`, `url`, `page`, `code`, `until`), `user`, `plan`, `organizations`, `device`, `checkedAt`, `links`. Never the session itself |
 | `folders` | the repos a new roadmap can be made in, by name |
 | `questions`, `snoozed`, `pins`, `warnings`, `staleDays`, `autopilotEnabled` | the rest of what the pages need |
 
@@ -120,6 +122,19 @@ There is no route that adds a result: the server takes no path and no file. `fde
 |---|---|---|
 | `check` | | asks the npm registry now |
 | `apply` | | installs the version that was found, and starts the daemon again. `{ ok, version, error, restarting }`. The body cannot name a version |
+
+`POST /api/account`, with `action`. See [Your account](account.md):
+
+| `action` | Body | It does |
+|---|---|---|
+| `login` | `screen` (`login`, `signup`), `provider` (`google`, `github`, `email`), `how` (`browser`, `code`), all optional | opens the browser, or gets a code. Answers `{ ok, url, page, code }` at once: the board says how it ends. Takes the place of a sign-in that was going |
+| `cancel` | | ends the sign-in that is going |
+| `logout` | | forgets the session here and tells the server. `told` is whether it heard |
+| `refresh` | | asks what the account says now |
+| `revoke` | `device` | signs out another computer |
+
+`code` in an error says why: `usage` (`400`), `closed` (no accounts yet), `already`, `out`, `ended` (`409`), `offline`, `server`,
+`refused` (`502`).
 
 ### What waits on the user
 

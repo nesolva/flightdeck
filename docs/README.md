@@ -11,6 +11,7 @@
 | [Results](results.md) | Images, videos, 3D models and documents your agents make, seen as they make them |
 | [Pages and blocks](pages.md) | Shaping the app: every block and every option |
 | [Plugins](plugins.md) | Making a block of your own |
+| [Your account](account.md) | Optional: what it is for, signing in, and exactly what it sends |
 | [Settings](settings.md) | Every setting, the environment variables, and where the data is |
 
 **For agents, and for whoever connects something**
@@ -23,6 +24,7 @@
 | [Command line](cli.md) | Every command |
 | [MCP server](mcp.md) | Every tool, and how to connect it |
 | [Local HTTP API](api.md) | Every route, event and check of the local server |
+| [Accounts server](cloud-api.md) | What Flightdeck asks the server of the accounts, and what it has to answer |
 
 **How it is built:** [decisions](decisions/), [models](models/README.md), [visual identity](design/IDENTITY.md). **What you may do with it:**
 [license and commercial use](license.md).
