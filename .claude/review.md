@@ -34,7 +34,8 @@
   ([decision 0010](../docs/decisions/0010-flightdeck-has-roadmaps-of-its-own.md)).
 - Autopilot is off until the user turns it on in a roadmap. Nothing an agent, a run or the MCP server can call turns it on
   for them, no setting skips every permission, the prompt carries no text of a task, and a run never pushes or merges on its
-  own ([decision 0012](../docs/decisions/0012-autopilot-is-turned-on-by-the-user-and-bounded.md)).
+  own ([decision 0012](../docs/decisions/0012-autopilot-is-turned-on-by-the-user-and-bounded.md)). A change to when a run
+  starts, ends or is stopped, or to the daemon's lock, goes through its [model](../docs/models/README.md) first.
 - What a session does is read from its tool's own files: only step names, the last tool and the name of its file, kept in
   memory. To count tokens, only the numbers, the model, the time and the id of each answer. Never a prompt, an answer, a
   command or its output.

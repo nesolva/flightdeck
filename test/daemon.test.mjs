@@ -392,6 +392,23 @@ test('only one daemon runs on a data dir', async () => {
   assert.equal(daemonBeat(await ws.database()), null);
 });
 
+test('a daemon whose place was taken while the computer slept leaves, and does not write over the other', async () => {
+  const ws = await workspace();
+  let left = 0;
+  const first = createDaemon({ env: ws.env, notify: async () => {}, leave: () => (left += 1) });
+  await first.open();
+  await first.tick();
+  assert.equal(left, 0);
+  // Another process that is there.
+  writeBeat(await ws.database(), { pid: process.ppid, startedAt: 'x', refreshedAt: null });
+  await first.tick();
+  await first.tick();
+  assert.equal(left, 1);
+  assert.equal(daemonBeat(await ws.database()).pid, process.ppid);
+  await first.stop();
+  assert.equal(daemonBeat(await ws.database()).pid, process.ppid);
+});
+
 test('while the daemon beats, a command takes the cache just past its window instead of calling gh', async () => {
   const gh = stubGh();
   const ws = await workspace(undefined, { gh });

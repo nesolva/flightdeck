@@ -5,6 +5,9 @@
 //
 // A run outlives the daemon: it is its own process group, its output goes to a file, and the next daemon finds it by its
 // pid and its session id. No pid is trusted, and none is stopped, unless its command line still carries that id.
+//
+// Another daemon, a command of the user's or a crash may come between any two steps here: docs/models/autopilot has the
+// model these rules were checked with. Change the rules there first.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -111,8 +114,20 @@ async function commandLine(pid, platform, env) {
   return (await run('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { env })).stdout;
 }
 
+// The pid of a run that was started and whose pid was not kept, or null. Its session id is in no other command line.
+async function pidOf(sessionId, platform, env) {
+  const { stdout } = platform === 'win32'
+    ? await run(path.join(system32(env), 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command',
+      'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine -replace \'\\s+\', \' \')" }'], { env })
+    : await run('ps', ['-axww', '-o', 'pid=,args='], { env });
+  const line = stdout.split('\n').find((each) => each.includes(sessionId));
+  return Number(/^\s*(\d+)/.exec(line ?? '')?.[1]) || null;
+}
+
 // The run and everything it started.
 async function stopTree(pid, signal, platform, env) {
+  // `kill(-null)` is `kill(0)`: this process's own group.
+  if (!(pid > 0)) return;
   if (platform === 'win32') {
     await run(path.join(system32(env), 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { env });
     return;
@@ -168,10 +183,10 @@ function leftOpen(run, { failed, error, denied }, tr) {
   return tr('La corrida de autopilot terminó sin cerrar la tarea. Mirá lo que dejó y decí cómo seguir.');
 }
 
-// `changed()`: told after anything moved. `launch`, `find`, `lineOf` and `stopRun` are the outside world, for tests.
+// `changed()`: told after anything moved. `launch`, `find`, `lineOf`, `findRun` and `stopRun` are the outside world, for tests.
 export function createAutopilot({
   db, config, home, env, now = Date.now, log = () => {}, changed = () => {}, platform = process.platform,
-  launch = spawn, find = findClaude, lineOf = commandLine, stopRun = stopTree,
+  launch = spawn, find = findClaude, lineOf = commandLine, findRun = pidOf, stopRun = stopTree,
 }) {
   const folder = path.join(home, 'runs');
   const children = new Map(); // run id → exited
@@ -185,33 +200,39 @@ export function createAutopilot({
   const active = () => db.prepare("SELECT * FROM plan_runs WHERE state IN ('running', 'stopping')").all();
   const base = (id) => path.join(folder, id);
 
-  function finish(each) {
-    const outcome = readOutcome(base(each.id));
+  // The run ends and its task is held in one write: a crash in between would leave a task that another run takes without
+  // the user. Only as it was seen: a run that got its pid since, or that ended, is left alone. `why`: it never started.
+  function finish(each, why = null) {
+    const outcome = why === null ? readOutcome(base(each.id)) : { failed: true, error: why.slice(0, MAX_ERROR), cost: null, turns: null, denied: [] };
     const at = now();
-    transaction(db, () => {
-      const cut = each.state === 'stopping';
+    const ended = transaction(db, () => {
+      const row = db.prepare("SELECT * FROM plan_runs WHERE id = ? AND pid IS ? AND state IN ('running', 'stopping')").get(each.id, each.pid);
+      if (!row) return false;
+      const cut = row.state === 'stopping';
       db.prepare('UPDATE plan_runs SET state = ?, ended = ?, cost = ?, turns = ?, error = ?, pid = NULL WHERE id = ?')
-        .run(cut ? 'stopped' : outcome.failed ? 'failed' : 'done', at, outcome.cost, outcome.turns, cut ? each.error : outcome.error, each.id);
-    });
-    try {
-      const plan = readPlan(db, each.plan);
-      const task = plan.tasks.find((one) => one.tid === each.tid);
+        .run(cut ? 'stopped' : outcome.failed ? 'failed' : 'done', at, outcome.cost, outcome.turns, cut ? row.error : outcome.error, each.id);
+      const task = db.prepare('SELECT status, session_id FROM plan_tasks WHERE plan = ? AND tid = ?').get(each.plan, each.tid);
       // Only the task this run had: one the user or another session took since is theirs.
       if (task?.status === 'in progress' && task.session_id === each.session_id) {
-        blockTask(db, each.plan, each.tid, leftOpen(each, outcome, words()), { actor: 'autopilot' }, at);
+        const tr = words();
+        const said = why === null || cut ? leftOpen(row, outcome, tr) : tr`Autopilot no pudo empezar: ${why}. Respondé para que vuelva a probar.`;
+        blockTask(db, each.plan, each.tid, said, { actor: 'autopilot' }, at);
       }
-    } catch (error) {
-      if (error.kind !== 'missing') throw error;
-    }
+      return true;
+    });
     children.delete(each.id);
     asked.delete(each.id);
-    log(`autopilot: run ${each.id} ended${outcome.failed ? ' with an error' : ''}`);
+    if (ended) log(`autopilot: run ${each.id} ${why === null ? `ended${outcome.failed ? ' with an error' : ''}` : 'could not start'}`);
   }
 
   async function settle(settings) {
     let moved = false;
     for (const each of active()) {
       const exited = children.get(each.id);
+      if (!each.pid && exited === undefined) {
+        const pid = await findRun(each.session_id, platform, env);
+        if (pid && db.prepare('UPDATE plan_runs SET pid = ? WHERE id = ? AND pid IS NULL').run(pid, each.id).changes) each.pid = pid;
+      }
       const alive = exited === undefined ? Boolean(each.pid) && (await lineOf(each.pid, platform, env)).includes(each.session_id) : !exited;
       if (!alive) {
         finish(each);
@@ -253,6 +274,8 @@ export function createAutopilot({
     const session = { tool: 'claude', sessionId };
     // The claim and the run are one write: from here on nobody else takes this task.
     const task = transaction(db, () => {
+      // Looked at again here: another daemon, or the user, may have been first.
+      if (active().some((each) => each.plan === plan.id) || waitsOn(db, readPlan(db, plan.id), { held })) return null;
       const claimed = claimNext(db, plan.id, { session, held, actor: 'autopilot' }, now());
       if (claimed.task) {
         db.prepare("INSERT INTO plan_runs (id, plan, tid, session_id, state, started) VALUES (?, ?, ?, ?, 'running', ?)")
@@ -261,20 +284,24 @@ export function createAutopilot({
       return claimed.task;
     });
     if (!task) return false;
-    const fail = (why) => {
-      db.prepare("UPDATE plan_runs SET state = 'failed', ended = ?, error = ? WHERE id = ?").run(now(), why.slice(0, MAX_ERROR), id);
-      blockTask(db, plan.id, task.tid, words()`Autopilot no pudo empezar: ${why}. Respondé para que vuelva a probar.`, { actor: 'autopilot' }, now());
-      log(`autopilot: run ${id} could not start`);
-    };
+    const fail = (why) => finish({ id, plan: plan.id, tid: task.tid, session_id: sessionId, pid: null }, why);
     const place = await workplace(plan);
     if (place.error) return fail(place.error), true;
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
     const out = fs.openSync(`${base(id)}.json`, 'wx', 0o600);
     const err = fs.openSync(`${base(id)}.err`, 'wx', 0o600);
     try {
-      const child = launch(claude, runArgs({ ref: `${plan.repo}/${plan.slug}:${task.tid}`, sessionId, git: place.git, settings }), {
-        cwd: place.cwd, env: runEnv(env, writeShim(home, { platform })), detached: true, stdio: ['ignore', out, err], windowsHide: true,
+      const args = runArgs({ ref: `${plan.repo}/${plan.slug}:${task.tid}`, sessionId, git: place.git, settings });
+      const options = { cwd: place.cwd, env: runEnv(env, writeShim(home, { platform })), detached: true, stdio: ['ignore', out, err], windowsHide: true };
+      // The start and its pid are one write, so that nobody takes a run that is starting for one that is gone. Making the
+      // worktree takes a while: the user may have stopped it meanwhile.
+      const child = transaction(db, () => {
+        if (!db.prepare("SELECT 1 FROM plan_runs WHERE id = ? AND state = 'running'").get(id)) return null;
+        const started = launch(claude, args, options);
+        if (started.pid) db.prepare('UPDATE plan_runs SET pid = ? WHERE id = ?').run(started.pid, id);
+        return started;
       });
+      if (!child) return fail('stopped'), true;
       if (!child.pid) {
         const error = await new Promise((resolve) => child.once('error', resolve));
         return fail(`no se pudo ejecutar claude (${error.code ?? error.name})`), true;
@@ -288,7 +315,6 @@ export function createAutopilot({
       child.once('exit', ended);
       child.once('error', ended);
       child.unref();
-      db.prepare('UPDATE plan_runs SET pid = ? WHERE id = ?').run(child.pid, id);
       log(`autopilot: run ${id} started, pid ${child.pid}`);
     } finally {
       fs.closeSync(out);
@@ -378,6 +404,7 @@ export function waitsOn(db, plan, { held }) {
   if (!open.length) return plan.tasks.length ? 'done' : 'nothing';
   const ran = new Set(db.prepare('SELECT DISTINCT tid FROM plan_runs WHERE plan = ?').all(plan.id).map((each) => each.tid));
   if (open.some((task) => (task.status === 'needs you' || task.status === 'blocked') && ran.has(task.tid))) return 'you';
-  if (open.some((task) => task.status === 'in progress' && task.session_id && held(task))) return 'session';
+  // One in progress with no session is the user's, begun by hand.
+  if (open.some((task) => task.status === 'in progress' && (!task.session_id || held(task)))) return 'session';
   return pickNext(plan.tasks, { held }) ? null : open.some((task) => task.status === 'needs you' || task.status === 'blocked') ? 'you' : 'nothing';
 }

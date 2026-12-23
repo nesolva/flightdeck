@@ -100,7 +100,7 @@ function say(task, view, { action, title, label, hint, button, words, required =
 
 // ---- a roadmap of one's own ----
 
-const WHY = { you: tr('Está esperando algo de vos: respondé la tarea marcada y sigue.'), session: tr('Hay una sesión abierta trabajando acá. Cuando termine, sigue.'), done: tr('Terminó todas las tareas.'), nothing: tr('No hay ninguna tarea que pueda empezar ahora.') };
+const WHY = { you: tr('Está esperando algo de vos: respondé la tarea marcada y sigue.'), session: tr('Hay una tarea en marcha acá, de una sesión o tuya. Cuando termine, sigue.'), done: tr('Terminó todas las tareas.'), nothing: tr('No hay ninguna tarea que pueda empezar ahora.') };
 function autopilotWords({ on, enabled, available, why, run }, now) {
   if (!on) return tr('Claude hace las tareas una por una, sin que tengas que pedírselo.');
   if (!enabled) return tr('Está apagado para todos los roadmaps, en Ajustes.');

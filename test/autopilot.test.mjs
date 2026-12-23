@@ -5,10 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { createAutopilot, readOutcome, runArgs, runEnv } from '../src/daemon/autopilot.mjs';
+import { createAutopilot, readOutcome, runArgs, runEnv, waitsOn } from '../src/daemon/autopilot.mjs';
 import { configFrom } from '../src/index/config.mjs';
 import { openIndex } from '../src/index/db.mjs';
-import { answerTask, createPlan, placeOf, planRuns, readPlan, setAutopilot, stopRuns } from '../src/index/plans.mjs';
+import { answerTask, createPlan, placeOf, planRuns, readPlan, setAutopilot, startTask, stopRuns } from '../src/index/plans.mjs';
 
 const temps = [];
 after(() => temps.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
@@ -70,7 +70,7 @@ async function setup({ how = {}, git = true, tasks = ['Uno', 'Dos'], settings = 
     assert.fail(`never: ${what}: ${logs.slice(-3).join(' / ')}`);
   };
   return {
-    base, repo, db, home, env, plan, make, until, later: (ms) => (clock += ms),
+    base, repo, db, home, env, plan, make, until, logs, later: (ms) => (clock += ms),
     statuses: () => readPlan(db, plan.id).tasks.map((task) => task.status), task: (i = 0) => readPlan(db, plan.id).tasks[i],
     seen: () => (fs.existsSync(seen) ? fs.readFileSync(seen, 'utf8').trim().split('\n').map((each) => JSON.parse(each)) : []),
     on: () => setAutopilot(db, plan.id, true, {}, Date.now()),
@@ -156,6 +156,65 @@ test('a run past its time is stopped', { skip: windows }, async () => {
   assert.match(s.task().question, /tiempo máximo/);
 });
 
+// The next ones are what the model found (docs/models/autopilot): each is a counterexample of the code before it.
+test('a run whose pid was not kept is found again, and can be stopped', async () => {
+  const s = await setup({ how: { 'T-01': 'hang' }, git: false });
+  s.on();
+  const first = s.make();
+  await s.until(first, () => s.seen().length, 'started');
+  await first.stop();
+  const { pid } = s.db.prepare('SELECT pid FROM plan_runs').get();
+  s.db.exec('UPDATE plan_runs SET pid = NULL');
+  const second = s.make();
+  await second.poke();
+  assert.deepEqual([s.statuses()[0], s.seen().length, s.db.prepare('SELECT pid FROM plan_runs').get().pid], ['in progress', 1, pid]);
+  stopRuns(s.db, s.plan.id);
+  await s.until(second, () => s.statuses()[0] === 'blocked', 'stopped');
+  assert.throws(() => process.kill(pid, 0));
+});
+
+test('a run ends and holds its task in one write: cut in the middle, it is not run again without the user', async () => {
+  const s = await setup({ how: { 'T-01': 'crash' }, git: false });
+  s.on();
+  s.db.exec("CREATE TEMP TRIGGER cut BEFORE UPDATE ON plan_tasks WHEN NEW.status = 'blocked' BEGIN SELECT RAISE(ABORT, 'cut'); END");
+  const first = s.make();
+  await s.until(first, () => s.logs.some((line) => line.startsWith('autopilot: failed')), 'cut');
+  await first.stop();
+  assert.equal(planRuns(s.db, s.plan.id)[0].state, 'running');
+  s.db.exec('DROP TRIGGER cut');
+  const second = s.make();
+  await s.until(second, () => s.statuses()[0] === 'blocked', 'held');
+  await second.poke();
+  assert.equal(s.seen().length, 1);
+});
+
+test('stopped while its worktree is being made, it never starts', async () => {
+  const s = await setup();
+  s.on();
+  let launched = 0;
+  const auto = s.make({ launch: () => (launched += 1) });
+  const going = auto.poke();
+  while (!stopRuns(s.db, s.plan.id)) await new Promise(setImmediate);
+  await going;
+  assert.deepEqual([launched, s.statuses()[0], planRuns(s.db, s.plan.id)[0].state], [0, 'blocked', 'stopped']);
+  assert.match(s.task().question, /^Paraste/);
+});
+
+test('a task the user began by hand is the user\'s, and one begun at the last moment holds the roadmap too', async () => {
+  const s = await setup({ git: false });
+  s.on();
+  startTask(s.db, s.plan.id, 'T-01', {}, Date.now());
+  await s.make().poke();
+  assert.equal(waitsOn(s.db, readPlan(s.db, s.plan.id), { held: () => true }), 'session');
+  const late = await setup({ git: false });
+  late.on();
+  await late.make({ find: () => {
+    startTask(late.db, late.plan.id, 'T-01', { session: { tool: 'claude', sessionId: 'mine' } }, Date.now());
+    return 'claude';
+  } }).poke();
+  assert.deepEqual([s.seen(), late.seen(), late.statuses()], [[], [], ['in progress', 'todo']]);
+});
+
 test('paused, without claude, or with a live session on it, it waits', async () => {
   const s = await setup({ git: false });
   s.on();
@@ -163,7 +222,6 @@ test('paused, without claude, or with a live session on it, it waits', async () 
   const none = s.make({ find: () => null });
   await none.poke();
   assert.deepEqual([none.available(), s.statuses()], [false, ['todo', 'todo']]);
-  const { startTask } = await import('../src/index/plans.mjs');
   startTask(s.db, s.plan.id, 'T-01', { session: { tool: 'claude', sessionId: 'mine' } }, Date.now());
   await s.make().poke();
   assert.equal(s.seen().length, 0);

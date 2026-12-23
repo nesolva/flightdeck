@@ -22,7 +22,7 @@ Claude Code installed. It does not run Codex or Cursor in this version.
 4. The roadmap holds when a task it ran asks you something or is blocked, when a run ends without closing its task, or when
    it goes over the time or budget. The roadmap's screen says why. Answer, or press **Reopen**, and it goes on.
 
-It does not start a task while another session works in that roadmap.
+It does not start a task while another session works in that roadmap, or while one you began by hand is in progress.
 
 ## What a run may do
 

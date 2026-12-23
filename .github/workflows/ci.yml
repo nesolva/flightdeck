@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
-      - run: node --test test/platform.test.mjs test/plans.test.mjs test/own-api.test.mjs test/recap.test.mjs test/docs.test.mjs
+      - run: node --test test/platform.test.mjs test/plans.test.mjs test/own-api.test.mjs test/recap.test.mjs test/autopilot.test.mjs test/docs.test.mjs
       - name: Set up, make a roadmap and stop
         shell: pwsh
         run: |

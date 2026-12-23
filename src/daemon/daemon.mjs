@@ -51,10 +51,11 @@ const RECORD_GAP_MS = 1000;
 // event finds it not listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
 // `desktop`: notifications go to the system's own notifier, where there is no Flightdeck.app.
 // `autopilotWith`: runs the own roadmaps' autopilot, with these options (createAutopilot's). Null, as in a test, runs none.
+// `leave()`: called once when another daemon has taken this one's place.
 // `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
   env = process.env, now = Date.now, notify = null, pid = process.pid, restart = null, launchApp = null, openSession,
-  desktop = false, autopilotWith = null,
+  desktop = false, autopilotWith = null, leave = () => {},
 } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
@@ -121,7 +122,22 @@ export function createDaemon({
     return goodConfig;
   }
 
-  const beat = () => writeBeat(db, { pid, startedAt, refreshedAt });
+  // Returns whether the heartbeat is still this daemon's. After the computer slept it was old, and another daemon may have
+  // come in: that one stays and this one leaves, for two would work on the same roadmaps (docs/models/autopilot).
+  let replaced = false;
+  const beat = () => transaction(db, () => {
+    const other = daemonBeat(db);
+    if (other && other.pid !== pid && isAlive(other, Date.now())) {
+      if (!replaced) {
+        replaced = true;
+        log(`another daemon took over, pid ${other.pid}`);
+        leave();
+      }
+      return false;
+    }
+    writeBeat(db, { pid, startedAt, refreshedAt });
+    return true;
+  });
   // Outside the queue: a slow fetch must not read as a dead daemon.
   const pulse = () => {
     try {
@@ -230,7 +246,7 @@ export function createDaemon({
       return transaction(db, () => {
         const other = daemonBeat(db);
         if (other && other.pid !== pid && isAlive(other, Date.now())) return { ok: false, pid: other.pid };
-        beat();
+        writeBeat(db, { pid, startedAt, refreshedAt });
         return { ok: true, pid };
       });
     },
@@ -247,6 +263,7 @@ export function createDaemon({
       const timers = [
         setInterval(() => {
           pulse();
+          if (replaced) return;
           this.tick();
           autopilot?.poke();
         }, TICK_MS),
@@ -440,7 +457,7 @@ export async function runDaemon({
     again = true;
     ask();
   };
-  const daemon = createDaemon({ env, restart, launchApp, desktop, autopilotWith: {} });
+  const daemon = createDaemon({ env, restart, launchApp, desktop, autopilotWith: {}, leave: () => ask() });
   const claim = await daemon.open();
   if (claim.invalid) {
     print(`config.json invalid: ${claim.reason}`);

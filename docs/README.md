@@ -24,7 +24,7 @@
 | [MCP server](mcp.md) | Every tool, and how to connect it |
 | [Local HTTP API](api.md) | Every route, event and check of the local server |
 
-**How it is built:** [decisions](decisions/), [visual identity](design/IDENTITY.md). **What you may do with it:**
+**How it is built:** [decisions](decisions/), [models](models/README.md), [visual identity](design/IDENTITY.md). **What you may do with it:**
 [license and commercial use](license.md).
 
 The parts of `cli.md`, `mcp.md` and `pages.md` marked as generated come from the code: run `npm run docs` after changing
