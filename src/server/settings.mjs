@@ -5,14 +5,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readJson, readSessionFiles } from '../hooks/session-files.mjs';
+import { TOOLS, readJson, readSessionFiles } from '../hooks/session-files.mjs';
 import { SETTING_KEYS, configFrom, settingError } from '../index/config.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { configProject, unplacedSuggestions } from '../index/projects.mjs';
 import { HttpError } from './server.mjs';
 import { replaceFile } from '../platform/files.mjs';
 
-const TOOLS = ['claude', 'cursor'];
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // A refused write: `status` 400 or 409, and what the app shows under the field.

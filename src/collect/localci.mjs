@@ -17,8 +17,10 @@ const jsonLines = (text) =>
     }
   });
 
+export const NOT_INSTALLED = 'localci is not installed';
+
 function failureOf(result) {
-  if (result.missing) return 'localci is not installed';
+  if (result.missing) return NOT_INSTALLED;
   if (result.code === 3) return 'localci is not reachable';
   return firstLine(result.stderr) || 'localci failed';
 }

@@ -357,6 +357,7 @@ function installer({ source = bundle(tempDir()) } = {}) {
   const env = {
     FLIGHTDECK_HOME: path.join(base, 'home'), FLIGHTDECK_APPLICATIONS: apps,
     FLIGHTDECK_CLAUDE_SETTINGS: path.join(base, 'claude.json'), FLIGHTDECK_CURSOR_HOOKS: path.join(base, 'cursor.json'),
+    CODEX_HOME: path.join(base, 'no-codex'),
   };
   const run = async (values = {}, deps = {}) => {
     const lines = [];

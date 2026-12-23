@@ -11,7 +11,7 @@ export const conflictMark = (conflict) => (conflict ? ` (PR ${conflict})` : '');
 export function progressText(roadmap, always = false) {
   const { total, merged, inProgress } = progress(roadmap);
   const late = roadmap.tasks.filter((task) => conflictOf(task) === 'merged').length;
-  return `${merged}/${total} merged${inProgress || always ? `, ${inProgress} in progress` : ''}${late ? `, ${late} not updated (PR merged)` : ''}`;
+  return `${merged}/${total} ${roadmap.own ? 'done' : 'merged'}${inProgress || always ? `, ${inProgress} in progress` : ''}${late ? `, ${late} not updated (PR merged)` : ''}`;
 }
 
 export function roadmapLine(roadmap) {
@@ -31,7 +31,8 @@ export function roadmapObject(roadmap) {
     title: roadmap.title,
     ...progress(roadmap),
     questions: roadmap.questions.length,
-    path: roadmap.path,
+    path: roadmap.own ? null : roadmap.path,
+    source: roadmap.own ? 'flightdeck' : 'file',
     error: roadmap.error,
     updatedAt: new Date(roadmap.updated).toISOString(),
   };
@@ -41,6 +42,7 @@ export function roadmapObject(roadmap) {
 // --json` carry it: `roadmapObject` does not, so the other outputs stay as they were.
 export function nextObject(roadmap, sessions) {
   const next = nextStep(roadmap, { sessions });
+  if (roadmap.own) return next && { ...next, command: next.step ? `fdeck plan next ${roadmap.ref} --claim` : null };
   return next && { ...next, command: next.step ? shipCommand(next.step, roadmap.path) : null };
 }
 
@@ -48,6 +50,8 @@ const WHY = {
   'plan-not-local': 'the plan is not local',
   'pulls-unknown': 'gh did not answer, so the pull requests are unknown',
   'ship-running': 'a gutix:ship session of this step is running',
+  running: 'a session is on it',
+  autopilot: 'autopilot takes its tasks',
   path: 'the roadmap path has a control character',
 };
 

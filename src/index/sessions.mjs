@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { gitHead } from '../hooks/git-head.mjs';
 import { readSessionFiles } from '../hooks/session-files.mjs';
+import { activityOf } from './activity.mjs';
 import { transaction } from './db.mjs';
 import { desktopDir, desktopId, syncDesktopRecords } from './desktop.mjs';
 import { repoResolver } from './claude-projects.mjs';
@@ -142,7 +143,7 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
       const where = place(row, resolve);
       let { state, reason } = currentState(row, record, { now, silentMinutes: config.silentMinutes });
       const pulls = where.identity ? pullsOf(where.identity) : [];
-      const link = linkSession({ ...where, title }, roadmaps, { pulls });
+      const link = linkSession({ ...where, title, tool: row.tool, sessionId: row.session_id }, roadmaps, { pulls });
       const pull = openPull(link, where, pulls);
       if (state === 'waiting' && !reason) {
         const ready = (link && !link.probably && hasOpenPr(link.task, pull)) || isShipStep(title);
@@ -171,6 +172,8 @@ export function loadSessions(db, config, { home, env, now = Date.now() }) {
         task: link?.task ?? null,
         link: link?.via ?? null,
         probably: link?.probably ?? false,
+        // What it is doing now and what comes next, when its tool keeps that.
+        activity: activityOf({ ...row, state }, { env }),
         identity: where.identity,
         pull,
       }];

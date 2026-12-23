@@ -792,7 +792,9 @@ test('a sweep outside the roots, or with none, lists nothing as a candidate', as
   }
 });
 
-test('a sweep does what its dry run listed and nothing else, stops at the first step that fails, and forgets what it measured', async () => {
+test('a sweep does what its dry run listed and nothing else, stops at the first step that fails, and forgets what it measured', {
+  skip: process.getuid?.() === 0 && 'root ignores the folder mode that makes a step fail',
+}, async () => {
   const fx = await sweepFixture();
   // The agent in `sess` ends: nothing holds the main checkout or that worktree any more.
   await hook('SessionEnd', '0c0c0c0c-0000-4000-8000-000000000001', fx.where.sess, 'T-01 Open', fx.env);

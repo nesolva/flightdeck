@@ -5,6 +5,10 @@ import { replaceFile } from '../platform/files.mjs';
 
 const LOG_BYTES = 5 * 1024 * 1024;
 
+// The agents whose sessions the hooks report.
+export const TOOLS = ['claude', 'codex', 'cursor'];
+const SESSION_FILE = new RegExp(`^(${TOOLS.join('|')})-.+\\.json$`);
+
 export const sessionsDir = (home) => path.join(home, 'sessions');
 export const sessionFile = (home, tool, id) => path.join(sessionsDir(home), `${tool}-${id}.json`);
 
@@ -39,9 +43,9 @@ export function readSessionFiles(home) {
     throw error;
   }
   return names
-    .filter((name) => /^(claude|cursor)-.+\.json$/.test(name))
+    .filter((name) => SESSION_FILE.test(name))
     .map((name) => readJson(path.join(sessionsDir(home), name)))
-    .filter((s) => s && typeof s.sessionId === 'string' && typeof s.state === 'string' && (s.tool === 'claude' || s.tool === 'cursor'));
+    .filter((s) => s && typeof s.sessionId === 'string' && typeof s.state === 'string' && TOOLS.includes(s.tool));
 }
 
 // Callers pass fixed text and error codes only: an error message can quote what it failed to read.

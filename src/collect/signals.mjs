@@ -5,7 +5,7 @@ import { applySnoozes } from '../index/snoozes.mjs';
 import { currentSessions } from './sessions.mjs';
 import { addSessionPull, attachPulls, fetchPulls, ghTargets, reposByIdentity, taskRepos } from './gh.mjs';
 import { branchCommits } from './git.mjs';
-import { failingSuites, fetchRuns, matchRuns } from './localci.mjs';
+import { NOT_INSTALLED, failingSuites, fetchRuns, matchRuns } from './localci.mjs';
 import { pool } from './run.mjs';
 
 export const repoRows = (db) => db.prepare('SELECT * FROM repos').all();
@@ -51,7 +51,8 @@ function warnings(all, localci, only) {
     const since = read.length ? `, last read ${localTime(Math.min(...read))}` : '';
     lines.push(`gh: pull requests unknown${count} (${failed[0].error})${since}`);
   }
-  if (localci.error) lines.push(`localci: runs unknown (${localci.error})`);
+  // Most people do not have localci: not having it is no news.
+  if (localci.error && localci.error !== NOT_INSTALLED) lines.push(`localci: runs unknown (${localci.error})`);
   return [...lines, ...notStartedLines(pulls)];
 }
 

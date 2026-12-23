@@ -1,6 +1,8 @@
-// Reads for the CLI. They come from the index only and never touch the scanned files.
+// Reads for the CLI. They come from the index only and never touch the scanned files. Flightdeck's own roadmaps
+// (plans.mjs) come with the ones read from files.
 import { droppedOf, listDrops } from './drops.mjs';
 import { isWithin } from './paths.mjs';
+import { loadPlans } from './plans.mjs';
 import { STATE_ORDER, lastChange, quietOf, roadmapState } from './state.mjs';
 
 export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) {
@@ -32,7 +34,9 @@ export function loadRoadmaps(db, config, { roots = [], now = Date.now() } = {}) 
       roadmap.updated = lastChange(roadmap);
       return roadmap;
     });
-  return settle(roadmaps, config, now);
+  const plans = loadPlans(db, config, { roots, drops });
+  plans.forEach((plan) => (plan.updated = lastChange(plan)));
+  return settle([...roadmaps, ...plans], config, now);
 }
 
 // Sets each roadmap's state and last change, and puts them in board order. Run again once the collectors have
@@ -51,5 +55,8 @@ export function settle(roadmaps, config, now) {
 
 export function progress(roadmap) {
   const count = (status) => roadmap.tasks.filter((t) => t.status === status).length;
-  return { total: roadmap.tasks.length, merged: count('merged'), inProgress: count('in progress') };
+  // A task of an own roadmap ends in `done`, with or without a pull request, and a dropped one is not work to do.
+  return roadmap.own
+    ? { total: roadmap.tasks.length - count('dropped'), merged: count('done'), inProgress: count('in progress') }
+    : { total: roadmap.tasks.length, merged: count('merged'), inProgress: count('in progress') };
 }

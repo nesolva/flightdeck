@@ -19,7 +19,7 @@ const moved = (file, mtime) => {
 // scans nothing. Compared as `reindex` compares them. An mtime of 0 marks a roadmap `reindex` could not read: running
 // it again may well change nothing, and the roadmap already shows as unparsed.
 const isIndexOld = (roadmap, tasks) =>
-  roadmap.mtime !== 0 &&
+  !roadmap.own && roadmap.mtime !== 0 &&
   (moved(roadmap.path, roadmap.mtime) || tasks.some((task) => task.file && moved(task.file, task.file_mtime)));
 
 // One file per source in `show/`, run in file-name order. Each may export `roadmap(ctx)` and `task(ctx)`,

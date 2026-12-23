@@ -9,7 +9,7 @@ import { shortId } from './_sessions.mjs';
 const MIN_PREFIX = 6;
 
 function sessionsNamed(sessions, query, { exact }) {
-  const [, tool, id] = /^(?:(claude|cursor):)?(.*)$/.exec(query);
+  const [, tool, id] = /^(?:(claude|codex|cursor):)?(.*)$/.exec(query);
   return sessions.filter(
     (s) => (!tool || s.tool === tool) && (exact ? s.sessionId === id : id.length >= MIN_PREFIX && s.sessionId.startsWith(id)),
   );
@@ -45,7 +45,7 @@ export function resolveTarget(ctx, { roadmaps, sessions }, query, command) {
 // The stored snooze or pin an id names. It matches what was stored first, so one whose target is gone can still be
 // removed.
 export function storedEntry(ctx, entries, index, query, command) {
-  const [, tool, id] = /^(?:(claude|cursor):)?(.*)$/.exec(query);
+  const [, tool, id] = /^(?:(claude|codex|cursor):)?(.*)$/.exec(query);
   let found = entries.filter(
     (e) => e.label === query || e.key === query || e.target.path === path.resolve(ctx.cwd, query) && e.target.kind === 'roadmap' ||
       (e.target.kind === 'session' && (!tool || e.target.tool === tool) && id.length >= MIN_PREFIX && e.target.sessionId.startsWith(id)),

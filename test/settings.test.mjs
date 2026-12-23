@@ -13,7 +13,7 @@ import { createDaemon } from '../src/daemon/daemon.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { cpuMeter } from '../src/server/settings.mjs';
 
-const mac = process.platform === 'darwin';
+
 const temps = [];
 const daemons = [];
 after(async () => {
@@ -50,7 +50,7 @@ async function workspace(config = {}) {
   const daemon = createDaemon({ env, notify: async () => {} });
   daemons.push(daemon);
   assert.equal((await daemon.open()).ok, true);
-  const server = await daemon.serve({ homeFolder: base, ...(mac ? {} : { isOwnPeer: async () => true }) });
+  const server = await daemon.serve({ homeFolder: base });
   const file = path.join(home, 'config.json');
   return { base, root, home, env, daemon, server, file };
 }
@@ -248,7 +248,7 @@ test('Reiniciar goes through the same guard and runs the daemon\'s own restart a
     const daemon = createDaemon({ env: ws.env, notify: async () => {} });
     daemons.push(daemon);
     await daemon.open();
-    return daemon.serve({ homeFolder: ws.base, restart: () => (restarted += 1), ...(mac ? {} : { isOwnPeer: async () => true }) });
+    return daemon.serve({ homeFolder: ws.base, restart: () => (restarted += 1),  });
   })();
   const send = (headers) => request(server.port, { method: 'POST', target: '/api/daemon/restart', headers: { 'content-type': 'application/json', ...headers }, body: {} });
   assert.equal((await send({ origin: `http://127.0.0.1:${server.port}` })).status, 403);

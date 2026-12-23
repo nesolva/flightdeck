@@ -40,7 +40,7 @@ export async function openIndex(home, { create = true } = {}) {
   const current = userVersion(db);
   if (current > latest) {
     db.close();
-    throw new Error(`${file} was written by a newer fdeck (version ${current}); upgrade fdeck or delete the file`);
+    throw new Error(`${file} was written by a newer fdeck (version ${current}); upgrade fdeck. Your own roadmaps are in that file: do not delete it`);
   }
   if (current < latest) {
     transaction(db, () => {

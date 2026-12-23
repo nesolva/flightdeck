@@ -59,6 +59,16 @@ const EVENTS = {
     StopFailure: stop,
     SessionEnd: ended,
   },
+  // Codex sends the same names and the same fields.
+  codex: {
+    SessionStart: sessionStart,
+    UserPromptSubmit: () => ({ ...working(), askedFlag: false }),
+    PermissionRequest: permissionRequest,
+    Stop: stop,
+    // The user cut the turn: it is theirs to go on.
+    Interrupt: () => waiting(),
+    SessionEnd: ended,
+  },
   cursor: {
     beforeSubmitPrompt: () => ({ ...working(), askedFlag: false }),
     stop,
@@ -98,7 +108,7 @@ export function nextSession(previous, { tool, event, sessionId, payload, now }) 
     lastEvent: now,
     cwd,
     title: text(payload.session_title) ?? before.title ?? null,
-    transcriptPath: tool === 'claude' ? (text(payload.transcript_path) ?? before.transcriptPath ?? null) : null,
+    transcriptPath: tool !== 'cursor' ? (text(payload.transcript_path) ?? before.transcriptPath ?? null) : null,
     toolEvent: next.toolEvent ?? null,
   };
 }
