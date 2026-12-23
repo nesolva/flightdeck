@@ -110,6 +110,8 @@ export async function startDemo({ empty = false, config = {}, update = null, lan
     if (code !== 0) throw new Error(`fdeck ${args.join(' ')}: ${code} ${out}`);
     return out;
   };
+  const started = Date.now() - 10_000;
+  let sessions = 0;
   const session = async (tool, id, repo, title, events, steps, extra = {}) => {
     [title, steps, extra] = [title, steps, extra].map(said);
     const transcript = path.join(base, 'transcripts', `${id}.jsonl`);
@@ -124,6 +126,9 @@ export async function startDemo({ empty = false, config = {}, update = null, lan
         ...(event === 'Stop' ? { stop_hook_active: false, background_tasks: [], session_crons: [], last_assistant_message: '' } : {}),
       })]) });
     }
+    // One second after the one before: made in a moment, they would come in whatever order the machine's speed gave.
+    const file = path.join(env.FLIGHTDECK_HOME, 'sessions', `${tool}-${id}.json`);
+    write(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), lastEvent: new Date(started + ++sessions * 1000).toISOString() }));
   };
 
   if (!empty) {
