@@ -86,6 +86,18 @@ test('the browser is believed only with the state of this sign-in, and once', as
   assert.deepEqual([account.status().state, account.status().error, s.file()], ['out', 'refused', null]);
 });
 
+test('the browser is told how it ended also when the command that asked has closed its index by then', async () => {
+  const s = await setup();
+  let closed = false;
+  const open = (value) => () => {
+    assert.ok(!closed, 'the index is closed');
+    return value;
+  };
+  const { url, done } = await s.make({ words: open(wordsIn('es')), language: open('es') }).login({});
+  done.then(() => (closed = true));
+  assert.match(await s.cloud.follow(url), /Listo, ya entraste/);
+});
+
 test('denied, too late, cancelled and refused each end the sign-in and say so', async () => {
   const s = await setup();
   const account = s.make();

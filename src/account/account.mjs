@@ -96,11 +96,13 @@ export function createAccount({
     const listener = await listenOnce({
       state,
       finish: async (query) => {
+        // Asked before it ends: a command closes its index as soon as it has.
+        const tr = words();
+        const said = language();
         came(query);
         const failed = await mine.done.then(() => null, (reason) => reason);
-        const tr = words();
-        return failed ? { language: language(), title: tr('No se pudo entrar'), text: tr('Volvé a Flightdeck para ver qué pasó.') }
-          : { language: language(), title: tr('Listo, ya entraste'), text: tr('Podés cerrar esta pestaña y volver a Flightdeck.') };
+        return failed ? { language: said, title: tr('No se pudo entrar'), text: tr('Volvé a Flightdeck para ver qué pasó.') }
+          : { language: said, title: tr('Listo, ya entraste'), text: tr('Podés cerrar esta pestaña y volver a Flightdeck.') };
       },
     });
     mine.stop.signal.addEventListener('abort', listener.close);
