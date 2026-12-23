@@ -2,6 +2,7 @@
 
 - Date: 2026-12-08
 - Status: accepted
+- Amended: 2026-12-23: this is still so for roadmaps that are files. One of Flightdeck's own can run on autopilot when the user turns it on ([0012](0012-autopilot-is-turned-on-by-the-user-and-bounded.md)).
 - Applies to: flightdeck
 
 ## Context

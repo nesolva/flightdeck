@@ -247,11 +247,37 @@ There are two animations, and each has one job:
 
 ## Components
 
+**Side bar.** 232px, on a ground slightly darker than `--bg`, over the window's height: "Nuevo roadmap", the pages, "Nueva
+página", the projects with a dot of their colour and how many things move in each, and at the foot the card of a new version
+and the settings. The
+page you are on is `--accent-soft` with accent text. Under 900px it is a drawer over the page, opened with "Menú".
+
+**Pages and blocks.** A page is a grid of six columns, 20px apart and 28px between rows; a block takes a third, a half, two thirds
+or all of it, and all of it in a narrow window. A block is a heading (15px, 600, with its count in `--ink3`) over one panel
+or a set of cards. A block with nothing to say is not drawn. While editing, each block has a hairline outline and a small bar
+over it: move, width, options, remove.
+
+**Summary.** The first line of "Ahora" is a sentence, not a set of figures: "Claude y Codex están trabajando en 3 cosas." Under
+it, what waits and what stopped, each a link.
+
+**Agent card.** Project and tool, then what it does now at 17px, 600, then "Después" with the next step in `--ink2`, the
+progress of its list, and the last result as a small picture. What it does now is always the largest text of the card.
+
+**Deck.** Cards, rows or columns of sessions, tasks or roadmaps under a quiet bar with its options. A group is a heading with
+its cards; small groups share a line.
+
+**Results.** Pictures at their own ratio, never cropped in the viewer; in strips, 84px tall and cropped to fill. A kind that is
+not a picture shows its icon and its name. The viewer is a sheet with the thing on `--sunk`, its versions under it, and the
+arrows to go on.
+
+**Sheets.** Forms and the viewer: 520px (the viewer and the picker, 820px), radius 16, the same scrim as the dialogs. One primary button,
+at the right.
+
 **Buttons.** One shape: 28px tall, 12px horizontal padding, radius 7px, weight 500, no border. Default fill
 `--line`, hover `--line2`. Primary is `--accent` with white text; hover mixes 12% black into the accent, so it stays
 blue. At most one primary per row and per screen region; in the needs-you list only the first row's button is
 primary. Text buttons (`3 pospuestos`, `Cancelar`, `Limpiar`) have no fill at rest, `--ink2`, and get `--hover` on
-hover. The back button is accent text with a `‹`: "‹ Tablero".
+hover. The back button is accent text with a `‹`: "‹ Inicio".
 
 **Segmented control.** A `--line` track with 2px padding, radius 8px. The pressed segment gets `--raised`, a 1px
 shadow and weight 500. Used for view switches only: "Todo / Foco", "Tareas / Plan", "Sistema / Claro / Oscuro".
@@ -321,7 +347,7 @@ highlight, not a movement.
 **Switches.** 38×22px, radius 11. Off is `--line2`, on is `--green`, with an 18px white knob and a small shadow.
 
 **Settings panes.** A macOS-style window: a 176px sidebar on a slightly darker ground (General, Proyectos,
-Notificaciones, Apariencia, Integraciones, Limpieza), the selected item in `--accent-soft` with accent text, and the
+Notificaciones, Apariencia, Autopilot, Integraciones, Limpieza, Actualización), the selected item in `--accent-soft` with accent text, and the
 pane's title in the title bar. Panes are grouped rows on white (radius 10) under a small `--ink2` label ("Avisarme
 cuando", "Al cerrar una tarea"). Each row is a sentence on the left and one control on the right: a switch, a
 stepper ("− 5 min +"), a button, or a status word ("Conectado" in green). Explanations go in the row's 12px meta

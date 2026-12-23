@@ -248,7 +248,7 @@ test('Reiniciar goes through the same guard and runs the daemon\'s own restart a
     const daemon = createDaemon({ env: ws.env, notify: async () => {} });
     daemons.push(daemon);
     await daemon.open();
-    return daemon.serve({ homeFolder: ws.base, restart: () => (restarted += 1),  });
+    return daemon.serve({ homeFolder: ws.base, restart: () => (restarted += 1) });
   })();
   const send = (headers) => request(server.port, { method: 'POST', target: '/api/daemon/restart', headers: { 'content-type': 'application/json', ...headers }, body: {} });
   assert.equal((await send({ origin: `http://127.0.0.1:${server.port}` })).status, 403);

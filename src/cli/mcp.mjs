@@ -15,7 +15,7 @@ const flag = (name, value) => (value === undefined || value === '' ? [] : [`--${
 // autopilot may do.
 const OPEN = new Set(['board', 'waiting', 'roadmaps', 'show', 'sessions', 'stale', 'help', 'plan', 'task', 'result', 'page', 'plugin', 'doctor', 'snoozed', 'reindex']);
 
-const TOOLS = {
+export const TOOLS = {
   flightdeck_status: tool('What needs the user and what is in flight, across every project.', {}, [], () => ['board']),
   flightdeck_show: tool('One roadmap or one task in full.', { ref: text('<roadmap>, a task id like T-02, or <roadmap>:T-02'), folder: FOLDER }, ['ref'], ({ ref }) => ['show', ref]),
   flightdeck_create_roadmap: tool('Make a roadmap the user can follow in the Flightdeck app. Split the work in tasks that each end in something to show.', {

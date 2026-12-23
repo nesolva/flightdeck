@@ -13,17 +13,17 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# macOS for both jobs: the app's server starts only there.
 jobs:
   unit:
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-latest, ubuntu-latest]
         # The oldest supported release and the newest stable one: bump the second when a new major ships.
         # (`current` resolves to a pre-release.)
         node: ['24', '26']
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -32,16 +32,42 @@ jobs:
       - run: node --version
       - run: npm test
 
+  # Windows runs what does not stand in for `gh` or `claude` with a shell script: the parts that depend on the system,
+  # roadmaps, the API with its real check of who is calling, and the documentation. Then the real commands.
+  windows:
+    timeout-minutes: 20
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: node --test test/platform.test.mjs test/plans.test.mjs test/own-api.test.mjs test/docs.test.mjs
+      - name: Set up, make a roadmap and stop
+        shell: pwsh
+        run: |
+          node bin/deck.mjs setup --no-open
+          node bin/deck.mjs plan new "Check" --task "One"
+          node bin/deck.mjs plan next --claim
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node bin/deck.mjs daemon status
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node bin/deck.mjs daemon uninstall
+
   smoke:
     timeout-minutes: 20
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
       - run: npm ci
-      - run: npx playwright install chromium
+      - run: npx playwright install --with-deps chromium
       - run: npm run test:ui
 
   package:

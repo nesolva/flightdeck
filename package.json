@@ -1,18 +1,27 @@
 {
   "name": "@nesolva/flightdeck",
-  "version": "0.7.0",
-  "description": "One board for your gutix roadmaps and coding-agent sessions.",
+  "version": "0.8.0",
+  "description": "See what your coding agents are doing, what is next, what is stuck and what needs you. For Claude Code, Codex and Cursor, on macOS, Linux and Windows.",
   "keywords": [
-    "gutix",
     "claude-code",
+    "codex",
     "cursor",
+    "ai-agents",
     "coding-agents",
     "agent-sessions",
+    "autopilot",
     "roadmap",
+    "tasks",
+    "mcp",
+    "dashboard",
     "cli",
-    "dashboard"
+    "gutix"
   ],
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "homepage": "https://github.com/nesolva/flightdeck#readme",
+  "bugs": {
+    "url": "https://github.com/nesolva/flightdeck/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nesolva/flightdeck.git"
@@ -36,8 +45,10 @@
   },
   "scripts": {
     "test": "node --test --test-reporter=dot \"test/*.test.mjs\"",
-    "test:ui": "playwright test test/ui.spec.mjs",
-    "build:app": "native/app/build.sh"
+    "test:ui": "playwright test --trace off spec.mjs",
+    "build:app": "native/app/build.sh",
+    "docs": "node scripts/docs.mjs",
+    "demo": "node test/ui/demo.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1"
