@@ -1,6 +1,7 @@
 // Ajustes: the app's appearance from GET /api/settings (theme and animated glass, applied on load and on every
 // `settings` event), and the screen #/ajustes/<panel> with its panes. Every
 // control saves on change through one queue of writes, each carrying the version the last one returned.
+import { accountPane } from './account.js';
 import { ago, el, getJson, plural } from './dom.js';
 import { setDrift } from './drift.js';
 import { glass } from './glass.js';
@@ -8,7 +9,7 @@ import { applyUpdate } from './sidebar.js';
 import { chosen, language, tr } from './words.js';
 
 export const PANES = [
-  ['general', 'General'], ['proyectos', tr('Proyectos')], ['notificaciones', tr('Notificaciones')], ['apariencia', tr('Apariencia')],
+  ['cuenta', tr('Cuenta')], ['general', 'General'], ['proyectos', tr('Proyectos')], ['notificaciones', tr('Notificaciones')], ['apariencia', tr('Apariencia')],
   ['autopilot', 'Autopilot'], ['integraciones', tr('Integraciones')], ['limpieza', tr('Limpieza')], ['actualizacion', tr('Actualización')],
 ];
 const NOTIFY = [
@@ -536,7 +537,11 @@ function actualizacion() {
   ];
 }
 
-const BUILD = { general, proyectos, notificaciones, apariencia, autopilot, integraciones, limpieza, actualizacion };
+// Only while there are accounts.
+const cuenta = () => accountPane(hooks.view(), { row, lines, group, label });
+const panes = () => PANES.filter(([id]) => id !== 'cuenta' || hooks.view()?.board?.account);
+
+const BUILD = { cuenta, general, proyectos, notificaciones, apariencia, autopilot, integraciones, limpieza, actualizacion };
 
 function copy(text) {
   navigator.clipboard.writeText(text).then(() => hooks.say(tr`Copiado: ${text}`), () => hooks.say(tr('No se pudo copiar')));
@@ -555,8 +560,9 @@ async function restart() {
 // ---- the screen ----
 
 export function settingsScreen(panel) {
-  const pane = PANES.find(([id]) => id === panel) ?? PANES[0];
-  const nav = el('nav.side-nav', { 'aria-label': tr('Ajustes') }, PANES.map(([id, name]) =>
+  const shown = panes();
+  const pane = shown.find(([id]) => id === panel) ?? shown.find(([id]) => id === 'general');
+  const nav = el('nav.side-nav', { 'aria-label': tr('Ajustes') }, shown.map(([id, name]) =>
     el('a', { href: `#/ajustes/${id}`, 'data-nav': '', 'data-key': `nav:${id}`, 'aria-current': id === pane[0] ? 'page' : null }, name)));
   let body;
   if (!s.data) {

@@ -109,8 +109,8 @@ export async function postJson(path, body) {
   // A token from an earlier start: only a new page has the right one.
   if (answer.status === 403) location.reload();
   if (!answer.ok) {
-    const { error } = await answer.json().catch(() => ({}));
-    throw Object.assign(new Error(`${path}: ${answer.status}`), { status: answer.status, say: error });
+    const { error, code } = await answer.json().catch(() => ({}));
+    throw Object.assign(new Error(`${path}: ${answer.status}`), { status: answer.status, say: error, code });
   }
   return answer.json();
 }
@@ -124,6 +124,7 @@ const ICONS = {
   gallery: 'M3.5 4h13v12h-13zM3.5 13l3.5-3.5 3 3 2.5-2.5 4 4M12.8 7.4h.01',
   star: 'M10 3.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7-4.2-2.2-4.2 2.2.8-4.7L3.2 8.2l4.7-.7z',
   grid: 'M3.5 3.5h5.2v5.2H3.5zM11.3 3.5h5.2v5.2h-5.2zM3.5 11.3h5.2v5.2H3.5zM11.3 11.3h5.2v5.2h-5.2z',
+  person: 'M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 16.5c0-3 2.7-4.8 6-4.8s6 1.8 6 4.8',
   share: 'M10 12.5V3.5M6.5 6.5 10 3l3.5 3.5M5.5 9.5H4v7h12v-7h-1.5',
   chart: 'M4 16V10M8 16V5M12 16v-4M16 16V7', note: 'M5 3.5h7l3.5 3.5v9.5H5zM12 3.5V7h3.5M7.5 10.5h5M7.5 13.5h3',
   code: 'M7 6.5 3.5 10 7 13.5M13 6.5l3.5 3.5-3.5 3.5M11.3 4.5 8.7 15.5',

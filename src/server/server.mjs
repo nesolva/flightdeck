@@ -32,7 +32,7 @@ const TYPES = {
 // What can be served, by name. A request path is looked up here and never joined to a folder.
 const FILES = new Map(
   ['app.js', 'words.js', 'words-en.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js', 'answer.js',
-    'drift.js', 'drift.css', 'shell.css', 'blocks.js', 'pages.js', 'results.js', 'recap.js', 'model.js', 'plans.js', 'sidebar.js', 'deck.js', 'work.js', 'sheet.js', 'settings.js', 'settings.css',
+    'drift.js', 'drift.css', 'shell.css', 'blocks.js', 'pages.js', 'results.js', 'recap.js', 'account.js', 'model.js', 'plans.js', 'sidebar.js', 'deck.js', 'work.js', 'sheet.js', 'settings.js', 'settings.css',
     'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest',
     ...['b612-latin-400-normal.woff2', 'b612-latin-700-normal.woff2', 'b612-mono-latin-700-normal.woff2'].map((name) => `fonts/${name}`), ...ICONS.map((name) => `icons/${name}`)]
     .map((name) => [`/${name}`, name]),
@@ -173,6 +173,7 @@ export async function startServer({
     [/^\/api\/project\/([^/]+)$/, (name) => api.project(name)],
     [/^\/api\/recap\/([a-z]+)$/, (period) => api.recap(period)],
     [/^\/api\/blocks$/, () => api.blocks()],
+    [/^\/api\/account$/, () => api.account()],
     [/^\/api\/welcome$/, () => api.welcome(port)],
     ...(settings ? [[/^\/api\/settings$/, () => settings.read()]] : []),
   ];
@@ -189,6 +190,7 @@ export async function startServer({
     ['/api/page', (body) => api.page(body)],
     ['/api/result', (body) => api.result(body)],
     ['/api/update', (body) => api.update(body)],
+    ['/api/account', (body) => api.changeAccount(body)],
     ['/api/question', (body) => api.question(body)],
     ['/api/answer', (body) => api.answer(body)],
     ...(settings ? [['/api/settings', (body) => settings.write(body)], ['/api/daemon/restart', () => settings.restart()]] : []),

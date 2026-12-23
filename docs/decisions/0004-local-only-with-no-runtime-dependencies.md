@@ -4,6 +4,7 @@
 - Status: accepted
 - Amended: 2026-12-01, for 0.2.0: Flightdeck.app replaces the menu-bar helper.
 - Amended: 2026-12-23: Linux and Windows too ([0011](0011-one-app-on-three-systems.md)), and one daily question to the npm registry ([0014](0014-one-daily-question-about-new-versions.md)).
+- Amended: 2026-12-23: an account, only for who signs in, and off until there is a server for it ([0017](0017-an-account-is-optional-and-says-nothing-of-the-work.md)).
 - Applies to: flightdeck
 
 ## Context

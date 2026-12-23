@@ -54,3 +54,19 @@ a count and not a rule of one roadmap; an agent that writes on a task another to
 kept once the saves arrive. `BeforeView` is the error CI found: the board is read again with nothing new, and the next block
 is added to the old one. `After` passes (3 blocks, 3 reads, 1,844 states); without either of the other two rules it fails.
 Two writers of one page at once are not here: the last save wins.
+
+## [account](account/Account.tla): signing in and out
+
+`src/account/account.mjs`. The daemon and a command, each with a sign-in of its own over one `account.json`, and answers on
+their way while the user cancels or signs out. What has to hold: who signed out stays out; a sign-in that was cancelled keeps
+nothing; no session is left open that this computer does not have, but those the server could not be told about.
+
+| Rule | Switch | Test |
+|---|---|---|
+| A write is only over the session it is about, in one transaction | `FixCompare` | `account.test.mjs`, "it stays signed out" |
+| A sign-in nobody waits for keeps nothing | `FixCancel` | "the session is given back" |
+| A session that is not kept is given back | `FixGiveBack` | "the session is given back" |
+
+`After` passes (3 sessions, 1 request the server does not hear, 160,824 states). **Known limit:** a process killed between
+the server's answer and the write leaves a session that nobody has. It shows among the account's computers, where it can be
+ended.

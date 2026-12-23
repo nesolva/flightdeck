@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createAccount } from '../account/account.mjs';
 import { clearBeat, daemonBeat, isAlive, writeBeat } from '../collect/keeper.mjs';
 import { fetchProjectPulls } from '../collect/project-pulls.mjs';
 import { collectSignals } from '../collect/signals.mjs';
@@ -15,6 +16,7 @@ import { openIndex, transaction } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { desktopDir, RECORD } from '../index/desktop.mjs';
 import { pluginsDir } from '../index/plugins.mjs';
+import { languageOf, wordsFor } from '../index/language.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
 import { createApi } from '../server/api.mjs';
@@ -51,11 +53,12 @@ const RECORD_GAP_MS = 1000;
 // event finds it not listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
 // `desktop`: notifications go to the system's own notifier, where there is no Flightdeck.app.
 // `autopilotWith`: runs the own roadmaps' autopilot, with these options (createAutopilot's). Null, as in a test, runs none.
+// `openUrl(url)`: opens the browser to sign in (createAccount's default). Tests pass their own.
 // `leave()`: called once when another daemon has taken this one's place.
 // `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
   env = process.env, now = Date.now, notify = null, pid = process.pid, restart = null, launchApp = null, openSession,
-  desktop = false, autopilotWith = null, leave = () => {},
+  desktop = false, autopilotWith = null, leave = () => {}, openUrl,
 } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
@@ -69,6 +72,7 @@ export function createDaemon({
   // The app's server and what it answers from, once `serve` ran. `serving` once server.json says where it is.
   let server = null;
   let autopilot = null;
+  let account = null;
   let api = null;
   let serving = false;
   // Marks what the app shows as out of date. Without a listener it is rebuilt on the next request.
@@ -302,6 +306,8 @@ export function createDaemon({
       const edits = batcher(() => reconfigure(), { delayMs: 200 });
       closers.push(watch(home, {}, (name) => {
         if (name === 'config.json') edits.add('config');
+        // A command signed in or out.
+        if (name === 'account.json') changed();
       }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
       closers.push(() => edits.stop());
 
@@ -359,8 +365,10 @@ export function createDaemon({
           const before = updateStatus(home).latest;
           if ((await checkUpdate(home)).latest !== before) changed();
         };
-        const asking = setInterval(() => ask().catch(() => {}), 60 * 60 * 1000);
-        ask().catch(() => {});
+        // Once a day too, and only for who signed in: what their account says now.
+        const look = () => [ask(), account?.refresh({ force: false })].forEach((each) => each?.catch(() => {}));
+        const asking = setInterval(look, 60 * 60 * 1000);
+        look();
         closers.push(() => clearInterval(asking));
       }
 
@@ -392,8 +400,9 @@ export function createDaemon({
       } catch (error) {
         log(`app.json not written (${error.code ?? error.name})`);
       }
+      account = createAccount({ db, home, env, now, openUrl, log, changed, words: () => wordsFor(db, config()), language: () => languageOf(db, config()) });
       api = createApi({
-        db, config, env, home, now, log, openSession, autopilot, restart,
+        db, config, env, home, now, log, openSession, autopilot, account, restart,
         showInApp: (route) => app.send('show', route),
         publish: (name, data) => server?.broadcast(name, data),
         watching: () => server?.watching() ?? false,
@@ -423,6 +432,7 @@ export function createDaemon({
     async stop() {
       closers.splice(0).forEach((close) => close());
       serving = false;
+      account?.stop();
       await autopilot?.stop();
       // The server goes first: nothing may write through it once the index starts to close.
       if (server) {

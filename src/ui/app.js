@@ -12,6 +12,7 @@ import { newRoadmap } from './plans.js';
 import {
   cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
 } from './screens.js';
+import { accountStamp } from './account.js';
 import { initSettings, isSettings, settingsScreen, settingsStamp } from './settings.js';
 import { sheetOpen } from './sheet.js';
 import { recapScreen, recapStamp } from './recap.js';
@@ -577,8 +578,8 @@ function render() {
   const r = route();
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
   // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
-  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? [settingsStamp(), state.board.update] : r.kind === 'recap' ? recapStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
-    [...state.hidden], [...state.opening], [...state.shipping], [...state.sending], state.editing, updateStamp(), state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), r.kind === 'recap' ? null : Math.floor(Date.now() / 60_000), theme()]);
+  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? [settingsStamp(), state.board.update, state.board.account] : r.kind === 'recap' ? recapStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
+    [...state.hidden], [...state.opening], [...state.shipping], [...state.sending], state.editing, updateStamp(), accountStamp(), state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), r.kind === 'recap' ? null : Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
   const started = performance.now();

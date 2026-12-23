@@ -1,5 +1,6 @@
 // What the app may do with Flightdeck's own things: its roadmaps and tasks, the pages, the results and the update. Each
 // write is the CLI's own function with the user as who did it, and a PlanError is said with the status that fits.
+import { AccountError } from '../account/client.mjs';
 import { checks } from '../cli/_checks.mjs';
 import { waitsOn } from '../daemon/autopilot.mjs';
 import { holder } from '../index/holder.mjs';
@@ -22,6 +23,16 @@ function said(work) {
     throw Object.assign(new HttpError(STATUS[error.kind], error.message), { detail: { message: error.message } });
   }
 }
+// The same for the account. The page says what each code means.
+const ACCOUNT_STATUS = { usage: 400, already: 409, out: 409, closed: 409, ended: 409 };
+async function told(work) {
+  try {
+    return await work();
+  } catch (error) {
+    if (!(error instanceof AccountError)) throw error;
+    throw Object.assign(new HttpError(ACCOUNT_STATUS[error.code] ?? 502, error.message), { detail: { code: error.code } });
+  }
+}
 const iso = (at) => (at ? new Date(at).toISOString() : null);
 
 export const publicEvent = (each) => ({ tid: each.tid, at: iso(each.at), kind: each.kind, actor: each.actor.split(':')[0], text: each.text });
@@ -40,7 +51,7 @@ export function recentEvents(db, roadmaps, { idOf, taskIdOf }, limit = 100) {
 }
 
 // `autopilot`: the daemon's (createAutopilot), or null. `roadmapOf(id)`: the roadmap an API id names, or a 404.
-export function createOwn({ db, config, env, home, now, autopilot, invalidate, restart, log }) {
+export function createOwn({ db, config, env, home, now, autopilot, account = null, invalidate, restart, log }) {
   const plugins = () => pluginMap(home);
   let updating = null;
 
@@ -137,6 +148,27 @@ export function createOwn({ db, config, env, home, now, autopilot, invalidate, r
       said(() => removeResult(db, home, body.id));
       invalidate();
       return { ok: true };
+    },
+    // The account of Flightdeck: null while there are none.
+    account: () => account?.status() ?? null,
+    // With the other computers of the account, asked for now.
+    async accountDetail() {
+      const status = account?.status() ?? null;
+      if (status?.state !== 'in') return { account: status, devices: [] };
+      const devices = await told(() => account.devices());
+      return { account: account.status(), devices };
+    },
+    // `login` answers as soon as there is a page to open: the board says how it goes on.
+    async changeAccount({ action, screen, provider, how, device }) {
+      const work = pick({
+        login: async () => {
+          const { url, page, code } = await account.login({ screen, provider, how });
+          return { url, page, code };
+        },
+        cancel: () => account.cancel(), logout: () => account.logout(), refresh: () => account.refresh(), revoke: () => account.revoke(device),
+      }, action);
+      if (!account?.available()) throw Object.assign(new HttpError(409, 'Flightdeck has no accounts yet'), { detail: { code: 'closed' } });
+      return { ok: true, ...(await told(work)) };
     },
     // `check` asks again now. `apply` installs what was found: the body names no version. The daemon starts again after
     // the answer, and the open page loads itself anew.

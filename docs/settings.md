@@ -52,6 +52,7 @@ fdeck config set roots '["~/projects", "~/work"]'
 | `FLIGHTDECK_DESKTOP_SESSIONS` | the folder of the Claude desktop app's session records |
 | `FLIGHTDECK_LAUNCH_AGENTS`, `FLIGHTDECK_SYSTEMD_UNITS` | the folder the service's file goes to |
 | `FLIGHTDECK_DEBUG` | `gh`: each command says on stderr when it really calls `gh` |
+| `FLIGHTDECK_CLOUD_URL` | the address of the [accounts server](cloud-api.md), for whoever works on it: `https`, or `http` on this computer. Without it there are no accounts yet |
 | `FLIGHTDECK_AUTOPILOT` | set by Flightdeck in the runs of autopilot, so that a run cannot turn it on or widen it |
 
 ## The data folder
@@ -64,6 +65,7 @@ fdeck config set roots '["~/projects", "~/work"]'
 | `plugins/` | your blocks |
 | `sessions/` | one small file for each session |
 | `runs/` | the output of autopilot's runs, for 30 days |
+| `account.json` | your session, if you signed in to a [Flightdeck account](account.md). Only your user can read it. Do not copy it to another computer: sign in there |
 | `update.json` | the last version found, and how the last update went |
 | `flightdeck.log` | what the daemon did, with no prompt text and no titles |
 

@@ -18,7 +18,8 @@
 - No runtime npm dependency, no telemetry, and no network access except through `gh` and git, and one question a day to
   the npm registry that says nothing about the user
   ([decision 0004](../docs/decisions/0004-local-only-with-no-runtime-dependencies.md),
-  [0014](../docs/decisions/0014-one-daily-question-about-new-versions.md)). Loopback is not network access:
+  [0014](../docs/decisions/0014-one-daily-question-about-new-versions.md)), and, for a user who signed in, the accounts
+  server. Loopback is not network access:
   Flightdeck.app, the only native part, reaches Flightdeck's own server there and nothing else, and a web link the user
   follows goes to their browser.
 - Only `fdeck install`, run in a terminal, writes to an Applications folder, and it replaces or removes only a bundle
@@ -29,6 +30,12 @@
   alone, in a sandbox without `allow-same-origin` and with no network
   ([decision 0004](../docs/decisions/0004-local-only-with-no-runtime-dependencies.md),
   [0013](../docs/decisions/0013-everything-on-a-page-is-a-block-and-a-plugin-runs-apart.md)).
+- Everything works without an account, and nothing of Flightdeck is held back for want of one. Only `src/account/client.mjs`
+  talks to the accounts server, at the one address it is built with, and only for who signs in; what it sends is the list in
+  `docs/account.md`, never a roadmap, a path, a title or a count of them. No password is typed in Flightdeck. The session
+  stays in `account.json`, is sent only to the server that gave it, and is in no answer, log, argument or message. An
+  autopilot run and the MCP server cannot sign in or out. A change to how a session is kept or dropped goes through its model
+  ([decision 0017](../docs/decisions/0017-an-account-is-optional-and-says-nothing-of-the-work.md)).
 - External programs run with an argument array, never through a shell or a built script string.
 - Flightdeck's own roadmaps are the user's data: a reindex or a migration never drops them, and each change says who made it
   ([decision 0010](../docs/decisions/0010-flightdeck-has-roadmaps-of-its-own.md)).

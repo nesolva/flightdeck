@@ -328,6 +328,8 @@ It also reads, without changing them:
 - once a day, a question to the npm registry about which is the last version of Flightdeck. It carries nothing about you or
   your computer. `fdeck config set updates.check false` stops it;
 - npm or git, when you press **Update**;
+- if you sign in to a [Flightdeck account](account.md), what that page lists: never your roadmaps, your code or your
+  conversations. There are no accounts yet, so today nothing is sent;
 - what Claude Code itself sends, when you turn on autopilot.
 
 The app's server listens on `127.0.0.1` only, and answers only programs run by your own user. See the

@@ -80,7 +80,7 @@ export function vaseGlb(rings = 40, sides = 48) {
 
 // ---- the board ----
 
-export async function startDemo({ empty = false, config = {}, update = null, language = 'es' } = {}) {
+export async function startDemo({ empty = false, config = {}, update = null, language = 'es', cloud = null } = {}) {
   // Any text of the demo, wherever it is in what is given.
   const said = (value) => (language === 'es' || value === null ? value : Array.isArray(value) ? value.map(said)
     : typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, each]) => [said(key), said(each)])) : english[value] ?? value);
@@ -101,7 +101,7 @@ export async function startDemo({ empty = false, config = {}, update = null, lan
     roots: [root], projects: said({ Lámparas: ['acme-lamps'], Tienda: ['acme-shop'], 'App Globex': ['globex-app'], Feria: ['globex-fair'] }), appearance: { language }, updates: { check: false }, ...config,
   });
   if (update) write(path.join(home, 'update.json'), { latest: update, checkedAt: new Date().toISOString(), error: null });
-  const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PATH: path.join(base, 'bin'), HOME: base };
+  const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PATH: path.join(base, 'bin'), HOME: base, ...(cloud ? { FLIGHTDECK_CLOUD_URL: cloud } : {}) };
   const at = (repo) => path.join(root, repo);
   // One command, as an agent runs it: `as` is its session.
   const fdeck = async (repo, args, as = null) => {
@@ -206,7 +206,7 @@ export async function startDemo({ empty = false, config = {}, update = null, lan
     await fdeck('globex-app', ['plugin', 'new', 'semana', '--title', 'Mi semana']);
   }
   await main(['reindex'], { env, cwd: root, stdout: { write() {} }, stderr: { write() {} } });
-  const daemon = createDaemon({ env, notify: async () => {}, openSession: async () => ({ code: 0 }) });
+  const daemon = createDaemon({ env, notify: async () => {}, openSession: async () => ({ code: 0 }), openUrl: async () => {} });
   if (!(await daemon.open()).ok) throw new Error('daemon did not open');
   const server = await daemon.serve();
   return { url: server.url, token: server.token, daemon, env, base, root, home, fdeck, async stop() {

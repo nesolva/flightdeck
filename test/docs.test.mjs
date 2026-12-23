@@ -65,6 +65,7 @@ test('docs: every route of the server is in api.md, with every action', async ()
     '/api/page': await refused(() => own.changePage({ action: '?' })),
     '/api/result': await refused(() => own.changeResult({ action: '?' })),
     '/api/update': await refused(() => own.changeUpdate({ action: '?' })),
+    '/api/account': await refused(() => own.changeAccount({ action: '?' })),
   };
   for (const [route, names] of Object.entries(actions)) {
     const from = api.indexOf(`\`POST ${route}\``);
