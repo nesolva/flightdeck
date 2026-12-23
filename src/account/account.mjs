@@ -101,8 +101,8 @@ export function createAccount({
         const said = language();
         came(query);
         const failed = await mine.done.then(() => null, (reason) => reason);
-        return failed ? { language: said, title: tr('No se pudo entrar'), text: tr('Volvé a Flightdeck para ver qué pasó.') }
-          : { language: said, title: tr('Listo, ya entraste'), text: tr('Podés cerrar esta pestaña y volver a Flightdeck.') };
+        return failed ? { language: said, title: tr('No se pudo iniciar sesión'), text: tr('Volvé a Flightdeck y probá de nuevo.') }
+          : { language: said, title: tr('Sesión iniciada'), text: tr('Ya podés cerrar esta pestaña.') };
       },
     });
     mine.stop.signal.addEventListener('abort', listener.close);

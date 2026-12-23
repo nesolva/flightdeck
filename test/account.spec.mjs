@@ -29,7 +29,7 @@ test('with no accounts nothing of them is on screen', async ({ page }) => {
   try {
     await page.goto(plain.url);
     await expect(page.getByRole('link', { name: 'Ajustes' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Entrar o crear cuenta' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Iniciar sesión' })).toHaveCount(0);
     await page.goto(`${plain.url}#/ajustes/cuenta`);
     await expect(pane(page, 'General')).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Ajustes' }).getByRole('link', { name: 'Cuenta' })).toHaveCount(0);
@@ -40,26 +40,26 @@ test('with no accounts nothing of them is on screen', async ({ page }) => {
 
 test('signing up from the side bar, cancelling once, ends with the account on screen by itself', async ({ page, context }) => {
   await page.goto(demo.url);
-  await page.getByRole('link', { name: 'Entrar o crear cuenta' }).click();
+  await page.getByRole('link', { name: 'Iniciar sesión' }).click();
   await expect(pane(page).getByRole('heading', { name: 'Creá tu cuenta' })).toBeVisible();
-  await page.getByRole('button', { name: 'Seguir con Google' }).click();
-  await expect(page.getByRole('heading', { name: 'Seguí en el navegador' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continuar con Google' }).click();
+  await expect(page.getByRole('heading', { name: 'Continuá en el navegador' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.getByRole('heading', { name: 'Creá tu cuenta' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Seguir con GitHub' }).click();
+  await page.getByRole('button', { name: 'Continuar con GitHub' }).click();
   const denied = await signIn(page, context);
   await expect(denied.getByRole('heading', { name: 'Sign up' })).toBeVisible();
   await expect(denied.getByText('with github')).toBeVisible();
   await denied.getByRole('link', { name: 'Cancel' }).click();
-  await expect(denied.getByRole('heading', { name: 'No se pudo entrar' })).toBeVisible();
-  await expect(page.getByRole('alert')).toHaveText('Cancelaste el ingreso en el navegador.');
+  await expect(denied.getByRole('heading', { name: 'No se pudo iniciar sesión' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('Cancelaste el inicio de sesión.');
 
-  await page.getByRole('button', { name: 'Seguir con tu correo' }).click();
+  await page.getByRole('button', { name: 'Continuar con tu correo' }).click();
   const other = await signIn(page, context);
   await other.getByRole('link', { name: 'Continue' }).click();
-  await expect(other.getByRole('heading', { name: 'Listo, ya entraste' })).toBeVisible();
+  await expect(other.getByRole('heading', { name: 'Sesión iniciada' })).toBeVisible();
   await expect(pane(page)).toContainText('alex@acme.example');
   await expect(pane(page)).toContainText('Se renueva el 15 de enero de 2027 · Incluye uso comercial');
   await expect(pane(page)).toContainText('Titular');
@@ -76,14 +76,14 @@ test('another computer is signed out from here, and then this one, asking first'
   await expect(page.getByText('¿Cerrar la sesión en esta computadora?')).toBeVisible();
   expect(cloud.sessions.size).toBe(1);
   await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Entrá a tu cuenta' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Iniciá sesión' })).toBeVisible();
   expect(cloud.sessions.size).toBe(0);
 });
 
 test('with a code, from the keyboard and on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto(`${demo.url}#/ajustes/cuenta`);
-  await page.getByRole('button', { name: 'Usar un código' }).focus();
+  await page.getByRole('button', { name: 'Usá un código' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByText('WXYZ-2345')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -101,7 +101,7 @@ test('a session ended somewhere else says so, and a server that is down does not
   cloud.down = false;
   cloud.sessions.clear();
   await page.reload();
-  await expect(page.getByRole('alert')).toHaveText('Se cerró tu sesión en esta computadora. Volvé a entrar cuando quieras.');
+  await expect(page.getByRole('alert')).toHaveText('Se cerró la sesión en esta computadora.');
 });
 
 test('in English too', async ({ page }) => {

@@ -57,7 +57,7 @@ test('signing up in the browser leaves a session only the user can read, and say
   assert.equal(account.status().state, 'out');
   const { url, done } = await account.login({ screen: 'signup', provider: 'github' });
   assert.deepEqual([s.opened, account.status().state, account.status().waiting.url], [[url], 'waiting', url]);
-  assert.match(await s.cloud.follow(url), /Listo, ya entraste/);
+  assert.match(await s.cloud.follow(url), /Sesión iniciada/);
   await done;
   const status = account.status();
   assert.deepEqual([status.state, status.user.email, status.plan, status.organizations[0].role], ['in', 'alex@acme.example', { id: 'pro', name: null, status: 'active', renewsAt: '2027-01-15T00:00:00.000Z', commercial: true }, 'owner']);
@@ -82,7 +82,7 @@ test('the browser is believed only with the state of this sign-in, and once', as
   const state = new URL(url).searchParams.get('state');
   const page = fetch(`${back}?code=x&state=${state}&iss=https://evil.example`).then((answer) => answer.text());
   await assert.rejects(done, { code: 'refused' });
-  assert.match(await page, /No se pudo entrar/);
+  assert.match(await page, /No se pudo iniciar sesión/);
   assert.deepEqual([account.status().state, account.status().error, s.file()], ['out', 'refused', null]);
 });
 
@@ -95,7 +95,7 @@ test('the browser is told how it ended also when the command that asked has clos
   };
   const { url, done } = await s.make({ words: open(wordsIn('es')), language: open('es') }).login({});
   done.then(() => (closed = true));
-  assert.match(await s.cloud.follow(url), /Listo, ya entraste/);
+  assert.match(await s.cloud.follow(url), /Sesión iniciada/);
 });
 
 test('denied, too late, cancelled and refused each end the sign-in and say so', async () => {
