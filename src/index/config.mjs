@@ -11,16 +11,20 @@ export const DEFAULTS = {
   staleDays: 3,
   abandonedDays: 14,
   silentMinutes: 20,
-  appearance: { theme: 'system', animateHeaders: true, animateCards: false },
+  appearance: { theme: 'system', language: 'auto', animateHeaders: true, animateCards: false },
   doneHiddenDays: 7,
   buildDirs: ['target', 'node_modules', 'dist', '.next', 'build'],
   cache: { ghSeconds: 180, localciSeconds: 120 },
   cleanup: { deleteRemoteBranch: true, hideSession: true },
+  // What the daemon may do with the roadmaps whose autopilot is on. `enabled` false holds them all.
+  autopilot: { enabled: true, permissionMode: 'acceptEdits', parallel: 2, maxMinutes: 60, maxBudgetUsd: 0, model: '', allowedTools: [] },
+  // Asking the npm registry, once a day, whether there is a newer Flightdeck.
+  updates: { check: true },
 };
 
 export function expandHome(value) {
   if (value === '~') return os.homedir();
-  return value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+  return /^~[\\/]/.test(value) ? path.join(os.homedir(), value.slice(2)) : value;
 }
 
 export function homeDir(env = process.env) {
@@ -74,6 +78,10 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
     warn('notify.states must be a list of states: using the default');
     config.notify.states = [...DEFAULTS.notify.states];
   }
+  if (!LANGUAGES.includes(config.appearance.language)) {
+    warn(`appearance.language is one of ${LANGUAGES.join(', ')}: using ${DEFAULTS.appearance.language}`);
+    config.appearance.language = DEFAULTS.appearance.language;
+  }
   const [fewest, most] = RANGES.abandonedDays;
   if (!Number.isInteger(config.abandonedDays) || config.abandonedDays < fewest || config.abandonedDays > most) {
     warn(`abandonedDays must be a whole number of days from ${fewest} to ${most}: using ${DEFAULTS.abandonedDays}`);
@@ -85,18 +93,41 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
       config.cleanup[key] = DEFAULTS.cleanup[key];
     }
   }
+  for (const [key, valid] of Object.entries(AUTOPILOT)) {
+    if (!valid(config.autopilot[key])) {
+      warn(`autopilot.${key} is not a value it can have: using the default`);
+      config.autopilot[key] = DEFAULTS.autopilot[key];
+    }
+  }
   return config;
 }
+
+// Never a mode that skips every permission: what autopilot runs, nobody is watching.
+export const PERMISSION_MODES = ['acceptEdits', 'auto', 'dontAsk'];
+const inRange = (value, [min, max]) => Number.isInteger(value) && value >= min && value <= max;
+const TOOL_RULE = /^[A-Za-z][\w-]*(?:\([^()\0-\x1f]{1,200}\))?$/;
+const AUTOPILOT = {
+  enabled: (value) => typeof value === 'boolean',
+  permissionMode: (value) => PERMISSION_MODES.includes(value),
+  parallel: (value) => inRange(value, RANGES['autopilot.parallel']),
+  maxMinutes: (value) => inRange(value, RANGES['autopilot.maxMinutes']),
+  maxBudgetUsd: (value) => inRange(value, RANGES['autopilot.maxBudgetUsd']),
+  model: (value) => typeof value === 'string' && /^[\w.[\]-]{0,80}$/.test(value),
+  allowedTools: (value) => isStringList(value) && value.length <= 40 && value.every((rule) => TOOL_RULE.test(rule)),
+};
 
 // ---- the keys the app may change ----
 
 export const NOTIFY_STATES = ['asked', 'permission', 'done', 'changes asked', 'stuck'];
 export const THEMES = ['system', 'light', 'dark'];
-export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240], abandonedDays: [1, 365] };
-const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession'];
+export const LANGUAGES = ['auto', 'es', 'en'];
+export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240], abandonedDays: [1, 365],
+  'autopilot.parallel': [1, 6], 'autopilot.maxMinutes': [5, 480], 'autopilot.maxBudgetUsd': [0, 500] };
+const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession',
+  'autopilot.enabled', 'updates.check'];
 export const SETTING_KEYS = [
-  'roots', 'exclude', 'projects', 'projectsIgnored', 'reviewsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme',
-  'buildDirs', ...BOOLEANS,
+  'roots', 'exclude', 'projects', 'projectsIgnored', 'reviewsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme', 'appearance.language',
+  'buildDirs', 'autopilot.permissionMode', 'autopilot.model', 'autopilot.allowedTools', ...BOOLEANS,
 ];
 
 // A build folder is a plain folder name: cleanup deletes it inside a worktree, so it can never reach outside one.
@@ -124,6 +155,15 @@ export function settingError(key, value) {
   switch (key) {
     case 'appearance.theme':
       return THEMES.includes(value) ? null : bad(`appearance.theme is one of ${THEMES.join(', ')}`, 'Elegí Sistema, Claro u Oscuro.');
+    case 'appearance.language':
+      return LANGUAGES.includes(value) ? null : bad(`appearance.language is one of ${LANGUAGES.join(', ')}`, 'Elegí Automático, Español o English.');
+    case 'autopilot.permissionMode':
+      return AUTOPILOT.permissionMode(value) ? null : bad(`autopilot.permissionMode is one of ${PERMISSION_MODES.join(', ')}`, 'Ese modo de permisos no se puede usar sin nadie mirando.');
+    case 'autopilot.model':
+      return AUTOPILOT.model(value) ? null : bad('autopilot.model is a model name, or empty', 'Escribí el nombre de un modelo, o dejalo vacío.');
+    case 'autopilot.allowedTools':
+      return AUTOPILOT.allowedTools(value) ? null
+        : bad('autopilot.allowedTools is a list of tool rules, like Bash(npm test *)', 'Cada línea es una regla de Claude Code, como Bash(npm test *).');
     case 'notify.states':
       return Array.isArray(value) && value.every((state) => NOTIFY_STATES.includes(state)) && new Set(value).size === value.length ? null
         : bad(`notify.states holds only ${NOTIFY_STATES.join(', ')}`, 'Ese aviso no existe.');

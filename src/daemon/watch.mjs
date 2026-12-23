@@ -69,3 +69,72 @@ export function watch(dir, options, onName, onError) {
     return () => {};
   }
 }
+
+// inotify watches one folder each, and a user has a fixed number of them (8192 on an old kernel).
+const MAX_FOLDERS = 6000;
+
+// A folder and everything under it, `excluded(name)` left out. macOS and Windows do it in the kernel. On Linux Node
+// would open a watcher for each file, build output included, so here it is one for each folder that is not excluded.
+export function watchTree(root, { excluded = () => false, platform = process.platform, limit = MAX_FOLDERS }, onName, onError) {
+  if (platform !== 'linux') return watch(root, { recursive: true }, onName, onError);
+  const watchers = new Map();
+  let full = false;
+  let closed = false;
+
+  const forget = (dir) => {
+    for (const [each, watcher] of watchers) {
+      if (each !== dir && !each.startsWith(dir + path.sep)) continue;
+      watcher.close();
+      watchers.delete(each);
+    }
+  };
+
+  // `tell`: the folder appeared while watching, so what is already in it is news too.
+  function add(dir, tell) {
+    if (closed || watchers.has(dir)) return;
+    if (watchers.size >= limit) {
+      if (!full) onError(Object.assign(new Error('too many folders'), { code: 'TOO_MANY_FOLDERS' }));
+      full = true;
+      return;
+    }
+    let entries;
+    try {
+      const watcher = fs.watch(dir, (event, name) => changed(dir, name));
+      watcher.on('error', () => forget(dir));
+      watchers.set(dir, watcher);
+      // Listed after it is watched, so that nothing falls in between.
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      forget(dir);
+      if (dir === root || error.code === 'ENOSPC') onError(error);
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name === '.git') continue;
+      const name = path.relative(root, path.join(dir, entry.name));
+      if (excluded(name)) continue;
+      if (entry.isDirectory()) add(path.join(dir, entry.name), tell);
+      else if (tell) onName(name);
+    }
+  }
+
+  function changed(dir, name) {
+    if (closed || !name || name === '.git') return;
+    const file = path.join(dir, name);
+    const rel = path.relative(root, file);
+    if (excluded(rel)) return;
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stat?.isDirectory()) add(file, true);
+    else {
+      if (!stat) forget(file);
+      onName(rel);
+    }
+  }
+
+  add(root, false);
+  return () => {
+    closed = true;
+    watchers.forEach((watcher) => watcher.close());
+    watchers.clear();
+  };
+}

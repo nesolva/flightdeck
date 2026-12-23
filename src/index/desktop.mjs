@@ -17,10 +17,15 @@ export const desktopId = (record) => {
   return DESKTOP_ID.test(name) ? name : null;
 };
 
-export const desktopDir = (env) =>
-  path.resolve(
-    expandHome(env.FLIGHTDECK_DESKTOP_SESSIONS || path.join(os.homedir(), 'Library/Application Support/Claude/claude-code-sessions')),
-  );
+// Where the desktop app keeps its data on each system.
+const appData = (env, platform) => {
+  if (platform === 'darwin') return path.join(os.homedir(), 'Library/Application Support');
+  if (platform === 'win32') return env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
+  return env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+};
+
+export const desktopDir = (env, platform = process.platform) =>
+  path.resolve(expandHome(env.FLIGHTDECK_DESKTOP_SESSIONS || path.join(appData(env, platform), 'Claude', 'claude-code-sessions')));
 
 const text = (value) => (typeof value === 'string' && value ? value : null);
 const list = (value) => (Array.isArray(value) ? value : []);

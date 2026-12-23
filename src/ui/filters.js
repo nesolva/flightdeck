@@ -1,13 +1,15 @@
 // Filters by agent, project, repo and status. The popover, the chips and the search box
 // share one state, and search takes the same tokens: agente:cursor proyecto:acme repo:acme-api estado:trabajando.
 import { TOOLS, el } from './dom.js';
+import { tr } from './words.js';
 
-export const STATES = { espera: 'Te espera', trabajando: 'Trabajando', 'sin-movimiento': 'Sin movimiento', 'sin-empezar': 'Sin empezar' };
+export const STATES = { espera: tr('Te espera'), trabajando: tr('Trabajando'), 'sin-movimiento': tr('Sin movimiento'), 'sin-empezar': tr('Sin empezar') };
 // A name a status had before: a saved filter or a typed search that uses it still works.
-const RENAMED = { trancado: 'sin-movimiento' };
+const RENAMED = { trancado: 'sin-movimiento', waiting: 'espera', working: 'trabajando', 'not-moving': 'sin-movimiento', 'not-started': 'sin-empezar' };
 const stateName = (value) => RENAMED[value] ?? value;
 const KEY = 'fdeck.filters';
-const TOKENS = { agente: 'tools', proyecto: 'projects', repo: 'repos', estado: 'states' };
+// A search written in either language works in both: the values stay the Spanish ones.
+const TOKENS = { agente: 'tools', agent: 'tools', proyecto: 'projects', project: 'projects', repo: 'repos', estado: 'states', status: 'states' };
 const GROUP_ROWS = 6;
 
 export function loadFilters() {
@@ -31,13 +33,14 @@ export function parseSearch(text) {
   const extra = { tools: new Set(), projects: new Set(), repos: new Set(), states: new Set() };
   const words = [];
   for (const word of text.trim().split(/\s+/).filter(Boolean)) {
-    const m = /^(agente|proyecto|repo|estado):(.+)$/i.exec(word);
+    const m = /^(agente|agent|proyecto|project|repo|estado|status):(.+)$/i.exec(word);
     if (!m) words.push(word.toLowerCase());
     else {
+      const group = TOKENS[m[1].toLowerCase()];
       let value = m[2].toLowerCase();
-      if (m[1].toLowerCase() === 'agente') value = Object.keys(TOOLS).find((t) => t.startsWith(value) || TOOLS[t].toLowerCase().startsWith(value)) ?? value;
-      if (m[1].toLowerCase() === 'estado') value = stateName(value);
-      extra[TOKENS[m[1].toLowerCase()]].add(value);
+      if (group === 'tools') value = Object.keys(TOOLS).find((t) => t.startsWith(value) || TOOLS[t].toLowerCase().startsWith(value)) ?? value;
+      if (group === 'states') value = stateName(value);
+      extra[group].add(value);
     }
   }
   return { extra, words };
@@ -82,7 +85,7 @@ export const filtersOpen = () => Boolean(pop);
 export function openFilters(anchor, entities, filters, onChange) {
   if (pop) return closeFilters();
   const more = { projects: false };
-  const node = el('div.pop', { role: 'dialog', 'aria-label': 'Filtros' });
+  const node = el('div.pop', { role: 'dialog', 'aria-label': tr('Filtros') });
   const toggle = (group, value) => {
     const set = filters[group];
     if (set.has(value)) set.delete(value);
@@ -101,21 +104,21 @@ export function openFilters(anchor, entities, filters, onChange) {
     // A chosen project stays visible even past the first rows.
     const shown = more.projects ? projectList : projectList.filter((p, i) => i < GROUP_ROWS || filters.projects.has(p));
     node.replaceChildren(...[
-      el('div.grp', 'Agente'),
+      el('div.grp', tr('Agente')),
       Object.entries(TOOLS).map(([tool, label]) => option('tools', tool, label, tools.get(tool))),
       el('hr'),
-      el('div.grp', 'Proyecto'),
+      el('div.grp', tr('Proyecto')),
       shown.map((p) => option('projects', p, p, projects.get(p))),
       shown.length < projectList.length
         ? el('button.opt.more', { type: 'button', onclick: () => { more.projects = true; draw(); } },
-          el('span'), el('span.muted', `${projectList.length - shown.length} más…`), el('span'))
+          el('span'), el('span.muted', tr`${projectList.length - shown.length} más…`), el('span'))
         : null,
       el('hr'),
-      el('div.grp', 'Estado'),
+      el('div.grp', tr('Estado')),
       Object.entries(STATES).map(([state, label]) => option('states', state, label, states.get(state))),
       el('hr'),
-      el('div.foot', el('span.hint', 'También en Buscar: ', el('span.mono', 'agente:cursor')),
-        el('button.textbtn', { type: 'button', onclick: () => { Object.values(filters).forEach((s) => s.clear()); onChange(); draw(); } }, 'Limpiar')),
+      el('div.foot', el('span.hint', tr('También en Buscar: '), el('span.mono', tr('agente:cursor'))),
+        el('button.textbtn', { type: 'button', onclick: () => { Object.values(filters).forEach((s) => s.clear()); onChange(); draw(); } }, tr('Limpiar'))),
     ].flat(Infinity).filter(Boolean));
   }
   draw();

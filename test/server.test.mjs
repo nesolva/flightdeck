@@ -13,7 +13,7 @@ import { listPins, listSnoozes } from '../src/index/snoozes.mjs';
 import { plistPath, plistText } from '../src/daemon/launchd.mjs';
 import { createPeerCheck } from '../src/server/peer.mjs';
 
-const mac = process.platform === 'darwin';
+
 const temps = [];
 const daemons = [];
 after(async () => {
@@ -67,7 +67,7 @@ function openable(ws) {
 }
 
 // A real daemon serving, not ticking. On macOS the real same-user check runs, so every 200 here passed it.
-async function serving(ws, options = mac ? {} : { isOwnPeer: async () => true }) {
+async function serving(ws, options = {}) {
   const openSession = async (...call) => (ws.opened.push(call), { code: 0 });
   const daemon = createDaemon({ env: ws.env, notify: async () => {}, openSession });
   daemons.push(daemon);
@@ -390,7 +390,7 @@ test('a connection that is not this user\'s gets neither the page nor a write, e
   const ws = await workspace();
   const session = openable(ws);
   let listing = () => '';
-  const isOwnPeer = createPeerCheck({ run: async () => listing(), uid: 501 });
+  const isOwnPeer = createPeerCheck({ platform: 'darwin', run: async () => listing(), uid: 501 });
   const { server } = await serving(ws, { isOwnPeer: (ends) => {
     last = ends;
     return isOwnPeer(ends);
@@ -432,7 +432,7 @@ test('a connection that is not this user\'s gets neither the page nor a write, e
   assert.deepEqual([open.status, ws.opened.length], [200, 1]);
 });
 
-test('the real lookup finds a socket of this user and none under another uid', { skip: !mac }, async (t) => {
+test('the real lookup finds a socket of this user and none under another uid', async (t) => {
   const accepted = [];
   const server = net.createServer((socket) => accepted.push(socket));
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -447,7 +447,8 @@ test('the real lookup finds a socket of this user and none under another uid', {
   const [socket] = accepted;
   const ends = { remotePort: socket.remotePort, localPort: socket.localPort };
   assert.equal(await createPeerCheck()(ends), true);
-  assert.equal(await createPeerCheck({ uid: process.getuid() + 1 })(ends), false);
+  const other = process.platform === 'win32' ? { user: 'NOBODY\\nobody' } : { uid: process.getuid() + 1 };
+  assert.equal(await createPeerCheck(other)(ends), false);
 });
 
 const connects = (host, port) =>
@@ -590,7 +591,7 @@ test('a session file the hook writes reaches /api/events within 2 s, while gh is
   assert.match(text, /event: session\ndata: \{.*"state":"waiting"/);
 });
 
-test('fdeck app trusts a server.json only when that process answers on that port', { skip: !mac }, async () => {
+test('fdeck app trusts a server.json only when that process answers on that port', async () => {
   const ws = await workspace();
   const { server } = await serving(ws);
   assert.deepEqual(await ensureServer(ws.env, { start: () => assert.fail('it was running') }),
@@ -623,7 +624,7 @@ test('the daemon is started through its LaunchAgent only when that agent serves 
   const calls = [];
   const spawned = [];
   const options = {
-    uid: 501,
+    platform: 'darwin', uid: 501,
     runner: async (args) => {
       calls.push(args[0]);
       return { code: 0, stdout: '' };
@@ -646,7 +647,7 @@ function starter({ kickstart = 0 } = {}) {
   const calls = [];
   const spawned = [];
   const options = {
-    uid: 501,
+    platform: 'darwin', uid: 501,
     runner: async (args) => {
       calls.push(args[0]);
       return { code: args[0] === 'kickstart' ? kickstart : 0, stdout: '' };

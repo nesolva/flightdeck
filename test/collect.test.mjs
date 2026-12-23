@@ -483,7 +483,7 @@ test('a row found by branch in two repos says nothing of a merge while one repo 
   assert.equal(conflictOf(one), 'merged');
 });
 
-test('without gh or localci, one warning each and the roadmap items still show', async () => {
+test('without gh there is one warning, without localci none, and the roadmap items still show', async () => {
   const ws = await workspace();
   const other = repository(path.join(ws.root, 'acme-web'), { origin: 'https://github.com/acme/acme-web.git' });
   write(path.join(other.dir, 'plan', 'ROADMAP.md'), roadmapText(['| T-09 b | | todo | |']));
@@ -495,7 +495,6 @@ test('without gh or localci, one warning each and the roadmap items still show',
     assert.equal(run.code, 0);
     assert.deepEqual(run.errors, [
       'fdeck: gh: pull requests unknown in 2 repos (gh is not installed)',
-      'fdeck: localci: runs unknown (localci is not installed)',
     ]);
     assert.ok(run.lines.some((line) => line.startsWith('blocked    acme-api/plan:T-01')));
   }
@@ -855,7 +854,6 @@ test('a check that never started is told apart from a failure, asking about each
   assert.equal(tools.apiCalls()[0].replace(/runs\/\d+/, 'runs/N'), 'repos/{owner}/{repo}/actions/runs/N/jobs?per_page=100');
   assert.deepEqual(needsList(roadmaps, []).map((i) => i.checks), [open.failing]);
   assert.equal(warnings.at(-1), 'gh: 2 checks never started in acme-api (PR #2)');
-  assert.match(warnings.at(-2), /^localci:/);
 
   // The next window lists again: what was answered is not asked again.
   expire(ws.db, 'gh:%');

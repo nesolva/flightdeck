@@ -2,46 +2,47 @@
 // on the body, not in the page, which re-renders on every change.
 import { el, loadingWave, postJson } from './dom.js';
 import { glass } from './glass.js';
+import { language, tr } from './words.js';
 
 const KEPT = {
-  'no-roots': 'no hay carpetas a revisar en la configuración',
-  'outside-roots': 'está fuera de las carpetas a revisar',
-  'main-checkout': 'es el checkout principal',
-  'default-branch': 'es la rama principal',
-  'base-branch': 'la cierra el release',
-  gone: 'su carpeta ya no está',
-  locked: 'está bloqueado en git',
-  nested: 'tiene otro worktree adentro',
-  'agent-working': 'un agente está trabajando ahí',
-  here: 'Flightdeck corre desde ahí',
-  dirty: 'tiene cambios sin commitear',
-  unpushed: 'tiene commits sin pushear ni mergear',
-  'not-ignored': 'git no la ignora',
-  'ignored-repo': 'guarda un repo git ignorado',
-  'no-own-commits': 'todavía no tiene commits propios',
-  'checked-out': 'la usa un worktree que se queda',
-  unmerged: 'no está mergeada',
-  'pr-unknown': 'no se pudo leer su PR',
-  'no-merged-pr': 'su PR no se mergeó',
-  'pushed-after-merge': 'tiene commits después del merge',
-  'setting-off': 'apagado en la configuración',
-  'session-busy': 'el agente sigue trabajando',
-  'session-open': 'hay una sesión abierta ahí',
-  detached: 'no tiene rama',
-  'closed-pr': 'su PR se cerró sin mergear',
+  'no-roots': tr('no hay carpetas a revisar en la configuración'),
+  'outside-roots': tr('está fuera de las carpetas a revisar'),
+  'main-checkout': tr('es el checkout principal'),
+  'default-branch': tr('es la rama principal'),
+  'base-branch': tr('la cierra el release'),
+  gone: tr('su carpeta ya no está'),
+  locked: tr('está bloqueado en git'),
+  nested: tr('tiene otro worktree adentro'),
+  'agent-working': tr('un agente está trabajando ahí'),
+  here: tr('Flightdeck corre desde ahí'),
+  dirty: tr('tiene cambios sin commitear'),
+  unpushed: tr('tiene commits sin pushear ni mergear'),
+  'not-ignored': tr('git no la ignora'),
+  'ignored-repo': tr('guarda un repo git ignorado'),
+  'no-own-commits': tr('todavía no tiene commits propios'),
+  'checked-out': tr('la usa un worktree que se queda'),
+  unmerged: tr('no está mergeada'),
+  'pr-unknown': tr('no se pudo leer su PR'),
+  'no-merged-pr': tr('su PR no se mergeó'),
+  'pushed-after-merge': tr('tiene commits después del merge'),
+  'setting-off': tr('apagado en la configuración'),
+  'session-busy': tr('el agente sigue trabajando'),
+  'session-open': tr('hay una sesión abierta ahí'),
+  detached: tr('no tiene rama'),
+  'closed-pr': tr('su PR se cerró sin mergear'),
 };
-const KINDS = { worktree: 'Worktree', branch: 'Rama', remote: 'Remota', session: 'Sesión', build: 'Compilación' };
-const GROUPS = { worktree: 'Worktrees', branch: 'Ramas', remote: 'Ramas remotas', session: 'Sesiones', build: 'Compilaciones' };
+const KINDS = { worktree: 'Worktree', branch: tr('Rama'), remote: tr('Remota'), session: tr('Sesión'), build: tr('Compilación') };
+const GROUPS = { worktree: 'Worktrees', branch: tr('Ramas'), remote: tr('Ramas remotas'), session: tr('Sesiones'), build: tr('Compilaciones') };
 // A sweep can keep dozens of things: the first few are shown, then how many more.
 const KEPT_SHOWN = 5;
-const DONE_WORDS = { worktree: 'borrado', branch: 'borrada', remote: 'borrada', session: 'oculta del tablero', build: 'borrada' };
-const TOOLS = { claude: 'Claude Code', cursor: 'Cursor' };
+const DONE_WORDS = { worktree: tr('borrado'), branch: tr('borrada'), remote: tr('borrada'), session: tr('oculta del tablero'), build: tr('borrada') };
+const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const STEP = 0.25;
 
 // [number, unit] in Spanish: 380 MB, 1,2 GB, 64 KB.
 export function sizeParts(bytes) {
   const [n, unit] = bytes >= 1024 ** 3 ? [bytes / 1024 ** 3, 'GB'] : bytes >= 1024 ** 2 ? [bytes / 1024 ** 2, 'MB'] : [bytes / 1024, 'KB'];
-  return [n.toLocaleString('es', { maximumFractionDigits: n < 10 && unit === 'GB' ? 1 : 0 }), unit];
+  return [n.toLocaleString(language, { maximumFractionDigits: n < 10 && unit === 'GB' ? 1 : 0 }), unit];
 }
 const size = (bytes) => sizeParts(bytes).join(' ');
 const base = (p) => p.split('/').filter(Boolean).pop();
@@ -52,14 +53,14 @@ function named(item) {
 }
 
 function goneRow(item, { grouped = false } = {}) {
-  const pr = item.pr ? ` · PR #${item.pr.number} ${item.pr.state === 'MERGED' ? 'mergeado' : 'cerrado'}` : '';
-  const also = item.ignored?.length ? ` · también ${item.ignored.slice(0, 3).join(', ')}${item.ignored.length > 3 ? '…' : ''}` : '';
-  const detail = item.kind === 'build' ? ` · en ${base(item.worktree ?? item.path)} · ${size(item.bytes ?? 0)}` : item.kind === 'session' ? ', se oculta del tablero' : item.kind === 'branch' && !item.pr ? ' · mergeada' : item.kind === 'worktree' ? also : pr;
+  const pr = item.pr ? ` · PR #${item.pr.number} ${item.pr.state === 'MERGED' ? tr('mergeado') : tr('cerrado')}` : '';
+  const also = item.ignored?.length ? tr` · también ${item.ignored.slice(0, 3).join(', ')}${item.ignored.length > 3 ? '…' : ''}` : '';
+  const detail = item.kind === 'build' ? tr` · en ${base(item.worktree ?? item.path)} · ${size(item.bytes ?? 0)}` : item.kind === 'session' ? tr(', se oculta del tablero') : item.kind === 'branch' && !item.pr ? tr(' · mergeada') : item.kind === 'worktree' ? also : pr;
   if (grouped) return el('div.g.one', el('span', named(item), el('span.muted', detail)));
   return el('div.g', el('span.kind', KINDS[item.kind]), el('span', named(item), el('span.muted', detail)));
 }
 
-const keptRow = (item) => el('div.g.keep', el('span.kind', 'Se queda'), el('span', named(item), ` · ${KEPT[item.reason] ?? item.why}`));
+const keptRow = (item) => el('div.g.keep', el('span.kind', tr('Se queda')), el('span', named(item), ` · ${KEPT[item.reason] ?? item.why}`));
 
 // A sweep: what goes, grouped by kind (build folders last, each with where it is), then what stays with its reason,
 // bounded. In a sweep the build is most of what goes, also from checkouts that stay, so each folder has its row.
@@ -71,9 +72,9 @@ function sweepRows(items, kept) {
   });
   const more = kept.length - KEPT_SHOWN;
   const stays = kept.length ? [
-    el('h3.gh', 'Se quedan', el('span.n', String(kept.length))),
+    el('h3.gh', tr('Se quedan'), el('span.n', String(kept.length))),
     ...kept.slice(0, KEPT_SHOWN).map((item) => el('div.g.keep', el('span.kind', KINDS[item.kind] ?? ''), el('span', named(item), ` · ${KEPT[item.reason] ?? item.why}`))),
-    more > 0 ? el('p.gmore.muted', `y ${more} más que se ${more === 1 ? 'queda' : 'quedan'}`) : null,
+    more > 0 ? el('p.gmore.muted', tr`y ${more} más que se ${more === 1 ? tr('queda') : tr('quedan')}`) : null,
   ] : [];
   return el('div.gone.swept', ...groups.flat(), ...stays);
 }
@@ -82,7 +83,7 @@ function sweepRows(items, kept) {
 function breakdown(items) {
   const parts = new Map();
   for (const item of items.filter((i) => i.bytes)) {
-    const name = item.kind === 'build' ? base(item.path) : 'código';
+    const name = item.kind === 'build' ? base(item.path) : tr('código');
     parts.set(name, (parts.get(name) ?? 0) + item.bytes);
   }
   return [...parts].sort((a, b) => b[1] - a[1]).slice(0, 3);
@@ -95,12 +96,12 @@ function freeBlock(bytes, words) {
 
 // Left to right confirms: by pointer (mouse, pen or touch), or by arrows (four steps) and End. A tap, Enter or Space
 // shows how. Reset when it is let go short of the end, or when it loses focus.
-function slider(say, confirm, { verb = 'cerrar', what = 'la tarea' } = {}) {
+function slider(say, confirm, { verb = tr('cerrar'), what = tr('la tarea') } = {}) {
   const knob = el('span.knob', { 'aria-hidden': 'true' }, '›');
-  const words = el('span.slabel', `Deslizá para ${verb}`);
+  const words = el('span.slabel', tr`Deslizá para ${verb}`);
   const track = el('div.slide', {
-    role: 'slider', tabindex: '0', 'aria-label': `Deslizá para ${verb} ${what}`, 'aria-valuemin': '0', 'aria-valuemax': '100',
-    'aria-valuenow': '0', 'aria-valuetext': 'sin confirmar',
+    role: 'slider', tabindex: '0', 'aria-label': tr`Deslizá para ${verb} ${what}`, 'aria-valuemin': '0', 'aria-valuemax': '100',
+    'aria-valuenow': '0', 'aria-valuetext': tr('sin confirmar'),
   }, words, knob);
   let at = 0;
   let done = false;
@@ -111,7 +112,7 @@ function slider(say, confirm, { verb = 'cerrar', what = 'la tarea' } = {}) {
     knob.style.transform = `translateX(${at * span()}px)`;
     words.style.opacity = String(Math.max(0, 1 - at * 1.6));
     track.setAttribute('aria-valuenow', String(Math.round(at * 100)));
-    track.setAttribute('aria-valuetext', at >= 1 ? 'confirmado' : `${Math.round(at * 100)} %`);
+    track.setAttribute('aria-valuetext', at >= 1 ? tr('confirmado') : `${Math.round(at * 100)} %`);
   };
   const finish = () => {
     if (done) return;
@@ -123,7 +124,7 @@ function slider(say, confirm, { verb = 'cerrar', what = 'la tarea' } = {}) {
     track.classList.remove('hint');
     void track.offsetWidth;
     track.classList.add('hint');
-    say(`Deslizá el círculo hasta el final para ${verb}`);
+    say(tr`Deslizá el círculo hasta el final para ${verb}`);
   };
   track.addEventListener('animationend', () => track.classList.remove('hint'));
 
@@ -223,9 +224,9 @@ function frame({ where, group, seed, returnKey, heading }) {
 // only. `onDropped` runs after it was; the page offers the way back.
 export function openDrop(roadmap, { say, onDropped }) {
   if (open) return;
-  const { body, dialog } = frame({ ...roadmap, heading: `¿Dar de baja ${roadmap.title}?` });
-  const stay = el('button.textbtn', { type: 'button', onclick: () => dismissClose() }, 'Cancelar');
-  const note = el('p.note', { role: 'alert', hidden: true }, 'No se pudo dar de baja. Probá de nuevo en un momento.');
+  const { body, dialog } = frame({ ...roadmap, heading: tr`¿Dar de baja ${roadmap.title}?` });
+  const stay = el('button.textbtn', { type: 'button', onclick: () => dismissClose() }, tr('Cancelar'));
+  const note = el('p.note', { role: 'alert', hidden: true }, tr('No se pudo dar de baja. Probá de nuevo en un momento.'));
   const confirm = el('button.btn.primary.full', { type: 'button', onclick: async () => {
     open.busy = true;
     confirm.disabled = true;
@@ -240,11 +241,11 @@ export function openDrop(roadmap, { say, onDropped }) {
       confirm.disabled = false;
       note.hidden = false;
     }
-  } }, 'Dar de baja');
+  } }, tr('Dar de baja'));
   body.replaceChildren(
-    el('p', 'Deja de aparecer en «Te esperan» y en «En vuelo». No se toca ningún archivo del proyecto.'),
+    el('p', tr('Deja de aparecer en «Te esperan» y en «En vuelo». No se toca ningún archivo del proyecto.')),
     note, confirm, el('div.dfoot', stay));
-  say?.(`¿Dar de baja ${roadmap.title}?`);
+  say?.(tr`¿Dar de baja ${roadmap.title}?`);
   dialog.focus({ preventScroll: true });
   confirm.focus({ preventScroll: true });
 }
@@ -256,17 +257,17 @@ export function openClose(task, { say, onClosed }) {
   const sweep = task.repo !== undefined;
   const name = sweep ? task.repo : task.tid;
   const asked = sweep ? { repo: task.repo } : { id: task.id };
-  const { band, body, dialog } = frame({ ...task, heading: sweep ? `Limpiar ${name}` : `Cerrar ${name}` });
+  const { band, body, dialog } = frame({ ...task, heading: sweep ? tr`Limpiar ${name}` : tr`Cerrar ${name}` });
 
-  const cancel = () => el('div.dfoot', el('button.textbtn', { type: 'button', onclick: () => dismissClose() }, 'Cancelar'));
-  const doneButton = () => el('button.btn.primary.full', { type: 'button', onclick: () => dismissClose() }, 'Listo');
+  const cancel = () => el('div.dfoot', el('button.textbtn', { type: 'button', onclick: () => dismissClose() }, tr('Cancelar')));
+  const doneButton = () => el('button.btn.primary.full', { type: 'button', onclick: () => dismissClose() }, tr('Listo'));
 
   function showPlan(plan, note) {
     const parts = breakdown(plan.items);
     const total = parts.reduce((sum, [, bytes]) => sum + bytes, 0) || 1;
     if (!plan.items.length) {
       body.replaceChildren(...[
-        el('p.nothing', sweep ? `No hay nada para quitar en ${name}.` : 'No hay nada para borrar.'),
+        el('p.nothing', sweep ? tr`No hay nada para quitar en ${name}.` : tr('No hay nada para borrar.')),
         !plan.kept.length ? null : sweep ? sweepRows([], plan.kept) : el('div.gone', plan.kept.map(keptRow)),
         doneButton(),
       ].filter(Boolean));
@@ -275,11 +276,11 @@ export function openClose(task, { say, onClosed }) {
     }
     body.replaceChildren(...[
       note ? el('p.note', { role: 'alert' }, note) : null,
-      freeBlock(plan.bytes, 'se liberan'),
+      freeBlock(plan.bytes, tr('se liberan')),
       parts.length ? el('div.fbar', { 'aria-hidden': 'true' }, parts.map(([, bytes]) => el('i', { style: `flex:${bytes / total}` }))) : null,
       parts.length ? el('div.flegend.muted', parts.map(([name, bytes]) => el('span', el('b', { 'aria-hidden': 'true' }), `${name} ${size(bytes)}`))) : null,
       sweep ? sweepRows(plan.items, plan.kept) : el('div.gone', plan.items.filter((i) => i.kind !== 'build').map((i) => goneRow(i)), plan.kept.map(keptRow)),
-      slider(say, () => run(plan), sweep ? { verb: 'limpiar', what: 'el repo' } : undefined),
+      slider(say, () => run(plan), sweep ? { verb: tr('limpiar'), what: tr('el repo') } : undefined),
       cancel(),
     ].filter(Boolean));
     dialog.focus({ preventScroll: true });
@@ -288,30 +289,30 @@ export function openClose(task, { say, onClosed }) {
   function showResult(result) {
     const failed = result.items.find((i) => i.status === 'failed');
     band.className = 'dband tall glass';
-    const outcome = failed ? `${name} quedó a medias` : sweep ? `${name} limpio` : `${name} cerrada`;
+    const outcome = failed ? tr`${name} quedó a medias` : sweep ? tr`${name} limpio` : tr`${name} cerrada`;
     band.replaceChildren(el('div.muted', outcome),
-      el('div.big', ...freeBlock(result.freed, '').children), el('div.muted', 'liberados'));
+      el('div.big', ...freeBlock(result.freed, '').children), el('div.muted', tr('liberados')));
     const rows = result.items.filter((i) => i.kind !== 'build').map((item) => el('div.g', { class: item.status === 'done' ? null : 'fail' },
       el('span.kind', KINDS[item.kind]),
-      el('span', named(item), el('span.muted', ` · ${item.status === 'done' ? DONE_WORDS[item.kind] : item.status === 'failed' ? `falló: ${item.error}` : 'no se intentó'}`))));
+      el('span', named(item), el('span.muted', ` · ${item.status === 'done' ? DONE_WORDS[item.kind] : item.status === 'failed' ? tr`falló: ${item.error}` : tr('no se intentó')}`))));
     body.replaceChildren(el('div.gone', rows), doneButton());
-    say(`${outcome}: ${size(result.freed)} liberados`);
+    say(tr`${outcome}: ${size(result.freed)} liberados`);
     body.querySelector('button').focus();
   }
 
   function showError() {
-    body.replaceChildren(el('p.note', { role: 'alert' }, 'No se pudo hablar con Flightdeck. Probá de nuevo en un momento.'), doneButton());
+    body.replaceChildren(el('p.note', { role: 'alert' }, tr('No se pudo hablar con Flightdeck. Probá de nuevo en un momento.')), doneButton());
     body.querySelector('button').focus();
   }
 
   async function run(plan) {
     open.busy = true;
     body.querySelector('.dfoot')?.remove();
-    body.append(loadingWave(sweep ? 'Limpiando' : 'Cerrando'));
+    body.append(loadingWave(sweep ? tr('Limpiando') : tr('Cerrando')));
     try {
       const answer = await postJson('/api/close', { ...asked, dryRun: false, plan: plan.fingerprint });
       open.busy = false;
-      if (answer.changed) return showPlan(answer.plan, 'Algo cambió desde que abriste esto: revisá la lista de nuevo.');
+      if (answer.changed) return showPlan(answer.plan, tr('Algo cambió desde que abriste esto: revisá la lista de nuevo.'));
       showResult(answer.result);
       onClosed?.();
     } catch {
@@ -320,7 +321,7 @@ export function openClose(task, { say, onClosed }) {
     }
   }
 
-  body.replaceChildren(loadingWave('Mirando qué se puede borrar'));
+  body.replaceChildren(loadingWave(tr('Mirando qué se puede borrar')));
   dialog.focus({ preventScroll: true });
   postJson('/api/close', { ...asked, dryRun: true }).then((answer) => open && showPlan(answer.plan), () => open && showError());
 }

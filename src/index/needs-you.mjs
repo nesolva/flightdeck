@@ -105,6 +105,8 @@ export function needsYou(roadmap) {
     .filter((task) => ROW_STATUSES.has(task.status) && awake(task) && !waitsOnRow(roadmap, task) && !overtaken(roadmap, task))
     .map((task) => ({
       priority: 2, kind: 'task', ref, id: task.tid, status: task.status, title: task.title, conflict: conflictOf(task),
+      // What an own roadmap's task waits for, in the words of whoever stopped it.
+      ...(roadmap.own ? { question: task.question ?? null } : {}),
     }));
 
   const readyRows = new Set();

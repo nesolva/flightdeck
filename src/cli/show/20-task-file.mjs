@@ -2,7 +2,7 @@
 import { capped, truncate } from '../_output.mjs';
 
 export default {
-  task({ task, all, more }) {
+  task({ roadmap, task, all, more }) {
     const detail = task.detail;
     const data = {
       file: task.file,
@@ -32,7 +32,7 @@ export default {
     if (data.result) {
       const result = data.result.split('\n').filter((line) => line.trim());
       lines.push('result:', ...capped(result.map((line) => `  ${text(line, 120)}`), { all, more, limit: 5 }));
-    } else {
+    } else if (!roadmap.own || task.status === 'done') {
       lines.push('result: not filled');
     }
     // With `--all` the goal keeps its own lines.

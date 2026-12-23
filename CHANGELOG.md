@@ -1,15 +1,46 @@
 # Changelog
 
-## Unreleased: 0.7.1
+## Unreleased: 0.8.0
 
+Flightdeck for everyone who works with an agent: no format to learn, on macOS, Linux and Windows. Run `fdeck setup` once
+after upgrading.
+
+- **Say "let's use Flightdeck to keep me in the loop".** Your agent makes a roadmap, takes its tasks, and says what it is on.
+  These roadmaps live in Flightdeck: nothing is written in your project, and gutix is not needed. `fdeck plan`, `fdeck task`,
+  or the app. Roadmaps that are files work as before.
+- **A new app.** A side bar with your pages. **Now** says what each agent does now and next, what waits for you with its
+  question, what was made and what stopped. **In flight**, **Roadmaps**, **Tasks** and **Results** come with it.
+- **In English and Spanish.** The app follows your browser's language, or `appearance.language`. Notifications do too: they
+  were always in English before.
+- **Everything on a page is a block** you can move, resize, filter and group: **Edit**, or `fdeck page`. Make your own with
+  `fdeck plugin new`: it runs apart from the app, with no network.
+- **Results.** Images, textures, 3D models, videos, sound, pages and documents of a task, with their versions, while they are
+  made: `fdeck result add`. Each deck can show them or not.
+- **Share your week.** A picture with the roadmaps and tasks you finished, your lines of code and the tokens your agents used,
+  over 7 or 30 days. You choose what it shows, and it is drawn on your computer. `fdeck recap` prints the numbers.
+- **Autopilot.** A switch in each of Flightdeck's own roadmaps: its tasks run one after another in Claude Code, on a branch of
+  their own, within the limits you set, and it stops when it needs you. Off until you turn it on.
+- **Linux and Windows.** The board opens in the browser. A systemd user service or a logon entry keeps it running.
+- **Codex** sessions are followed too, with what they do now and next.
+- **Update from the app.** A card says when there is a new version, and **Update** installs it. For this the daemon asks the
+  npm registry once a day, saying nothing about you: `fdeck config set updates.check false` stops it.
+- **Easier to ask for.** `fdeck setup` does everything a new install needs. `fdeck doctor` says what is wrong with its fix.
+  `fdeck install` also puts the skill in place, for Claude Code and Codex. `fdeck mcp` is a local MCP server for apps that
+  cannot run commands.
+- **Documentation** of every command, tool, route and block, in [`docs/`](docs/README.md).
+- **Changed license.** From this version on, Flightdeck is free for personal and noncommercial use, under the PolyForm
+  Noncommercial License 1.0.0. [Commercial use](docs/license.md) needs a license. Versions up to 0.7.0 stay under MIT.
+- **Changed: what is read.** To say what a live session is doing, Flightdeck now reads the agent's own list of steps and the
+  end of its transcript, and takes only step names, the last tool and the name of its file. It is not stored.
+- **Changed output:** `fdeck roadmaps --json` and `fdeck show --json` have `source` (`flightdeck` or `file`).
 - **Retire a roadmap you gave up on, without touching the project.** `fdeck drop <roadmap> [--reason <text>]` makes it
   `replaced`, as if its `Status:` line said superseded, from Flightdeck's own state: no roadmap file is edited, so it
-  needs no commit or push. It leaves `fdeck waiting`, «Te esperan» and the in-flight counts; `fdeck show` still shows it
+  needs no commit or push. It leaves `fdeck waiting`, “Waiting for you” and the in-flight counts; `fdeck show` still shows it
   with the reason and the date (`dropped` in `--json`). `fdeck undrop <roadmap>` brings it back. `docs/agents.md` tells
   agents to run `fdeck drop` with the reason when the user abandons a roadmap.
-- **The app:** each row of «Te esperan» that belongs to a roadmap has a quiet **Ya no va** action, with a confirmation
-  that names the roadmap and a **Deshacer** right after. A row that has waited more than 7 days shows «¿Sigue vigente?»
-  beside it. A dropped roadmap is tagged «Dado de baja» under Terminados.
+- **The app:** each row of “Waiting for you” that belongs to a roadmap has a quiet **No longer needed** action, with a confirmation
+  that names the roadmap and an **Undo** right after. A row that has waited more than 7 days shows “Still needed?”
+  beside it. A dropped roadmap is tagged “Retired” under Finished.
 
 ## 0.7.0
 

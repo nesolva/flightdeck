@@ -14,20 +14,24 @@ import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex, transaction } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { desktopDir, RECORD } from '../index/desktop.mjs';
+import { pluginsDir } from '../index/plugins.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
 import { createApi } from '../server/api.mjs';
 import {
   lastPort, privateDir, rememberPort, removeServerFile, writeAppFile, writeServerFile,
 } from '../server/server-file.mjs';
+import { createNotifier } from '../platform/notify.mjs';
+import { checkUpdate, updateStatus } from '../platform/update.mjs';
 import { startServer } from '../server/server.mjs';
 import { createSettings, versionOf } from '../server/settings.mjs';
 import { ownAgentLoaded, startDaemon } from '../cli/app.mjs';
+import { createAutopilot } from './autopilot.mjs';
 import { createAppChannel, launchApp as launchInstalledApp } from './app.mjs';
 import { createProbe, recordChanged } from './freshness.mjs';
-import { LABEL, launchctl } from './launchd.mjs';
 import { dueNotifications } from './notify.mjs';
-import { batcher, changesIndex, indexedFiles, watch } from './watch.mjs';
+import { serviceOf } from './service.mjs';
+import { batcher, changesIndex, indexedFiles, watch, watchTree } from './watch.mjs';
 
 export const TICK_MS = 30_000;
 const FULL_SCAN_MS = 30 * 60 * 1000;
@@ -45,9 +49,13 @@ const RECORD_GAP_MS = 1000;
 // `notify(note)`: how a notification is told, in place of the app's event stream.
 // `launchApp({ home })`: starts Flightdeck.app (app.mjs's) on this data dir, once the server listens and again when an
 // event finds it not listening. Only runDaemon passes one, so that a daemon made by a test never opens anything.
+// `desktop`: notifications go to the system's own notifier, where there is no Flightdeck.app.
+// `autopilotWith`: runs the own roadmaps' autopilot, with these options (createAutopilot's). Null, as in a test, runs none.
+// `leave()`: called once when another daemon has taken this one's place.
 // `openSession`: runs the command that opens a session in the Claude app (createApi's default). Tests pass their own.
 export function createDaemon({
   env = process.env, now = Date.now, notify = null, pid = process.pid, restart = null, launchApp = null, openSession,
+  desktop = false, autopilotWith = null, leave = () => {},
 } = {}) {
   const home = homeDir(env);
   const startedAt = new Date(now()).toISOString();
@@ -60,6 +68,7 @@ export function createDaemon({
   let stopped = false;
   // The app's server and what it answers from, once `serve` ran. `serving` once server.json says where it is.
   let server = null;
+  let autopilot = null;
   let api = null;
   let serving = false;
   // Marks what the app shows as out of date. Without a listener it is rebuilt on the next request.
@@ -70,7 +79,10 @@ export function createDaemon({
     deliver: (name, data) => (serving ? server[name](data) : 0),
     launch: launchApp && (() => launchApp({ home })), ready: () => serving, now, log,
   });
-  const tell = notify ?? ((note) => app.send('notify', note));
+  // A click opens the board there: the note's own target is ids only.
+  const noteUrl = ({ target }) => server && `${server.url}${target.task ? `#/t/${encodeURIComponent(target.task)}`
+    : target.roadmap ? `#/r/${encodeURIComponent(target.roadmap)}` : ''}`;
+  const tell = notify ?? (desktop ? createNotifier({ log, env, url: noteUrl }) : (note) => app.send('notify', note));
   // The same trouble every 30 seconds is logged once, until it changes or goes away.
   const logChange = (topic, message) => {
     if (lastLogged.get(topic) === message) return;
@@ -110,7 +122,22 @@ export function createDaemon({
     return goodConfig;
   }
 
-  const beat = () => writeBeat(db, { pid, startedAt, refreshedAt });
+  // Returns whether the heartbeat is still this daemon's. After the computer slept it was old, and another daemon may have
+  // come in: that one stays and this one leaves, for two would work on the same roadmaps (docs/models/autopilot).
+  let replaced = false;
+  const beat = () => transaction(db, () => {
+    const other = daemonBeat(db);
+    if (other && other.pid !== pid && isAlive(other, Date.now())) {
+      if (!replaced) {
+        replaced = true;
+        log(`another daemon took over, pid ${other.pid}`);
+        leave();
+      }
+      return false;
+    }
+    writeBeat(db, { pid, startedAt, refreshedAt });
+    return true;
+  });
   // Outside the queue: a slow fetch must not read as a dead daemon.
   const pulse = () => {
     try {
@@ -201,6 +228,7 @@ export function createDaemon({
       enqueue('scan', () => scan()).then(() => queueTick());
     }
     changed();
+    autopilot?.poke();
     server?.broadcast('settings', { version });
   }
 
@@ -218,7 +246,7 @@ export function createDaemon({
       return transaction(db, () => {
         const other = daemonBeat(db);
         if (other && other.pid !== pid && isAlive(other, Date.now())) return { ok: false, pid: other.pid };
-        beat();
+        writeBeat(db, { pid, startedAt, refreshedAt });
         return { ok: true, pid };
       });
     },
@@ -235,7 +263,9 @@ export function createDaemon({
       const timers = [
         setInterval(() => {
           pulse();
+          if (replaced) return;
           this.tick();
+          autopilot?.poke();
         }, TICK_MS),
         setInterval(() => this.scan(), FULL_SCAN_MS),
       ];
@@ -259,7 +289,7 @@ export function createDaemon({
         rootWatchers.splice(0).forEach((close) => close());
         const excluded = globMatcher(settings.exclude);
         for (const root of settings.roots.map((value) => resolveRoot(value, home)).filter(Boolean)) {
-          rootWatchers.push(watch(root, { recursive: true }, (name) => {
+          rootWatchers.push(watchTree(root, { excluded: (name) => excluded(name.split(path.sep).join('/')) }, (name) => {
             if (changesIndex(root, name, { excluded, index: indexed })) scans.add(root);
           }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
         }
@@ -297,16 +327,50 @@ export function createDaemon({
             logChange('records', `failed (${error.code ?? error.name})`);
           }
         }, { delayMs: RECORD_DELAY_MS, gapMs: RECORD_GAP_MS });
-        closers.push(watch(records, { recursive: true }, (name) => {
+        closers.push(watchTree(records, {}, (name) => {
           if (name && RECORD.test(path.basename(name))) touched.add(path.join(records, name));
         }, (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
         closers.push(() => touched.stop());
       };
 
+      if (autopilotWith) {
+        autopilot = createAutopilot({
+          db, config, home, env, now, log, ...autopilotWith,
+          changed: () => {
+            changed();
+            this.tick();
+          },
+        });
+        autopilot.prune();
+        autopilot.poke();
+      }
+
+      // A plugin being written shows as it is saved.
+      const plugins = pluginsDir(home);
+      fs.mkdirSync(plugins, { recursive: true, mode: 0o700 });
+      const edited = batcher(() => changed(), { delayMs: 200 });
+      closers.push(watchTree(plugins, {}, () => edited.add('plugins'), (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
+      closers.push(() => edited.stop());
+
+      if (autopilotWith) {
+        // Only the real daemon asks: a test never reaches the network.
+        const ask = async () => {
+          if (!config().updates.check) return;
+          const before = updateStatus(home).latest;
+          if ((await checkUpdate(home)).latest !== before) changed();
+        };
+        const asking = setInterval(() => ask().catch(() => {}), 60 * 60 * 1000);
+        ask().catch(() => {});
+        closers.push(() => clearInterval(asking));
+      }
+
       const probe = createProbe({ db, now });
       const look = () => {
         try {
-          if (probe()) changed();
+          if (probe()) {
+            changed();
+            autopilot?.poke();
+          }
           logChange('probe', '');
         } catch (error) {
           logChange('probe', `failed (${error.code ?? error.name})`);
@@ -321,11 +385,6 @@ export function createDaemon({
 
     // The app's server, in this process, and server.json once it listens. `options` are for tests.
     async serve(options = {}) {
-      // Who is asking is told apart with lsof as macOS prints it. Elsewhere there is no app rather than an open one.
-      if (process.platform !== 'darwin' && !options.isOwnPeer) {
-        log('server: not started, the app needs macOS');
-        return null;
-      }
       privateDir(home);
       // Before the server: the app needs this when there is none.
       try {
@@ -334,7 +393,7 @@ export function createDaemon({
         log(`app.json not written (${error.code ?? error.name})`);
       }
       api = createApi({
-        db, config, env, home, now, log, openSession,
+        db, config, env, home, now, log, openSession, autopilot, restart,
         showInApp: (route) => app.send('show', route),
         publish: (name, data) => server?.broadcast(name, data),
         watching: () => server?.watching() ?? false,
@@ -349,7 +408,7 @@ export function createDaemon({
       });
       closers.push(() => settings.close());
       server = await startServer({
-        api, settings, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
+        api, settings, db, home, config, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
       });
       rememberPort(db, server.port);
       writeServerFile(home, { port: server.port, token: server.token, pid });
@@ -364,6 +423,7 @@ export function createDaemon({
     async stop() {
       closers.splice(0).forEach((close) => close());
       serving = false;
+      await autopilot?.stop();
       // The server goes first: nothing may write through it once the index starts to close.
       if (server) {
         await server.close();
@@ -383,20 +443,21 @@ export function createDaemon({
 }
 
 // Runs until a signal asks it to stop. Any failure leaves a non-zero exit, so that launchd starts it again.
-export async function runDaemon({ env, print, exit = (code) => process.exit(code), launchApp = launchInstalledApp }) {
+// Flightdeck.app shows the notifications on macOS; elsewhere the system does.
+export async function runDaemon({
+  env, print, exit = (code) => process.exit(code), platform = process.platform,
+  launchApp = platform === 'darwin' ? launchInstalledApp : null, desktop = platform !== 'darwin',
+}) {
   const home = homeDir(env);
   let again = false;
-  // The app's Reiniciar: launchd restarts its own agent; otherwise this process stops, then starts a new one.
+  // The app's Reiniciar: the service manager restarts its own; otherwise this process stops, then starts a new one.
   const restart = async () => {
     logLine(home, 'daemon: restart asked by the app');
-    if (await ownAgentLoaded(env)) {
-      const result = await launchctl(['kickstart', '-k', `gui/${process.getuid()}/${LABEL}`]);
-      if (result.code === 0) return;
-    }
+    if (await ownAgentLoaded(env) && await serviceOf().restart(env)) return;
     again = true;
     ask();
   };
-  const daemon = createDaemon({ env, restart, launchApp });
+  const daemon = createDaemon({ env, restart, launchApp, desktop, autopilotWith: {}, leave: () => ask() });
   const claim = await daemon.open();
   if (claim.invalid) {
     print(`config.json invalid: ${claim.reason}`);

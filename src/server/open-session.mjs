@@ -3,6 +3,7 @@
 // API of the app.
 import { run } from '../collect/run.mjs';
 import { DESKTOP_ID } from '../index/desktop.mjs';
+import { openLink } from '../platform/open.mjs';
 
 export const canOpen = (session) => session?.tool === 'claude' && DESKTOP_ID.test(session.desktopId ?? '');
 
@@ -14,9 +15,8 @@ export function taskSession(roadmap, task) {
     mine.sort((a, b) => String(b.since).localeCompare(String(a.since)))[0] ?? null;
 }
 
-// Resolves to the exit code, null when there was none. `open` echoes the link when it fails, so its output is not read.
+// Resolves to the exit code, null when there was none.
 export async function openInApp(session, runner = run) {
   if (!canOpen(session)) throw new TypeError('not a session that can be opened');
-  const { code } = await runner('/usr/bin/open', [`claude://claude.ai/epitaxy/${session.desktopId}`]);
-  return code;
+  return openLink(`claude://claude.ai/epitaxy/${session.desktopId}`, runner);
 }

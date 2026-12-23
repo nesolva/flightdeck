@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { main } from '../../src/cli/_main.mjs';
 import { createDaemon } from '../../src/daemon/daemon.mjs';
 import { runHook } from '../../src/hooks/run.mjs';
+import { BLOCKS, DEFAULT_PAGES } from '../../src/index/pages.mjs';
 
 const FIXTURES = fileURLToPath(new URL('../fixtures/roots/', import.meta.url));
 const quiet = { write() {} };
@@ -143,7 +144,8 @@ export function statesBoard(now = Date.now()) {
     waits('task', 'needs you', by('invoices'), { id: 'T-02', task: 'invoices.T-02', title: 'Pick the export format' }),
     waits('task', 'blocked', by('refunds'), { id: 'T-01', task: 'refunds.T-01', title: 'Refund window' }),
   ];
-  return { version: 1, staleDays: 7, needsYou, questions: [], cards, loose: [lone], snoozed: [], pins: [], warnings: [] };
+  const pages = DEFAULT_PAGES.map((page) => ({ hidden: false, builtIn: true, changed: false, ...page, blocks: page.blocks.map((each) => ({ size: BLOCKS[each.block].size, options: {}, ...each })) }));
+  return { version: 1, staleDays: 7, needsYou, questions: [], cards, loose: [lone], snoozed: [], pins: [], warnings: [], pages, plugins: [], tasks: [], results: [], events: [], folders: [], update: null };
 }
 
 const write = (file, text) => {
@@ -284,8 +286,7 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false, p
     projects: { Acme: ['acme-*'], ...(project ? { [STOREFRONT]: ['globex-front', 'globex-back', ...(withProject.noRemote ? ['globex-local'] : [])] } : {}) },
     // Every tick asks the fake gh again, so breaking it shows on the next one.
     ...(shop || project ? { cache: { ghSeconds: 0 } } : {}),
-    ...still,
-    ...config,
+    ...config, appearance: { language: 'es', ...still.appearance, ...config.appearance },
   }));
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: desktop, PATH: path.join(base, 'bin') };
   for (const s of [...SESSIONS, ...(shop ? SHOP_SESSIONS : []), ...(project ? PROJECT_SESSIONS : [])]) {

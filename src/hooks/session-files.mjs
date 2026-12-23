@@ -1,8 +1,13 @@
 // `sessions/<tool>-<id>.json` and `flightdeck.log`. This is all a hook touches: it never opens SQLite.
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '../platform/files.mjs';
 
 const LOG_BYTES = 5 * 1024 * 1024;
+
+// The agents whose sessions the hooks report.
+export const TOOLS = ['claude', 'codex', 'cursor'];
+const SESSION_FILE = new RegExp(`^(${TOOLS.join('|')})-.+\\.json$`);
 
 export const sessionsDir = (home) => path.join(home, 'sessions');
 export const sessionFile = (home, tool, id) => path.join(sessionsDir(home), `${tool}-${id}.json`);
@@ -22,7 +27,7 @@ export function writeJson(file, value) {
   const temp = `${file}.${process.pid}.tmp`;
   try {
     fs.writeFileSync(temp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
-    fs.renameSync(temp, file);
+    replaceFile(temp, file);
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;
@@ -38,9 +43,9 @@ export function readSessionFiles(home) {
     throw error;
   }
   return names
-    .filter((name) => /^(claude|cursor)-.+\.json$/.test(name))
+    .filter((name) => SESSION_FILE.test(name))
     .map((name) => readJson(path.join(sessionsDir(home), name)))
-    .filter((s) => s && typeof s.sessionId === 'string' && typeof s.state === 'string' && (s.tool === 'claude' || s.tool === 'cursor'));
+    .filter((s) => s && typeof s.sessionId === 'string' && typeof s.state === 'string' && TOOLS.includes(s.tool));
 }
 
 // Callers pass fixed text and error codes only: an error message can quote what it failed to read.

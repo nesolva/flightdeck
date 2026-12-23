@@ -24,7 +24,7 @@ export default {
   options: { reason: { type: 'string' } },
   details: [
     '<roadmap> is what fdeck show takes: its repo/folder ref, its folder name, its repo, or a path.',
-    'The roadmap is then `replaced`, as if its Status line said superseded: it leaves fdeck waiting, the app\'s «Te esperan»',
+    'The roadmap is then `replaced`, as if its Status line said superseded: it leaves fdeck waiting, the app\'s «Waiting for you»',
     'and the in-flight counts. fdeck show still shows it, with the reason and the date. Kept in Flightdeck only: no',
     'roadmap or task file is touched, so it needs no commit. Dropping again replaces the reason. fdeck undrop reverses it.',
     'Agents: when the user abandons a roadmap, run this with --reason.',

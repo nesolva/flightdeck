@@ -1,22 +1,27 @@
 // Ajustes: the app's appearance from GET /api/settings (theme and animated glass, applied on load and on every
-// `settings` event), and the screen #/ajustes/<panel> with its six panes. Every
+// `settings` event), and the screen #/ajustes/<panel> with its panes. Every
 // control saves on change through one queue of writes, each carrying the version the last one returned.
 import { ago, el, getJson, plural } from './dom.js';
 import { setDrift } from './drift.js';
 import { glass } from './glass.js';
+import { applyUpdate } from './sidebar.js';
+import { chosen, language, tr } from './words.js';
 
 export const PANES = [
-  ['general', 'General'], ['proyectos', 'Proyectos'], ['notificaciones', 'Notificaciones'], ['apariencia', 'Apariencia'],
-  ['integraciones', 'Integraciones'], ['limpieza', 'Limpieza'],
+  ['general', 'General'], ['proyectos', tr('Proyectos')], ['notificaciones', tr('Notificaciones')], ['apariencia', tr('Apariencia')],
+  ['autopilot', 'Autopilot'], ['integraciones', tr('Integraciones')], ['limpieza', tr('Limpieza')], ['actualizacion', tr('Actualización')],
 ];
 const NOTIFY = [
-  ['asked', 'Un agente te pregunta algo'], ['permission', 'Un agente pide permiso'],
-  ['done', 'Una tarea queda lista para integrar'], ['changes asked', 'Te piden cambios en un PR'], ['stuck', 'Un roadmap queda sin movimiento'],
+  ['asked', tr('Un agente te pregunta algo')], ['permission', tr('Un agente pide permiso')],
+  ['done', tr('Una tarea queda lista para integrar')], ['changes asked', tr('Te piden cambios en un PR')], ['stuck', tr('Un roadmap queda sin movimiento')],
 ];
 // Stepper stops: − and + move to the neighbour, so a value written by hand still steps.
 const STOPS = {
   'notify.afterMinutes': [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120],
   staleDays: [1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60],
+  'autopilot.parallel': [1, 2, 3, 4, 5, 6],
+  'autopilot.maxMinutes': [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480],
+  'autopilot.maxBudgetUsd': [0, 1, 2, 5, 10, 20, 50, 100, 200, 500],
   silentMinutes: [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240],
 };
 const LOCALCI_README = 'https://github.com/nesolva/localci#readme';
@@ -31,7 +36,7 @@ const s = {
   returnTo: '#/',
   stamp: 0,
 };
-let hooks = { render() {}, repaint() {}, say() {} };
+let hooks = { render() {}, repaint() {}, say() {}, view: () => null };
 const inputs = new Map(); // text fields live across renders, so a re-render never eats what is being typed
 
 // A field's `change` fires on blur, during the mousedown of the button that ends the edit: re-rendering then would
@@ -73,11 +78,15 @@ function apply() {
   setDrift({ headers: appearance.animateHeaders, cards: appearance.animateCards });
 }
 
+// Every text is in the language the page was opened with: another one is another page.
+const followLanguage = () => s.data.config.appearance.language !== chosen && location.reload();
+
 async function load() {
   try {
     s.data = await getJson('/api/settings');
     s.loadError = false;
     apply();
+    followLanguage();
   } catch {
     s.loadError = true;
   }
@@ -126,7 +135,10 @@ function save(patch, field = Object.keys(patch)[0]) {
         break;
       }
     }
-    if (ok) apply();
+    if (ok) {
+      apply();
+      followLanguage();
+    }
     changed();
     return ok;
   });
@@ -134,7 +146,7 @@ function save(patch, field = Object.keys(patch)[0]) {
 }
 
 // The server says what is wrong in Spanish under `message`; its `error` is the API's English.
-const errorText = (error) => error.say ?? 'No se pudo guardar.';
+const errorText = (error) => tr(error.say) ?? tr('No se pudo guardar.');
 
 // ---- controls ----
 
@@ -166,9 +178,9 @@ function stepper(key, unit) {
     timers.set(key, setTimeout(() => save({ [key]: next }), 400));
   };
   return el('span.step-in', { role: 'group', 'aria-label': unit.label },
-    el('button', { type: 'button', 'aria-label': `Menos ${unit.label.toLowerCase()}`, disabled: value <= stops[0], 'data-key': `dn:${key}`, onclick: () => move(-1) }, '−'),
+    el('button', { type: 'button', 'aria-label': tr`Menos ${unit.label.toLowerCase()}`, disabled: value <= stops[0], 'data-key': `dn:${key}`, onclick: () => move(-1) }, '−'),
     el('output', { 'aria-live': 'polite' }, unit.say(value)),
-    el('button', { type: 'button', 'aria-label': `Más ${unit.label.toLowerCase()}`, disabled: value >= stops.at(-1), 'data-key': `up:${key}`, onclick: () => move(1) }, '+'));
+    el('button', { type: 'button', 'aria-label': tr`Más ${unit.label.toLowerCase()}`, disabled: value >= stops.at(-1), 'data-key': `up:${key}`, onclick: () => move(1) }, '+'));
 }
 
 const row = (main, control, extra = {}) => el('div.srow', extra, el('div.sl', main), control ?? null);
@@ -192,12 +204,12 @@ function listEditor(key, title) {
 function editButton(key, what) {
   const open = s.open === key;
   return el('button.btn.w', {
-    type: 'button', 'aria-expanded': String(open), 'data-key': `edit:${key}`, 'aria-label': `${open ? 'Listo' : 'Editar'}: ${what}`,
+    type: 'button', 'aria-expanded': String(open), 'data-key': `edit:${key}`, 'aria-label': `${open ? tr('Listo') : tr('Editar')}: ${what}`,
     onclick: () => {
       s.open = open ? null : key;
       changed();
     },
-  }, open ? 'Listo' : 'Editar');
+  }, open ? tr('Listo') : tr('Editar'));
 }
 
 // ---- panes ----
@@ -205,7 +217,7 @@ function editButton(key, what) {
 function general() {
   const { roots } = s.data;
   const input = field('root', () => el('input.text', {
-    type: 'text', placeholder: '~/carpeta o /ruta/absoluta', 'aria-label': 'Agregar carpeta', spellcheck: 'false',
+    type: 'text', placeholder: tr('~/carpeta o /ruta/absoluta'), 'aria-label': tr('Agregar carpeta'), spellcheck: 'false',
     autocomplete: 'off', 'data-key': 'root',
     onkeydown: (event) => {
       if (event.key === 'Enter') addRoot();
@@ -220,28 +232,28 @@ function general() {
   if (s.errors.roots) input.setAttribute('aria-describedby', 'err-roots');
   else input.removeAttribute('aria-describedby');
   return [
-    label('Carpetas a revisar'),
+    label(tr('Carpetas a revisar')),
     group(
       roots.map((r) => row(lines(el('span.mono', r.value),
-        r.exists ? `${plural(r.repos, 'repo', 'repos')} · ${plural(r.roadmaps, 'roadmap', 'roadmaps')}` : 'No se encuentra: sus roadmaps quedan como estaban'),
+        r.exists ? `${plural(r.repos, 'repo', 'repos')} · ${plural(r.roadmaps, 'roadmap', 'roadmaps')}` : tr('No se encuentra: sus roadmaps quedan como estaban')),
       el('button.btn.w', {
-        type: 'button', disabled: roots.length < 2, 'data-key': `rm:${r.value}`, 'aria-label': `Quitar ${r.value}`,
-        title: roots.length < 2 ? 'Tiene que quedar al menos una carpeta' : null,
+        type: 'button', disabled: roots.length < 2, 'data-key': `rm:${r.value}`, 'aria-label': tr`Quitar ${r.value}`,
+        title: roots.length < 2 ? tr('Tiene que quedar al menos una carpeta') : null,
         onclick: () => save({ roots: s.data.config.roots.filter((v) => v !== r.value) }),
-      }, 'Quitar'))),
-      row([el('div', input)], el('button.btn.w', { type: 'button', 'data-key': 'root-add', onclick: addRoot }, 'Agregar'), { class: 'add' }),
+      }, tr('Quitar')))),
+      row([el('div', input)], el('button.btn.w', { type: 'button', 'data-key': 'root-add', onclick: addRoot }, tr('Agregar')), { class: 'add' }),
     ),
     fieldError('roots'),
-    label('Excluir'),
-    group(row(s.open === 'exclude' ? [listEditor('exclude', 'Patrones a excluir, uno por línea')]
-      : [el('div.pills', pills(s.data.config.exclude))], editButton('exclude', 'Excluir'))),
+    label(tr('Excluir')),
+    group(row(s.open === 'exclude' ? [listEditor('exclude', tr('Patrones a excluir, uno por línea'))]
+      : [el('div.pills', pills(s.data.config.exclude))], editButton('exclude', tr('Excluir')))),
     fieldError('exclude'),
   ];
 }
 
 function projectEditor(name, { globs, detected }) {
-  const nameInput = field(`pname:${name}`, () => el('input.text', { type: 'text', 'aria-label': 'Nombre del proyecto', 'data-key': `pname:${name}` }));
-  const globInput = field(`pglobs:${name}`, () => el('input.text', { type: 'text', 'aria-label': 'Repos (patrones, separados por coma)', spellcheck: 'false', 'data-key': `pglobs:${name}` }));
+  const nameInput = field(`pname:${name}`, () => el('input.text', { type: 'text', 'aria-label': tr('Nombre del proyecto'), 'data-key': `pname:${name}` }));
+  const globInput = field(`pglobs:${name}`, () => el('input.text', { type: 'text', 'aria-label': tr('Repos (patrones, separados por coma)'), spellcheck: 'false', 'data-key': `pglobs:${name}` }));
   if (document.activeElement !== nameInput) nameInput.value = name;
   if (document.activeElement !== globInput) globInput.value = globs.join(', ');
   // Editing a detected project writes it to config.json, where it then always wins.
@@ -249,7 +261,7 @@ function projectEditor(name, { globs, detected }) {
     const newName = nameInput.value.trim();
     const newGlobs = globInput.value.split(',').map((g) => g.trim()).filter(Boolean);
     if (!newName || !newGlobs.length) {
-      s.errors.projects = 'Un proyecto tiene nombre y al menos un repo.';
+      s.errors.projects = tr('Un proyecto tiene nombre y al menos un repo.');
       return changed();
     }
     const next = {};
@@ -274,8 +286,8 @@ function projectEditor(name, { globs, detected }) {
     save({ projects: next });
   };
   return el('div.srow.editor',
-    el('div.sl', el('label', el('span.m', 'Nombre'), nameInput), el('label', el('span.m', 'Repos (patrones sobre el nombre de la carpeta)'), globInput)),
-    el('div.acts', detected ? null : el('button.btn', { type: 'button', 'data-key': `pdel:${name}`, onclick: remove }, 'Eliminar')));
+    el('div.sl', el('label', el('span.m', tr('Nombre')), nameInput), el('label', el('span.m', tr('Repos (patrones sobre el nombre de la carpeta)')), globInput)),
+    el('div.acts', detected ? null : el('button.btn', { type: 'button', 'data-key': `pdel:${name}`, onclick: remove }, tr('Eliminar'))));
 }
 
 function proyectos() {
@@ -283,8 +295,8 @@ function proyectos() {
   const projectRow = (p, detectedOne) => {
     const key = `project:${p.name}`;
     const meta = detectedOne
-      ? `${plural(p.repos.length, 'repo', 'repos')} ${p.folder ? `dentro de ${p.folder}` : 'unidos en Claude'} · detectado`
-      : `${plural(p.repos.length, 'repo', 'repos')} · ${p.globs.join(', ')} · confirmado`;
+      ? tr`${plural(p.repos.length, 'repo', 'repos')} ${p.folder ? tr`dentro de ${p.folder}` : tr('unidos en Claude')} · detectado`
+      : tr`${plural(p.repos.length, 'repo', 'repos')} · ${p.globs.join(', ')} · confirmado`;
     return [
       row(lines(el('span.pname', swatch(p.name), p.name), meta), editButton(key, p.name)),
       s.open === key ? projectEditor(p.name, detectedOne ? { globs: p.repos, detected: true } : { globs: p.globs }) : null,
@@ -295,31 +307,31 @@ function proyectos() {
     const name = g.source === 'prefix' ? g.prefix : g.repos[0];
     const glob = g.source === 'prefix' ? `${g.prefix}${g.repos[0].charAt(g.prefix.length) || '-'}*` : null;
     return row(lines(el('span.pname', swatch(name), name), g.source === 'prefix'
-      ? `${plural(g.repos.length, 'repo', 'repos')} con el prefijo ${g.prefix}${glob.at(-2)}`
-      : `${g.repos.join(' y ')}: una sesión los usó juntos`),
+      ? tr`${plural(g.repos.length, 'repo', 'repos')} con el prefijo ${g.prefix}${glob.at(-2)}`
+      : tr`${g.repos.join(' y ')}: una sesión los usó juntos`),
     el('div.acts',
-      el('button.btn', { type: 'button', 'aria-label': `Ignorar ${name}`, 'data-key': `ign:${name}`, onclick: () => save({ projectsIgnored: [...ignored, g.source === 'prefix' ? g.prefix : g.added] }) }, 'Ignorar'),
-      el('button.btn.primary', { type: 'button', 'aria-label': `Agrupar ${name}`, 'data-key': `grp:${name}`, onclick: () => save({ projects: { ...s.data.config.projects, [name]: glob ? [glob] : g.repos } }) }, 'Agrupar')));
+      el('button.btn', { type: 'button', 'aria-label': tr`Ignorar ${name}`, 'data-key': `ign:${name}`, onclick: () => save({ projectsIgnored: [...ignored, g.source === 'prefix' ? g.prefix : g.added] }) }, tr('Ignorar')),
+      el('button.btn.primary', { type: 'button', 'aria-label': tr`Agrupar ${name}`, 'data-key': `grp:${name}`, onclick: () => save({ projects: { ...s.data.config.projects, [name]: glob ? [glob] : g.repos } }) }, tr('Agrupar'))));
   };
   const all = [...confirmed.map((p) => projectRow(p, false)), ...detected.map((p) => projectRow(p, true))];
   return [
-    label('Proyectos'),
-    all.length ? group(all) : group(row(lines('Todavía no hay proyectos', 'Cada repo es su propio proyecto hasta que agrupes varios.'))),
+    label(tr('Proyectos')),
+    all.length ? group(all) : group(row(lines(tr('Todavía no hay proyectos'), tr('Cada repo es su propio proyecto hasta que agrupes varios.')))),
     fieldError('projects'),
-    suggestions.length ? [label(suggestions.length === 1 ? 'Sugerencia' : 'Sugerencias'), group(suggestions.map(suggestionRow))] : null,
+    suggestions.length ? [label(suggestions.length === 1 ? tr('Sugerencia') : tr('Sugerencias')), group(suggestions.map(suggestionRow))] : null,
     fieldError('projectsIgnored'),
-    s.open === 'new' ? newProject(repos) : group(row(lines(el('span', 'Nuevo proyecto…'), 'Elegí los repos a mano'),
-      el('button.btn.w', { type: 'button', 'data-key': 'new', onclick: () => { s.open = 'new'; changed(); } }, 'Crear'))),
+    s.open === 'new' ? newProject(repos) : group(row(lines(el('span', tr('Nuevo proyecto…')), tr('Elegí los repos a mano')),
+      el('button.btn.w', { type: 'button', 'data-key': 'new', onclick: () => { s.open = 'new'; changed(); } }, tr('Crear')))),
   ];
 }
 
 function newProject(repos) {
-  const nameInput = field('new-name', () => el('input.text', { type: 'text', placeholder: 'Nombre del proyecto', 'aria-label': 'Nombre del proyecto nuevo', 'data-key': 'new-name' }));
+  const nameInput = field('new-name', () => el('input.text', { type: 'text', placeholder: tr('Nombre del proyecto'), 'aria-label': tr('Nombre del proyecto nuevo'), 'data-key': 'new-name' }));
   const create = () => {
     const name = nameInput.value.trim();
     const taken = Object.hasOwn(s.data.config.projects ?? {}, name);
     if (!name || taken || !s.picked.size) {
-      s.errors.new = !name ? 'Escribí un nombre.' : taken ? 'Ya hay un proyecto con ese nombre.' : 'Elegí al menos un repo.';
+      s.errors.new = !name ? tr('Escribí un nombre.') : taken ? tr('Ya hay un proyecto con ese nombre.') : tr('Elegí al menos un repo.');
       return changed();
     }
     delete s.errors.new;
@@ -333,9 +345,9 @@ function newProject(repos) {
     group(
       el('div.srow.editor', el('div.sl', nameInput),
         el('div.acts',
-          el('button.btn', { type: 'button', 'data-key': 'new-cancel', onclick: () => { s.open = null; changed(); } }, 'Cancelar'),
-          el('button.btn.primary', { type: 'button', 'data-key': 'new-create', onclick: create }, 'Crear'))),
-      el('fieldset.picks', el('legend.sr', 'Repos del proyecto'), repos.map((name) => el('label.pick',
+          el('button.btn', { type: 'button', 'data-key': 'new-cancel', onclick: () => { s.open = null; changed(); } }, tr('Cancelar')),
+          el('button.btn.primary', { type: 'button', 'data-key': 'new-create', onclick: create }, tr('Crear')))),
+      el('fieldset.picks', el('legend.sr', tr('Repos del proyecto')), repos.map((name) => el('label.pick',
         el('input', {
           type: 'checkbox', checked: s.picked.has(name), 'data-key': `pick:${name}`,
           onchange: (event) => { if (event.target.checked) s.picked.add(name); else s.picked.delete(name); },
@@ -348,7 +360,7 @@ function newProject(repos) {
 function notificaciones() {
   const states = s.data.config.notify.states;
   return [
-    label('Avisarme cuando'),
+    label(tr('Avisarme cuando')),
     group(NOTIFY.map(([state, text]) => row(lines(text), el('button.sw', {
       type: 'button', role: 'switch', 'aria-checked': String(states.includes(state)), 'aria-label': text, 'data-key': `ns:${state}`,
       onclick: () => {
@@ -358,30 +370,37 @@ function notificaciones() {
     })))),
     fieldError('notify.states'),
     group(
-      row(lines('Esperar antes de avisar', 'Si lo atendés antes, no llega'), stepper('notify.afterMinutes', { label: 'Minutos de espera', say: (v) => `${v} min` })),
-      row(lines('Sonido'), toggle('notify.sound', 'Sonido')),
+      row(lines(tr('Esperar antes de avisar'), tr('Si lo atendés antes, no llega')), stepper('notify.afterMinutes', { label: tr('Minutos de espera'), say: (v) => `${v} min` })),
+      row(lines(tr('Sonido')), toggle('notify.sound', tr('Sonido'))),
     ),
     fieldError('notify.afterMinutes'),
   ];
 }
 
+const LANGUAGES = [['auto', tr('Automático')], ['es', 'Español'], ['en', 'English']];
+
 function apariencia() {
-  const { theme } = s.data.config.appearance;
+  const { theme, language: said } = s.data.config.appearance;
   const { confirmed, detected, repos } = s.data.projects;
   const sample = confirmed[0]?.name ?? detected[0]?.name ?? repos[0] ?? 'Flightdeck';
   return [
-    group(row(lines('Tema'), el('div.seg', { role: 'group', 'aria-label': 'Tema' },
-      [['system', 'Sistema'], ['light', 'Claro'], ['dark', 'Oscuro']].map(([value, text]) => el('button', {
+    group(row(lines(tr('Tema')), el('div.seg', { role: 'group', 'aria-label': tr('Tema') },
+      [['system', tr('Sistema')], ['light', tr('Claro')], ['dark', tr('Oscuro')]].map(([value, text]) => el('button', {
         type: 'button', 'aria-pressed': String(theme === value), 'data-key': `theme:${value}`,
         onclick: () => save({ 'appearance.theme': value }),
       }, text))))),
-    label('Color animado'),
+    group(row(lines(tr('Idioma')), el('div.seg', { role: 'group', 'aria-label': tr('Idioma') },
+      LANGUAGES.map(([value, text]) => el('button', {
+        type: 'button', 'aria-pressed': String(said === value), 'data-key': `language:${value}`,
+        onclick: () => said !== value && save({ 'appearance.language': value }),
+      }, text))))),
+    label(tr('Color animado')),
     group(
       glass(el('div.preview.glass', { 'data-group': sample, 'aria-hidden': 'true' }, el('span', sample))),
-      row(lines('Encabezados', 'Proyecto, repo y roadmap'), toggle('appearance.animateHeaders', 'Encabezados')),
-      row(lines('Tarjetas', 'En el tablero y en cada proyecto'), toggle('appearance.animateCards', 'Tarjetas')),
+      row(lines(tr('Encabezados'), tr('Proyecto, repo y roadmap')), toggle('appearance.animateHeaders', tr('Encabezados'))),
+      row(lines(tr('Tarjetas'), tr('En el tablero y en cada proyecto')), toggle('appearance.animateCards', tr('Tarjetas'))),
     ),
-    el('p.muted.note', 'Si macOS tiene activado “Reducir movimiento”, no se anima nada.'),
+    el('p.muted.note', tr('Si tu computadora tiene activado “Reducir movimiento”, no se anima nada.')),
   ];
 }
 
@@ -391,69 +410,142 @@ function integraciones() {
   const hookRow = (tool, name) => {
     const t = i[tool] ?? {};
     if (!t.installed) {
-      return row(lines(name, 'No está instalado: corré fdeck install en una terminal'),
-        el('button.btn.w', { type: 'button', 'aria-label': `Copiar fdeck install (${name})`, 'data-key': `copy:${tool}`, onclick: () => copy('fdeck install') }, 'Copiar'));
+      return row(lines(name, tr('No está instalado: corré fdeck install en una terminal')),
+        el('button.btn.w', { type: 'button', 'aria-label': tr`Copiar fdeck install (${name})`, 'data-key': `copy:${tool}`, onclick: () => copy('fdeck install') }, tr('Copiar')));
     }
     const heard = t.lastEvent && (!t.installedAt || t.lastEvent >= t.installedAt);
-    if (heard) return row(lines(name, `Hooks instalados · último evento ${ago(t.lastEvent, now)}`), el('span.ok-t', 'Conectado'));
+    if (heard) return row(lines(name, tr`Hooks instalados · último evento ${ago(t.lastEvent, now)}`), el('span.ok-t', tr('Conectado')));
     const quiet = now - Date.parse(t.installedAt) >= QUIET_MS;
-    return row(lines(name, quiet ? 'Abrí una sesión nueva; si sigue igual, mirá flightdeck.log y corré fdeck install' : 'Esperando el primer evento'),
-      el(quiet ? 'span.warn-t' : 'span.muted', quiet ? 'Instalado sin eventos' : 'Instalado'));
+    return row(lines(name, quiet ? tr('Abrí una sesión nueva; si sigue igual, mirá flightdeck.log y corré fdeck install') : tr('Esperando el primer evento')),
+      el(quiet ? 'span.warn-t' : 'span.muted', quiet ? tr('Instalado sin eventos') : tr('Instalado')));
   };
   const cliRow = (c, name, { missing, found, link }) => {
-    if (!c || c.found === null) return row(lines(name, 'Se lee en la próxima actualización'), el('span.muted', 'Sin datos'));
-    if (c.found === false) return row(lines(name, missing), link ?? el('span.warn-t', 'No encontrado'));
-    if (c.lastOutcome !== 'ok') return row(lines(name, c.lastOutcome), el('span.warn-t', 'Con errores'));
-    return row(lines(name, found), el('span.ok-t', 'Encontrado'));
+    if (!c || c.found === null) return row(lines(name, tr('Se lee en la próxima actualización')), el('span.muted', tr('Sin datos')));
+    if (c.found === false) return row(lines(name, missing), link ?? el('span.warn-t', tr('No encontrado')));
+    if (c.lastOutcome !== 'ok') return row(lines(name, c.lastOutcome), el('span.warn-t', tr('Con errores')));
+    return row(lines(name, found), el('span.ok-t', tr('Encontrado')));
   };
   const d = s.data.daemon;
-  const cpu = d.cpuShare === null ? null : `${(d.cpuShare * 100).toLocaleString('es', { maximumFractionDigits: 1 })} % de CPU en los últimos segundos`;
+  const cpu = d.cpuShare === null ? null : tr`${(d.cpuShare * 100).toLocaleString(language, { maximumFractionDigits: 1 })} % de CPU en los últimos segundos`;
   const mb = `${Math.round(d.rss / 1048576)} MB`;
   return [
-    group(hookRow('claude', 'Claude Code'), hookRow('cursor', 'Cursor')),
+    group(hookRow('claude', 'Claude Code'), hookRow('codex', 'Codex'), hookRow('cursor', 'Cursor')),
     group(
-      cliRow(i.gh, 'GitHub CLI', { missing: 'No está instalado: los PRs no se muestran', found: `PRs cada ${Math.round(s.data.config.cache.ghSeconds / 60)} min` }),
+      cliRow(i.gh, 'GitHub CLI', { missing: tr('No está instalado: los PRs no se muestran'), found: tr`PRs cada ${Math.round(s.data.config.cache.ghSeconds / 60)} min` }),
       cliRow(i.localci, 'localci', {
-        missing: 'No está instalado: las corridas no se muestran', found: 'Corridas leídas',
-        link: el('a.btn.w', { href: LOCALCI_README, target: '_blank', rel: 'noopener', 'data-key': 'localci' }, 'Cómo instalar'),
+        missing: tr('No está instalado: las corridas no se muestran'), found: tr('Corridas leídas'),
+        link: el('a.btn.w', { href: LOCALCI_README, target: '_blank', rel: 'noopener', 'data-key': 'localci' }, tr('Cómo instalar')),
       }),
     ),
-    group(row(lines('Proceso de fondo', [d.startedAt ? `Corriendo desde ${ago(d.startedAt, now)}` : 'Corriendo', cpu, mb].filter(Boolean).join(' · ')),
-      el('button.btn.w', { type: 'button', 'data-key': 'restart', onclick: restart }, 'Reiniciar'))),
+    group(row(lines(tr('Proceso de fondo'), [d.startedAt ? tr`Corriendo desde ${ago(d.startedAt, now)}` : tr('Corriendo'), cpu, mb].filter(Boolean).join(' · ')),
+      el('button.btn.w', { type: 'button', 'data-key': 'restart', onclick: restart }, tr('Reiniciar')))),
     fieldError('restart'),
   ];
 }
 
 function limpieza() {
   return [
-    label('Al cerrar una tarea'),
+    label(tr('Al cerrar una tarea')),
     group(
-      row(lines('Borrar la rama remota', 'Solo si su PR se mergeó'), toggle('cleanup.deleteRemoteBranch', 'Borrar la rama remota')),
-      row(lines('Archivar la sesión del agente'), toggle('cleanup.hideSession', 'Archivar la sesión del agente')),
-      row(s.open === 'buildDirs' ? [el('div', 'Carpetas de compilación'), listEditor('buildDirs', 'Carpetas de compilación, una por línea')]
-        : lines('Carpetas de compilación', el('span.pills', pills(s.data.config.buildDirs))), editButton('buildDirs', 'Carpetas de compilación')),
+      row(lines(tr('Borrar la rama remota'), tr('Solo si su PR se mergeó')), toggle('cleanup.deleteRemoteBranch', tr('Borrar la rama remota'))),
+      row(lines(tr('Archivar la sesión del agente')), toggle('cleanup.hideSession', tr('Archivar la sesión del agente'))),
+      row(s.open === 'buildDirs' ? [el('div', tr('Carpetas de compilación')), listEditor('buildDirs', tr('Carpetas de compilación, una por línea'))]
+        : lines(tr('Carpetas de compilación'), el('span.pills', pills(s.data.config.buildDirs))), editButton('buildDirs', tr('Carpetas de compilación'))),
     ),
     fieldError('buildDirs'),
-    label('Avisar como sin movimiento u olvidado'),
+    label(tr('Avisar como sin movimiento u olvidado')),
     group(
-      row(lines('Roadmap sin cambios'), stepper('staleDays', { label: 'Días sin cambios', say: (v) => plural(v, 'día', 'días') })),
-      row(lines('Sesión sin señales', 'Puede haber muerto'), stepper('silentMinutes', { label: 'Minutos sin señales', say: (v) => `${v} min` })),
+      row(lines(tr('Roadmap sin cambios')), stepper('staleDays', { label: tr('Días sin cambios'), say: (v) => plural(v, tr('día'), tr('días')) })),
+      row(lines(tr('Sesión sin señales'), tr('Puede haber muerto')), stepper('silentMinutes', { label: tr('Minutos sin señales'), say: (v) => `${v} min` })),
     ),
     fieldError('staleDays'),
     fieldError('silentMinutes'),
   ];
 }
 
-const BUILD = { general, proyectos, notificaciones, apariencia, integraciones, limpieza };
+// What each mode lets a run do, for someone who never read about permission modes.
+const MODES = {
+  acceptEdits: [tr('Editar archivos'), tr('Escribe y cambia archivos del proyecto. Otros comandos, sólo los que estén en la lista.')],
+  auto: [tr('Decidir solo'), tr('Claude decide qué es seguro correr y evita lo riesgoso.')],
+  dontAsk: [tr('Sólo lo permitido'), tr('Nada fuera de la lista y de lo que ya permitiste en Claude Code.')],
+};
+
+function autopilot() {
+  const { autopilot: now } = s.data.config;
+  const model = field('autopilot.model', () => el('input.text', {
+    type: 'text', 'aria-label': tr('Modelo'), spellcheck: 'false', autocomplete: 'off', placeholder: tr('El de tu Claude Code'), 'data-key': 'autopilot.model',
+    onchange: (event) => save({ 'autopilot.model': event.target.value.trim() }),
+  }));
+  if (document.activeElement !== model) model.value = now.model;
+  return [
+    group(row(lines('Autopilot', tr('Los roadmaps que lo tengan encendido avanzan solos, con Claude Code. Cada uno se enciende desde su página.')), toggle('autopilot.enabled', 'Autopilot'))),
+    label(tr('Qué puede hacer sin preguntarte')),
+    group(
+      Object.entries(MODES).map(([mode, [name, words]]) => el('label.srow.radio', el('div.sl', lines(name, words)),
+        el('input', { type: 'radio', name: 'permission-mode', checked: now.permissionMode === mode, 'data-key': `mode:${mode}`, onchange: () => save({ 'autopilot.permissionMode': mode }) }))),
+      row(s.open === 'autopilot.allowedTools' ? [el('div', tr('Comandos permitidos')), listEditor('autopilot.allowedTools', tr('Comandos permitidos, uno por línea'))]
+        : lines(tr('Comandos permitidos'), now.allowedTools.length ? el('span.pills', pills(now.allowedTools)) : tr('Ninguno de más. Uno por línea, como Bash(npm test *)')), editButton('autopilot.allowedTools', tr('Comandos permitidos'))),
+    ),
+    fieldError('autopilot.permissionMode'), fieldError('autopilot.allowedTools'),
+    label(tr('Límites')),
+    group(
+      row(lines(tr('Tareas a la vez'), tr('Una por roadmap')), stepper('autopilot.parallel', { label: tr('Tareas a la vez'), say: (v) => String(v) })),
+      row(lines(tr('Tiempo por tarea'), tr('Después se detiene y te avisa')), stepper('autopilot.maxMinutes', { label: tr('Minutos por tarea'), say: (v) => `${v} min` })),
+      row(lines(tr('Gasto por tarea'), tr('Para cuentas que pagan por uso')), stepper('autopilot.maxBudgetUsd', { label: tr('Gasto por tarea'), say: (v) => (v ? `US$ ${v}` : tr('Sin límite')) })),
+      row(lines(tr('Modelo'), el('div.under', model))),
+    ),
+    fieldError('autopilot.parallel'), fieldError('autopilot.maxMinutes'), fieldError('autopilot.maxBudgetUsd'), fieldError('autopilot.model'),
+  ];
+}
+
+let looking = false;
+async function lookForUpdate() {
+  if (looking) return;
+  looking = true;
+  delete s.errors.update;
+  changed();
+  try {
+    const found = await post('/api/update', { action: 'check' });
+    if (!found.available && !found.error) hooks.say(tr('Tenés la última versión.'));
+  } catch (error) {
+    s.errors.update = errorText(error);
+  }
+  looking = false;
+  await hooks.view()?.refresh();
+  changed();
+}
+
+function actualizacion() {
+  const view = hooks.view();
+  const update = view?.board?.update;
+  if (!update) return [el('p.muted', tr('Todavía no se sabe qué versión hay.'))];
+  const failed = update.last?.to === update.latest ? update.last?.error : null;
+  const said = update.updating ? tr('Actualizando. Se vuelve a abrir solo.') : update.available ? tr`Hay una versión nueva: ${update.latest}`
+    : update.checkedAt ? tr`Es la última. Lo miré ${ago(update.checkedAt)}.` : tr('Todavía no busqué versiones nuevas.');
+  return [
+    group(row(lines(`Flightdeck ${update.current}`, said), update.available
+      ? el('button.btn.w.primary', { type: 'button', disabled: update.updating, 'data-key': 'apply-update', onclick: () => applyUpdate(view) }, tr('Actualizar'))
+      : el('button.btn.w', { type: 'button', disabled: looking, 'data-key': 'check-update', onclick: lookForUpdate }, looking ? tr('Buscando…') : tr('Buscar')))),
+    failed || update.error ? el('p.ferr', { role: 'alert' }, failed ? tr`No se pudo actualizar: ${failed}` : tr('No se pudo preguntar si hay una versión nueva. ¿Hay internet?')) : null,
+    fieldError('update'),
+    group(
+      row(lines(tr('Avisarme cuando haya una versión nueva'), tr('Pregunta una vez por día a npm. No manda nada tuyo.')), toggle('updates.check', tr('Avisarme cuando haya una versión nueva'))),
+      update.byHand ? row(lines(tr('Actualizar a mano'), el('span.mono', update.byHand)), el('button.btn.w', { type: 'button', 'data-key': 'copy-update', onclick: () => copy(update.byHand) }, tr('Copiar'))) : null,
+    ),
+    fieldError('updates.check'),
+  ];
+}
+
+const BUILD = { general, proyectos, notificaciones, apariencia, autopilot, integraciones, limpieza, actualizacion };
 
 function copy(text) {
-  navigator.clipboard.writeText(text).then(() => hooks.say(`Copiado: ${text}`), () => hooks.say('No se pudo copiar'));
+  navigator.clipboard.writeText(text).then(() => hooks.say(tr`Copiado: ${text}`), () => hooks.say(tr('No se pudo copiar')));
 }
 
 async function restart() {
   try {
     await post('/api/daemon/restart', {});
-    hooks.say('Reiniciando el proceso de fondo');
+    hooks.say(tr('Reiniciando el proceso de fondo'));
   } catch (error) {
     s.errors.restart = errorText(error);
     changed();
@@ -464,23 +556,22 @@ async function restart() {
 
 export function settingsScreen(panel) {
   const pane = PANES.find(([id]) => id === panel) ?? PANES[0];
-  const nav = el('nav.side-nav', { 'aria-label': 'Ajustes' }, PANES.map(([id, name]) =>
+  const nav = el('nav.side-nav', { 'aria-label': tr('Ajustes') }, PANES.map(([id, name]) =>
     el('a', { href: `#/ajustes/${id}`, 'data-nav': '', 'data-key': `nav:${id}`, 'aria-current': id === pane[0] ? 'page' : null }, name)));
   let body;
   if (!s.data) {
-    body = s.loadError ? [el('p.muted', 'No se pudieron leer los ajustes. Se vuelve a intentar con el próximo cambio.')] : [];
+    body = s.loadError ? [el('p.muted', tr('No se pudieron leer los ajustes. Se vuelve a intentar con el próximo cambio.'))] : [];
   } else body = BUILD[pane[0]]();
   return {
-    title: `Ajustes · ${pane[1]}`,
-    back: { label: s.returnTo === '#/' || !s.returnTo ? 'Tablero' : 'Volver', href: s.returnTo || '#/' },
-    center: el('span.tb-title', pane[1]),
-    body: [el('div.settings', nav, el('section.pane', { 'aria-label': pane[1] }, body))],
+    title: tr`Ajustes · ${pane[1]}`,
+    back: { label: s.returnTo === '#/' || !s.returnTo ? tr('Inicio') : tr('Volver'), href: s.returnTo || '#/' },
+        body: [el('div.settings', nav, el('section.pane', { 'aria-label': pane[1] }, body))],
   };
 }
 
 // `events`: the page's event stream. `render`: re-renders the page; `repaint`: repaints the glass after a theme change.
-export function initSettings({ events, render, repaint, say = () => {} }) {
-  hooks = { render, repaint, say };
+export function initSettings({ events, render, repaint, say = () => {}, view = () => null }) {
+  hooks = { render, repaint, say, view };
   if (isSettings(location.hash)) s.returnTo = '#/';
   window.addEventListener('hashchange', (event) => {
     const from = new URL(event.oldURL).hash;

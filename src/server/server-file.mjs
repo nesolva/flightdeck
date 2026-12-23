@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { peek, put } from '../collect/cache.mjs';
 import { readJson } from '../hooks/session-files.mjs';
+import { replaceFile } from '../platform/files.mjs';
 
 export const serverFile = (home) => path.join(home, 'server.json');
 
@@ -25,7 +26,7 @@ function writePrivate(home, file, value) {
     fs.writeFileSync(temp, `${JSON.stringify(value)}\n`, { flag: 'wx', mode: 0o600 });
     // The umask may have taken bits away from the owner too.
     fs.chmodSync(temp, 0o600);
-    fs.renameSync(temp, file);
+    replaceFile(temp, file);
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;

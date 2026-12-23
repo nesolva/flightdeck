@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { run } from '../collect/run.mjs';
 import { APP_FOLDERS, APP_NAME, BUNDLE_ID, bundleId } from '../daemon/app.mjs';
 import {
-  leavesNothing, planInstall, quietTools, quietWarning, recordInstall, scriptPath, writeSettings,
+  leavesNothing, planInstall, quietTools, quietWarning, recordInstall, inWorktree, writeSettings,
 } from '../hooks/install.mjs';
+import { planSkills, writeSkill } from '../hooks/skill.mjs';
 import { expandHome, homeDir } from '../index/config.mjs';
 import { lineDiff } from './_diff.mjs';
 import { CliError } from './_output.mjs';
@@ -184,14 +185,16 @@ const verb = ({ changed }, { remove, dryRun }) => {
 
 // The command. `source` is the bundle to install, `folders` where, and `running(app)` whether that copy is open.
 export async function install(ctx, {
-  source = SHIPPED_APP, folders = applicationFolders(ctx.env), running = isRunning,
+  source = SHIPPED_APP, folders = applicationFolders(ctx.env), running = isRunning, platform = process.platform,
 } = {}) {
   const dryRun = Boolean(ctx.values['dry-run']);
   const remove = Boolean(ctx.values.remove);
   const home = homeDir(ctx.env);
   let plans;
+  let skills;
   try {
     plans = planInstall(ctx.env, { remove });
+    skills = planSkills(ctx.env, home, { remove });
   } catch (error) {
     throw new CliError(error.message);
   }
@@ -214,12 +217,27 @@ export async function install(ctx, {
   if (!dryRun) {
     recordInstall(home, plans, { remove, now: Date.now() });
     if (!remove) {
-      if (scriptPath().includes('/.claude/worktrees/')) {
+      if (inWorktree()) {
         ctx.warn('the hooks point into a git worktree and stop working when it is removed: install from a lasting checkout');
       }
       quietTools(home, Date.now()).forEach((quiet) => ctx.warn(quietWarning(quiet)));
     }
   }
+  for (const skill of skills) {
+    const backup = !dryRun && skill.changed ? writeSkill(home, skill) : null;
+    if (ctx.values.json) {
+      ctx.json({ type: 'install', tool: `${skill.tool}-skill`, file: skill.file, changed: skill.changed, backup, dryRun, remove });
+      continue;
+    }
+    const done = remove ? ['would remove', 'removed'] : skill.before === null ? ['would install', 'installed'] : ['would update', 'updated'];
+    const same = !remove ? 'already installed' : skill.edited ? 'yours, left alone' : 'nothing to remove';
+    ctx.print(`${skill.tool} skill: ${skill.changed ? done[dryRun ? 0 : 1] : same} · ${skill.file}${backup ? ` (backup ${backup})` : ''}`);
+  }
+  if (!remove && !dryRun && !ctx.values.json && plans.some((plan) => plan.tool === 'codex' && plan.changed)) {
+    ctx.print('codex: open it once and trust the new hooks when it asks (or with /hooks): until then it does not run them');
+  }
+  // Elsewhere the board opens in the browser.
+  if (platform !== 'darwin') return 0;
   // After the hooks, which an app that cannot be installed must not hold back.
   const lines = remove
     ? await removeApp({ folders, dryRun, running })
@@ -233,18 +251,21 @@ export async function install(ctx, {
 }
 
 export default {
-  summary: 'add the session hooks to Claude Code and Cursor, and install the Flightdeck app',
+  summary: 'add the session hooks and the skill to Claude Code, Codex and Cursor, and the app on macOS',
   usage: 'fdeck install [--dry-run] [--remove] [--json]',
   details: [
-    'Merges into ~/.claude/settings.json and ~/.cursor/hooks.json (or FLIGHTDECK_CLAUDE_SETTINGS and',
-    'FLIGHTDECK_CURSOR_HOOKS). Your own hooks are kept as they are. The first change of a file saves',
-    '<file>.flightdeck-bak. A second run changes nothing.',
-    'Copies Flightdeck.app to /Applications when it can be written, else to ~/Applications. It replaces, and',
+    'Merges into ~/.claude/settings.json, ~/.codex/hooks.json (when ~/.codex is there) and ~/.cursor/hooks.json, or',
+    'FLIGHTDECK_CLAUDE_SETTINGS, FLIGHTDECK_CODEX_HOOKS and FLIGHTDECK_CURSOR_HOOKS. CLAUDE_CONFIG_DIR and CODEX_HOME',
+    'are followed. Your own hooks are kept as they are. The first change of a file saves <file>.flightdeck-bak. A second',
+    'run changes nothing. Codex runs a new hook only after you trust it there.',
+    'Writes the flightdeck skill to skills/flightdeck/SKILL.md beside the settings of Claude Code and Codex, so that',
+    '"use flightdeck to keep me in the loop" is enough. A copy you changed is backed up before it is replaced.',
+    'macOS: copies Flightdeck.app to /Applications when it can be written, else to ~/Applications. It replaces, and',
     '--remove deletes, only an app with Flightdeck\'s own bundle id. FLIGHTDECK_APPLICATIONS is one folder used',
     'in place of both. Run it again after an upgrade.',
     '--dry-run  show what would change and write nothing',
     '--remove   take Flightdeck\'s hooks and app out, and delete a file that only the install had created',
-    '--json fields: type, tool ("claude", "cursor" or "app"), file, changed, backup, dryRun, remove',
+    '--json fields: type, tool ("claude", "codex", "cursor", "claude-skill", "codex-skill" or "app"), file, changed, backup, dryRun, remove',
   ],
   options: { 'dry-run': { type: 'boolean' }, remove: { type: 'boolean' } },
   run: (ctx) => install(ctx),

@@ -17,6 +17,17 @@ const taskRow = (task) => ({
   conflict: conflictOf(task),
 });
 
+// What only a roadmap made in Flightdeck knows of its tasks.
+const ownRow = (task) => ({
+  question: task.question,
+  answer: task.answer,
+  session: task.claim ? { tool: task.claim.tool, id: task.claim.sessionId } : null,
+  startedAt: task.startedAt ? new Date(task.startedAt).toISOString() : null,
+  finishedAt: task.finishedAt ? new Date(task.finishedAt).toISOString() : null,
+});
+
+const resultLine = (each) => `  ${each.id}  ${each.kind}  ${each.name}${each.versions > 1 ? ` (${each.versions} versions)` : ''}${each.url ? `  ${each.url}` : ''}`;
+
 const statusText = (task, all) => {
   if (task.status !== 'other') return task.status;
   return all ? task.raw_status : truncate(task.raw_status, 20);
@@ -68,8 +79,12 @@ export default {
       where.filter(Boolean).join(' · '),
       task.prs.length ? `PR ${task.prs.map((pr) => pr.url ?? pr.label).join(' ')}` : '',
       task.note ? `note: ${text(task.note, 160)}` : '',
+      task.question ? `${task.status === 'blocked' ? 'blocked' : 'asked'}: ${text(task.question, 300)}` : '',
+      task.answer ? `the user answered: ${text(task.answer, 300)}` : '',
     ].filter(Boolean);
-    return { lines, data: { type: 'task', ref: roadmap.ref, state: roadmap.state, ...taskRow(task) } };
+    const results = (roadmap.results ?? []).filter((each) => each.tid === task.tid);
+    if (results.length) lines.push('results:', ...capped(results.map(resultLine), { all, more: `fdeck result list ${roadmap.ref}:${task.tid} --all`, limit: 4 }));
+    return { lines, data: { type: 'task', ref: roadmap.ref, state: roadmap.state, ...taskRow(task), ...(roadmap.own ? ownRow(task) : {}), results } };
   },
 
   roadmap({ roadmap, sessions = [], all, more }) {
@@ -89,13 +104,15 @@ export default {
       const questions = roadmap.questions.map((q) => `  - ${all ? q : truncate(q, 100)}`);
       lines.push(...capped(questions, { all, more, limit: 4 }));
     }
+    const results = roadmap.results ?? [];
+    if (results.length) lines.push(`results: ${results.length} · fdeck result list ${roadmap.ref}`);
     const { questions, ...summary } = roadmapObject(roadmap);
     return {
       lines,
       // The rows the text lists, for the old-index warning.
       shown: list.shown,
-      data: { ...summary, dropped: roadmap.dropped, next, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions },
-      rows: roadmap.tasks.map((task) => ({ type: 'task-row', ref: roadmap.ref, ...taskRow(task) })),
+      data: { ...summary, dropped: roadmap.dropped, next, goal: roadmap.goal, plan: roadmap.plan, releases: roadmap.releases, questions: roadmap.questions, results, ...(roadmap.own ? { autopilot: roadmap.autopilot, branch: roadmap.branch, worktree: roadmap.worktree } : {}) },
+      rows: roadmap.tasks.map((task) => ({ type: 'task-row', ref: roadmap.ref, ...taskRow(task), ...(roadmap.own ? ownRow(task) : {}) })),
     };
   },
 };

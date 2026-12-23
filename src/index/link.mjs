@@ -30,9 +30,22 @@ export function openPull(link, session, pulls) {
   return pulls.find((p) => p.headRefName === session.branch) ?? null;
 }
 
-// `session`: { identity, title, branch, mainCheckout }. `pulls`: open pull requests of that repo, as the gh cache
+// The task of an own roadmap this session said it is on (`fdeck task start`): no guess. The one in progress first, then
+// the one it touched last, which it may well have finished.
+function claimed({ tool, sessionId }, roadmaps) {
+  if (!sessionId) return null;
+  const mine = roadmaps.filter((roadmap) => roadmap.own && !roadmap.replaced).flatMap((roadmap) => roadmap.tasks
+    .filter((task) => task.claim?.sessionId === sessionId && task.claim.tool === tool).map((task) => ({ roadmap, task })));
+  const open = ({ task }) => (task.status === 'in progress' ? 2 : NOT_OPEN.has(task.status) ? 0 : 1);
+  const [found] = mine.sort((a, b) => open(b) - open(a) || b.task.touched - a.task.touched);
+  return found ? { ...found, via: 'claim', probably: false } : null;
+}
+
+// `session`: { identity, title, branch, mainCheckout, tool, sessionId }. `pulls`: open pull requests of that repo, as the gh cache
 // holds them.
 export function linkSession(session, roadmaps, { pulls = [] } = {}) {
+  const own = claimed(session, roadmaps);
+  if (own) return own;
   if (!session.identity) return null;
   const live = roadmaps.filter((r) => r.identity === session.identity && !r.error && !r.replaced && r.state !== 'done');
   const tasks = live.flatMap((roadmap) => roadmap.tasks.map((task) => ({ roadmap, task })));
@@ -61,5 +74,6 @@ export function linkSession(session, roadmaps, { pulls = [] } = {}) {
   if (busy.length !== 1) return null;
   // With several tasks in progress there is no telling which one this is, so it stays loose.
   const running = busy[0].tasks.filter((t) => t.status === 'in progress');
-  return running.length === 1 ? { roadmap: busy[0], task: running[0], via: 'checkout', probably: true } : null;
+  // A task some other session claimed is that one's.
+  return running.length === 1 && !running[0].claim ? { roadmap: busy[0], task: running[0], via: 'checkout', probably: true } : null;
 }

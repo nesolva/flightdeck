@@ -21,7 +21,8 @@ const COMMON = {
   root: { type: 'string', multiple: true },
 };
 
-export async function main(argv, { env = process.env, cwd = process.cwd(), stdout = process.stdout, stderr = process.stderr } = {}) {
+export async function main(argv, { env = process.env, cwd = process.cwd(), stdin, stdout = process.stdout, stderr = process.stderr } = {}) {
+  const opened = [];
   try {
     const wantsHelp = argv.includes('--help') || argv.includes('-h');
     const rest = argv.filter((arg) => arg !== '--help' && arg !== '-h');
@@ -44,6 +45,9 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdou
     return await command.run({
       env,
       cwd,
+      stdin,
+      // Closes an index when the command ends: `fdeck mcp` runs many in one process, and Windows deletes no open file.
+      closeAfter: (db) => opened.push(db),
       values,
       positionals,
       // The command as typed, so "see more" hints can repeat it.
@@ -56,5 +60,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdou
     stderr.write(`fdeck: ${clean(error.message)}\n`);
     if (String(error.code).startsWith('ERR_PARSE_ARGS')) return 2;
     return error.exitCode ?? 1;
+  } finally {
+    opened.forEach((db) => db.close());
   }
 }

@@ -21,10 +21,10 @@ test.afterAll(async () => {
 });
 
 const config = () => JSON.parse(fs.readFileSync(path.join(board.home, 'config.json'), 'utf8'));
-const PANES = ['General', 'Proyectos', 'Notificaciones', 'Apariencia', 'Integraciones', 'Limpieza'];
+const PANES = ['General', 'Proyectos', 'Notificaciones', 'Apariencia', 'Autopilot', 'Integraciones', 'Limpieza', 'Actualización'];
 
 test('⌘, opens Ajustes, the side nav reaches every pane by click and by keyboard, Esc goes back', async ({ page }) => {
-  await page.goto(board.url);
+  await page.goto(`${board.url}#/v/roadmaps`);
   await page.locator('a.card', { hasText: 'Checkout v2' }).click();
   await expect(page).toHaveURL(/#\/r\//);
   const roadmap = page.url();
@@ -53,7 +53,7 @@ test('Tarjetas on moves the board cards without a reload and is saved to config.
   await cards.click();
   await expect(cards).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => config().appearance?.animateCards).toBe(true);
-  await page.keyboard.press('Escape');
+  await page.goto(`${board.url}#/v/roadmaps`);
   const blob = page.locator('a.card.anim .drift .blob').first();
   await expect(blob).toBeVisible();
   const before = await blob.getAttribute('style');
@@ -65,7 +65,7 @@ test('Tarjetas on moves the board cards without a reload and is saved to config.
 
 test('Tema Oscuro reaches a second open page through the event stream', async ({ page, context }) => {
   const other = await context.newPage();
-  await other.goto(board.url);
+  await other.goto(`${board.url}#/v/roadmaps`);
   await expect(other.locator('a.card').first()).toBeVisible();
   await page.goto(`${board.url}#/ajustes/apariencia`);
   await page.getByRole('group', { name: 'Tema' }).getByRole('button', { name: 'Oscuro' }).click();
@@ -94,7 +94,7 @@ test('Agrupar on a prefix suggestion confirms the project and the board groups i
   await expect.poll(() => config().projects?.globex).toEqual(['globex-*']);
   await expect(page.locator('.srow', { hasText: 'globex-* · confirmado' })).toContainText('2 repos');
   await expect(suggestion).toHaveCount(0);
-  await page.goto(board.url);
+  await page.goto(`${board.url}#/v/roadmaps`);
   await expect(page.locator('a.card', { hasText: 'Globex launch' }).locator('.proj')).toHaveText('globex · globex-ios');
 });
 

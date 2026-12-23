@@ -5,6 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
+import { openCommand } from '../src/platform/open.mjs';
 import { main } from '../src/cli/_main.mjs';
 import { createDaemon } from '../src/daemon/daemon.mjs';
 import { shipLink } from '../src/server/ship.mjs';
@@ -82,7 +83,7 @@ const parts = ([program, args]) => {
   return { program, scheme: url.protocol, q: url.searchParams.get('q'), folder: url.searchParams.get('folder'), keys: [...url.searchParams.keys()], raw: args[0] };
 };
 
-test('ship: the runner gets /usr/bin/open and one link whose command and folder come from the index, a path with a space and an & whole', async () => {
+test('ship: the runner gets the system\'s opener and one link whose command and folder come from the index, a path with a space and an & whole', async () => {
   const ws = await serving();
   const id = await ws.id();
   assert.deepEqual((await ws.card()).next, { step: 'dispatch', tasks: ['T-01'], why: null });
@@ -90,7 +91,7 @@ test('ship: the runner gets /usr/bin/open and one link whose command and folder 
   assert.deepEqual([answer.status, answer.json], [200, { ok: true, step: 'dispatch' }]);
   assert.equal(ws.calls.length, 1);
   const got = parts(ws.calls[0]);
-  assert.deepEqual([got.program, got.scheme, got.keys], ['/usr/bin/open', 'claude:', ['q', 'folder']]);
+  assert.deepEqual([got.program, got.scheme, got.keys], [openCommand('x')[0], 'claude:', ['q', 'folder']]);
   assert.equal(got.q, `/gutix:ship dispatch ${ws.roadmapFile}`);
   assert.ok(got.q.includes('docs/plan & notes/ROADMAP.md'));
   assert.equal(got.folder, ws.checkout);

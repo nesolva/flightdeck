@@ -1,6 +1,7 @@
 // The repo screen's branches and worktrees: each with its task, live session, pull request and disk. Git is asked
 // through `readRepos` (argument arrays, the indexed path only); disk sizes come from `fdeck disk`'s cache and are
 // never measured here, since a measure can take seconds.
+import path from 'node:path';
 import { peek } from '../collect/cache.mjs';
 import { forgottenBranches, readRepos } from '../collect/git.mjs';
 import { repoRows } from '../collect/signals.mjs';
@@ -41,7 +42,7 @@ export async function repoView(name, { db, config, env, now, signals }) {
     return {
       branch,
       main: Boolean(worktree?.main),
-      worktree: worktree && !worktree.main ? worktree.path.split('/').pop() : null,
+      worktree: worktree && !worktree.main ? path.basename(worktree.path) : null,
       task: task ? { id: task.id, tid: task.tid, title: task.title } : null,
       session: session ? publicSession(session) : null,
       pr: (({ number, state, url } = {}) => (number ? { number, state, url } : null))(pulls.find((p) => p.headRefName === branch)),

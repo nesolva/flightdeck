@@ -38,15 +38,17 @@ function duration(each) {
 
 export default {
   async task(ctx) {
-    const { db, config, env, task, localci } = ctx;
+    const { db, config, env, roadmap, task, localci } = ctx;
+    // A task made in Flightdeck may be about anything: that it has no pull request or test run says nothing.
+    const quiet = roadmap.own;
     const lines = task.pulls.map(pullLine);
-    if (!lines.length) lines.push(task.prKnown ? 'PR none found' : 'PR unknown');
+    if (!lines.length && !quiet) lines.push(task.prKnown ? 'PR none found' : 'PR unknown');
     lines.push(...task.stalePulls.map(pullLine));
     const data = { pulls: task.pulls.map(published), stalePulls: task.stalePulls.map(published) };
-    if (!localci.runs) return { lines: [...lines, 'localci unknown'], data: { ...data, localci: 'unknown' } };
+    if (!localci.runs) return { lines: quiet ? lines : [...lines, 'localci unknown'], data: { ...data, localci: 'unknown' } };
 
     const [found] = await taskRuns(ctx);
-    if (!found) return { lines: [...lines, 'localci: no run for its branch'], data: { ...data, localci: null } };
+    if (!found) return { lines: quiet ? lines : [...lines, 'localci: no run for its branch'], data: { ...data, localci: null } };
     const scope = runScope(found);
     const failed = found.state === 'failed';
     const failure = failed ? await firstFailure(db, config, found.id, { env }) : null;

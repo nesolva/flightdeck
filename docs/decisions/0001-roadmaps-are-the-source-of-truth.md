@@ -2,6 +2,7 @@
 
 - Date: 2026-11-28
 - Status: accepted
+- Amended: 2026-12-23: Flightdeck also has roadmaps of its own, which live in its data folder ([0010](0010-flightdeck-has-roadmaps-of-its-own.md)). Files are still never written.
 - Applies to: flightdeck
 
 ## Context

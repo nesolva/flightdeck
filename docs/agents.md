@@ -6,16 +6,24 @@ every roadmap.
 
 ## Install the skill
 
-The skill is one file, [`skill/SKILL.md`](../skill/SKILL.md). It ships in the npm package. For Claude Code:
+`fdeck setup` (or `fdeck install`) puts the [skill](skill.md) where Claude Code and Codex look for it. Asked to install
+Flightdeck for someone? Follow [Install it for someone](install-for-agents.md).
+
+## Keeping the user in the loop
 
 ```bash
-mkdir -p ~/.claude/skills/flightdeck && cp "$(npm root -g)/@nesolva/flightdeck/skill/SKILL.md" ~/.claude/skills/flightdeck/
+fdeck plan new "Online shop" --task "Catalog" --task "Checkout"   # or --from - with JSON
+fdeck plan next --claim                                           # take a task
+fdeck task note T-01 "Loading the photos"                         # the line the user sees
+fdeck result add T-01 out/front.png --name "Front view"           # something to look at
+fdeck task ask T-01 "Prices with tax?"                            # only the user can say
+fdeck task done T-01 "12 products, checked on a phone"
 ```
 
-Any agent that reads Markdown instructions can use it: copy the file where your agent looks for them. Copy it again
-after upgrading Flightdeck.
+[Roadmaps and tasks](roadmaps.md) explains them, and [the skill](../skill/SKILL.md) says when to use each. Claude Code and
+Codex set a variable with the session's id for the commands they run, so the board links the task to the session surely.
 
-## The loop
+## Finding what waits
 
 **Ask what is waiting, open one item, act in the repo.**
 
@@ -60,6 +68,11 @@ acme-docs/plan:T-02  todo  Search box
 
 | Command | Use |
 |---|---|
+| `fdeck plan new\|next\|list\|log\|edit` | make a roadmap in Flightdeck, take its next task, see what happened |
+| `fdeck task start\|note\|ask\|block\|done\|check\|add\|edit` | keep a task true while you work |
+| `fdeck result add\|list` | show what the task makes |
+| `fdeck page`, `fdeck plugin` | shape the app, when asked |
+| `fdeck setup`, `fdeck doctor`, `fdeck update` | install, find what is wrong, update: when asked |
 | `fdeck` | what needs you, then the roadmaps in flight |
 | `fdeck waiting [--focus]` | only what is waiting on you |
 | `fdeck waiting --questions` | the open questions of unfinished roadmaps, apart from what is waiting |
@@ -78,12 +91,16 @@ acme-docs/plan:T-02  todo  Search box
 | `fdeck project list\|set\|rm` | list, set or remove projects; `set` and `rm` only when asked |
 | `fdeck config get\|set` | read or change one setting; `set` only when asked |
 
-`fdeck help` lists every command. The app's agent, project, repo and status filters have no command-line flags in this version:
+[Command line](cli.md) has every command. The app's agent, project, repo and status filters have no command-line flags in this version:
 filter the `--json` output instead.
 
 ## Roadmaps
 
-A roadmap is any Markdown file with a `## Phases and tasks` heading outside code blocks and HTML comments, wherever it
+There are Flightdeck's own, made with `fdeck plan`, and files. `fdeck roadmaps`, `fdeck show` and `fdeck waiting` give both;
+`source` in `--json` says which. An own one counts `done` tasks where a file counts `merged` ones. What follows is about
+files.
+
+A roadmap file is any Markdown file with a `## Phases and tasks` heading outside code blocks and HTML comments, wherever it
 is under `roots` (minus `exclude`) and whatever its name. Each file is its own roadmap, also when several share a
 folder. The name after the slash in `<repo>/<name>` is the folder's name for a `ROADMAP.md`, else the file name in
 lower case without `.md`. A file with the heading and no task table that can be read is `unparsed`, not skipped.
@@ -134,9 +151,9 @@ it, put it in a code block.
 - The `N/M merged` count in `fdeck roadmaps` and `fdeck show` counts `merged` rows only, so a `done` roadmap can read
   `0/2 merged`. Go by the state.
 
-The app names the states differently, in Spanish: `stuck` is **Sin movimiento** (search `estado:sin-movimiento`),
-never-started and other `idle` roadmaps are under **Sin empezar**, and `done` and `replaced` are under **Terminados**.
-A gate wait reads **Paso tuyo**.
+The app names the states differently: `stuck` is **Not moving** (search `status:not-moving`),
+never-started and other `idle` roadmaps are under **Not started**, and `done` and `replaced` are under **Finished**.
+A gate wait reads **Your step**.
 
 ## One roadmap with `fdeck show`
 
@@ -298,7 +315,7 @@ what it says until someone edits it; what a `"merged"` row does to the roadmap's
 ## Projects and settings
 
 A project is a named set of repos. `fdeck project` and `fdeck config` read and write `config.json`, with the checks and
-the atomic write of the app's **Ajustes**.
+the atomic write of the app's **Settings**.
 
 - `fdeck project list` prints the projects in `config.json` (not the ones the app detects on its own): name, globs and
   the indexed repos they match. 10 lines, `--all` for the rest.
@@ -447,7 +464,10 @@ the first one, and its `--json` roadmap object has `dropped: { reason, at }`, or
 
 ## What the agent may do on its own
 
-The skill lets the agent run the commands that only report, `fdeck project list` and `fdeck config get` among them. It
+When the user asked to be kept in the loop, or the work belongs to a Flightdeck roadmap, the agent makes roadmaps and keeps
+their tasks and results up to date on its own. **It never turns on [autopilot](autopilot.md) on its own.**
+
+The skill also lets the agent run the commands that only report, `fdeck project list` and `fdeck config get` among them. It
 snoozes, pins, installs or opens the app only when asked (`fdeck drop` is for when the user says a roadmap is abandoned), and the same goes for `fdeck project set`, `fdeck project rm`
 and `fdeck config set`: a `fdeck reindex` suggestion is yours to accept. Before `fdeck close` without `--dry-run`, or
 `fdeck close --merged --yes`, it shows you the full list and waits for your yes, because the command itself does not

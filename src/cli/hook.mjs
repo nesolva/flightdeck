@@ -3,7 +3,7 @@ import { runHook } from '../hooks/run.mjs';
 
 export default {
   summary: 'record a session event (run by the hooks `fdeck install` adds)',
-  usage: 'fdeck hook <claude|cursor> <event>',
+  usage: 'fdeck hook <claude|codex|cursor> <event>',
   details: [
     'Reads the hook payload on stdin and writes sessions/<tool>-<id>.json in the data dir.',
     'Prints nothing and always exits 0. Errors go to flightdeck.log, without payload text.',

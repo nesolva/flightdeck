@@ -3,8 +3,9 @@
 // Everything in a question (title, options, descriptions, previews) comes from an agent: it is only ever set as text.
 import { el, loadingWave, postJson, theme } from './dom.js';
 import { glass } from './glass.js';
+import { tr } from './words.js';
 
-const OTHER = 'Otra respuesta';
+const OTHER = tr('Otra respuesta');
 const OTHER_MAX = 500; // characters; the server takes 2 KB
 
 let open = null;
@@ -58,7 +59,7 @@ function questionBlock(question, at) {
   });
   return el('fieldset.q', { 'data-multiple': multiple ? '1' : '0' },
     el('legend', question.question, question.header ? el('span.qtag', question.header) : null),
-    multiple ? el('p.qhint', 'Podés elegir más de una.') : null,
+    multiple ? el('p.qhint', tr('Podés elegir más de una.')) : null,
     question.options.map((option, index) => optionRow(option, index, name, multiple)),
     el('div.opt.other', other, text));
 }
@@ -73,7 +74,7 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
   const returnTo = document.activeElement;
   const scrim = el('div.scrim2', { onclick: () => dismissAnswer() });
   const band = glass(el('div.dband.glass', { 'data-group': group ?? '', 'data-seed': seed ?? '' },
-    where ? el('div.muted', where) : null, el('h2.dt', { id: 'answer-title' }, 'Claude te preguntó')));
+    where ? el('div.muted', where) : null, el('h2.dt', { id: 'answer-title' }, tr('Claude te preguntó'))));
   const body = el('div.dbody.answer');
   const dialog = el('div.dlg.wide', { role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'answer-title', tabindex: '-1' }, band, body);
   document.body.append(scrim, dialog);
@@ -115,7 +116,7 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
   });
 
   const close = (label) => el('button.textbtn', { type: 'button', onclick: () => dismissAnswer() }, label);
-  const doneButton = () => el('button.btn.primary.full', { type: 'button', onclick: () => dismissAnswer() }, 'Listo');
+  const doneButton = () => el('button.btn.primary.full', { type: 'button', onclick: () => dismissAnswer() }, tr('Listo'));
 
   function showState(title, note, { alert = false, actions = [doneButton()] } = {}) {
     form = send = null;
@@ -124,29 +125,29 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
   }
 
   function showGone() {
-    say?.('Esa pregunta ya no está');
-    showState('Esta pregunta ya no está', 'Se contestó en Claude o la sesión terminó. No se envió nada.');
+    say?.(tr('Esa pregunta ya no está'));
+    showState(tr('Esta pregunta ya no está'), tr('Se contestó en Claude o la sesión terminó. No se envió nada.'));
   }
 
   function showSent() {
-    say?.('Respuesta enviada');
+    say?.(tr('Respuesta enviada'));
     // Handed to the session, not read by it: nothing here says Claude took it.
-    showState('Respuesta enviada', 'Flightdeck se la pasó a la sesión. Si la contestaste en Claude antes, vale la primera.');
+    showState(tr('Respuesta enviada'), tr('Flightdeck se la pasó a la sesión. Si la contestaste en Claude antes, vale la primera.'));
   }
 
   function showError(note) {
-    const retry = el('button.btn.primary.full', { type: 'button', onclick: load }, 'Probar de nuevo');
-    showState('No se pudo leer la pregunta', note, { alert: true, actions: [retry, el('div.dfoot', close('Cerrar'))] });
+    const retry = el('button.btn.primary.full', { type: 'button', onclick: load }, tr('Probar de nuevo'));
+    showState(tr('No se pudo leer la pregunta'), note, { alert: true, actions: [retry, el('div.dfoot', close(tr('Cerrar')))] });
   }
 
-  const sendLabel = (busy) => (busy ? [el('fd-flap', { mode: 'loop', size: 14, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }), 'Enviando'] : 'Enviar');
+  const sendLabel = (busy) => (busy ? [el('fd-flap', { mode: 'loop', size: 14, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }), tr('Enviando')] : tr('Enviar'));
 
   function showForm(questions) {
     const note = el('p.anote.fail', { role: 'alert' });
-    send = el('button.btn.primary.opens.sendbtn', { type: 'submit', disabled: true }, 'Enviar');
+    send = el('button.btn.primary.opens.sendbtn', { type: 'submit', disabled: true }, tr('Enviar'));
     // The note lives in the footer, which stays in view however long the questions are.
     form = el('form', { novalidate: true }, ...questions.map(questionBlock),
-      el('div.afoot', note, close('Cerrar sin enviar'), send));
+      el('div.afoot', note, close(tr('Cerrar sin enviar')), send));
     const refresh = () => {
       if (open.busy) return;
       send.disabled = collect(form) === null;
@@ -172,12 +173,12 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
         open.busy = false;
         if (error.status === 404) return showGone();
         send.removeAttribute('aria-disabled');
-        send.replaceChildren('Enviar');
+        send.replaceChildren(tr('Enviar'));
         send.disabled = collect(form) === null;
         // What was picked stays where it is: nothing but the button changes.
         note.textContent = error.status === 400
-          ? 'Flightdeck no aceptó esa respuesta. Revisala y probá de nuevo.'
-          : 'No se pudo enviar. Lo que elegiste sigue acá: probá de nuevo.';
+          ? tr('Flightdeck no aceptó esa respuesta. Revisala y probá de nuevo.')
+          : tr('No se pudo enviar. Lo que elegiste sigue acá: probá de nuevo.');
         send.focus({ preventScroll: true });
       }
     });
@@ -186,7 +187,7 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
   }
 
   async function load() {
-    body.replaceChildren(loadingWave('Leyendo la pregunta'));
+    body.replaceChildren(loadingWave(tr('Leyendo la pregunta')));
     dialog.focus({ preventScroll: true });
     try {
       const answer = await postJson('/api/question', { id: session });
@@ -196,7 +197,7 @@ export function openAnswer({ session, where, group, seed, returnKeys = [], say }
     } catch (error) {
       if (!open) return;
       if (error.status === 404) return showGone();
-      showError('No se pudo hablar con Flightdeck. Probá de nuevo en un momento.');
+      showError(tr('No se pudo hablar con Flightdeck. Probá de nuevo en un momento.'));
     }
   }
 
@@ -264,7 +265,7 @@ export async function peekAnswer(session, button) {
   if (!known || Date.now() - known.at > PEEK_MS) {
     try {
       const { questions } = await postJson('/api/question', { id: session });
-      known = { at: Date.now(), text: questions.length > 1 ? `${questions[0].question} (y ${questions.length - 1} más)` : questions[0].question };
+      known = { at: Date.now(), text: questions.length > 1 ? tr`${questions[0].question} (y ${questions.length - 1} más)` : questions[0].question };
       seen.set(session, known);
     } catch {
       return;

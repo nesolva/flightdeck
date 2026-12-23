@@ -6,10 +6,11 @@ export const TOKEN_HEADER = 'x-flightdeck-token';
 const SAFE_METHODS = new Set(['GET', 'HEAD']);
 
 // Sent on every answer, refusals included. Never a CORS header. No framing: clicks inside a framed app would carry
-// the right Origin and token. Inline styles are allowed (the flap element needs them); scripts only from here.
+// the right Origin and token. The frames inside the app are its plugins and its page results (files.mjs), which keep
+// `frame-src 'self'`: a frame cannot take itself, and what it knows, to another address. Inline styles are allowed (the flap element needs them); scripts only from here.
 export const SECURITY_HEADERS = {
   'Content-Security-Policy':
-    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; " +
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; media-src 'self'; connect-src 'self'; frame-src 'self'; " +
     "manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
@@ -36,7 +37,7 @@ export function refusal({ method, url, headers }, { port, token }) {
   if (!url.startsWith('/') || url.startsWith('//')) return 'target';
   // Defence in depth for the read API: browsers say when another site (another localhost port too) is asking.
   const site = headers['sec-fetch-site'];
-  if (url.startsWith('/api/') && site !== undefined && site !== 'same-origin' && site !== 'none') return 'site';
+  if (/^\/(?:api|files|frame)\//.test(url) && site !== undefined && site !== 'same-origin' && site !== 'none') return 'site';
   // Everything but a read changes something, OPTIONS and unknown methods included.
   if (SAFE_METHODS.has(method)) return null;
   if (headers.origin !== `http://${host}`) return 'origin';

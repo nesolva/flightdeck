@@ -196,7 +196,7 @@ class FdFlap extends HTMLElement {
       this._flap.setAttribute('aria-hidden', 'true');
     } else {
       this._flap.setAttribute('role', 'img');
-      this._flap.setAttribute('aria-label', label || (this.mode === 'loop' ? 'Cargando' : 'Flightdeck'));
+      this._flap.setAttribute('aria-label', label || (this.mode === 'loop' ? (document.documentElement.lang === 'en' ? 'Loading' : 'Cargando') : 'Flightdeck'));
       this._flap.removeAttribute('aria-hidden');
     }
   }

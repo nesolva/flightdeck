@@ -91,7 +91,7 @@ function itemText(item) {
     const what = item.id ? `PR #${item.pr}` : `release PR #${item.pr}`;
     return `${head}  ${what}: ${truncate(item.checks.join(', '), 60)}`;
   }
-  return `${head}  ${truncate(item.title, 70)}`;
+  return `${head}  ${truncate(item.question ? `${item.title}: ${item.question}` : item.title, item.question ? 110 : 70)}`;
 }
 
 // The list as text: a nested child is indented under its parent's line, one step per level.

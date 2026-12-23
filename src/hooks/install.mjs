@@ -5,12 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { claudeDir, codexDir } from '../index/activity.mjs';
 import { expandHome } from '../index/config.mjs';
 import { CLAUDE_MATCHER } from './events.mjs';
 import { readJson, readSessionFiles, writeJson } from './session-files.mjs';
+import { replaceFile } from '../platform/files.mjs';
 
 const HOOKS = {
   claude: ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'PostToolUse', 'Stop', 'StopFailure', 'SessionEnd'],
+  codex: ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'Stop', 'Interrupt', 'SessionEnd'],
   cursor: ['beforeSubmitPrompt', 'stop', 'sessionEnd'],
 };
 // The only tool hook, limited to tools that run about once a turn.
@@ -23,8 +26,14 @@ const QUIET_MS = 10 * 60 * 1000;
 
 // How an entry of ours is recognised, whatever node or install path it was written with: the state hooks, which are
 // silent, and the ask hook, whose output must reach Claude.
-const OURS = /^'.*\/bin\/deck\.mjs' hook (claude|cursor) [A-Za-z]+ (>\/dev\/null 2>&1|2>\/dev\/null) \|\| true$/;
-const isOurs = (entry) => typeof entry?.command === 'string' && OURS.test(entry.command);
+const OURS = /^'.*\/bin\/deck\.mjs' hook (claude|codex|cursor) [A-Za-z]+ (>\/dev\/null 2>&1|2>\/dev\/null) \|\| true$/;
+// On Windows: a script and its arguments with no shell (Claude Code), or words any shell there reads alike.
+const OURS_WINDOWS = /^node "[^"]*[\\/]bin[\\/]deck\.mjs" hook (claude|codex|cursor) [A-Za-z]+$/;
+const isOurs = (entry) => {
+  if (typeof entry?.command !== 'string') return false;
+  if (Array.isArray(entry.args)) return /[\\/]bin[\\/]deck\.mjs$/.test(entry.args[0]) && entry.args[1] === 'hook';
+  return OURS.test(entry.command) || OURS_WINDOWS.test(entry.command);
+};
 
 const quote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -43,6 +52,9 @@ export function nodePath(execPath = process.execPath, stable = ['/opt/homebrew/b
 
 export const scriptPath = () => fileURLToPath(new URL('../../bin/deck.mjs', import.meta.url));
 
+// What is installed from a git worktree stops working when that is removed.
+export const inWorktree = () => /[\\/]\.claude[\\/]worktrees[\\/]/.test(scriptPath());
+
 // The shell part keeps the promise when Flightdeck cannot even start: silent, and exit 0.
 export const hookCommand = (tool, event, { node, script }) =>
   `${quote(node)} ${quote(script)} hook ${tool} ${event} >/dev/null 2>&1 || true`;
@@ -50,21 +62,41 @@ export const hookCommand = (tool, event, { node, script }) =>
 // Stdout stays open: this is the one hook whose output Claude reads.
 export const askCommand = ({ node, script }) => `${quote(node)} ${quote(script)} hook claude ask 2>/dev/null || true`;
 
+// With no POSIX shell to count on, whatever runs the line: `node` from the PATH and one quoted path.
+const windowsCommand = (tool, event, { script }) => `node "${script}" hook ${tool} ${event}`;
+
+// The entry's own fields that say what to run. Claude Code runs a command with `args` directly, with no shell, which is
+// the one form that works on a Windows without Git Bash.
+function runs(tool, event, paths, platform) {
+  const posix = event === 'ask' ? askCommand(paths) : hookCommand(tool, event, paths);
+  if (platform !== 'win32') return { command: posix };
+  if (tool === 'claude') return { command: paths.node, args: [paths.script, 'hook', tool, event] };
+  return { command: windowsCommand(tool, event, paths) };
+}
+
+// Codex only where it is used: its folder is there.
+const codexHooks = (env) => {
+  if (env.FLIGHTDECK_CODEX_HOOKS) return path.resolve(expandHome(env.FLIGHTDECK_CODEX_HOOKS));
+  const dir = codexDir(env);
+  return fs.existsSync(dir) ? path.join(dir, 'hooks.json') : null;
+};
+
 export const targets = (env) => [
-  { tool: 'claude', file: path.resolve(expandHome(env.FLIGHTDECK_CLAUDE_SETTINGS || path.join(os.homedir(), '.claude', 'settings.json'))) },
+  { tool: 'claude', file: path.resolve(expandHome(env.FLIGHTDECK_CLAUDE_SETTINGS || path.join(claudeDir(env), 'settings.json'))) },
+  { tool: 'codex', file: codexHooks(env) },
   { tool: 'cursor', file: path.resolve(expandHome(env.FLIGHTDECK_CURSOR_HOOKS || path.join(os.homedir(), '.cursor', 'hooks.json'))) },
-];
+].filter(({ file }) => file);
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // What the event should hold of ours: one item per hook.
-function wanted(tool, event, paths) {
-  const hook = { command: hookCommand(tool, event, paths), timeout: TIMEOUT_SECONDS };
+function wanted(tool, event, paths, platform) {
+  const hook = { ...runs(tool, event, paths, platform), timeout: TIMEOUT_SECONDS };
   if (tool === 'cursor') return [hook];
   const group = { hooks: [{ type: 'command', ...hook }] };
   const items = [MATCHERS[event] ? { matcher: MATCHERS[event], ...group } : group];
-  if (event === 'PermissionRequest') {
-    items.push({ matcher: ASK_MATCHER, hooks: [{ type: 'command', command: askCommand(paths), timeout: ASK_TIMEOUT_SECONDS }] });
+  if (tool === 'claude' && event === 'PermissionRequest') {
+    items.push({ matcher: ASK_MATCHER, hooks: [{ type: 'command', ...runs(tool, 'ask', paths, platform), timeout: ASK_TIMEOUT_SECONDS }] });
   }
   return items;
 }
@@ -96,7 +128,7 @@ function mergeEvent(tool, items, wants) {
   return [...next, ...missing];
 }
 
-export function mergeHooks(config, tool, paths, { remove = false } = {}) {
+export function mergeHooks(config, tool, paths, { remove = false, platform = process.platform } = {}) {
   if (config.hooks !== undefined && !isObject(config.hooks)) throw new Error('"hooks" is not an object');
   const next = structuredClone(config);
   const hooks = (next.hooks ??= {});
@@ -108,7 +140,7 @@ export function mergeHooks(config, tool, paths, { remove = false } = {}) {
       if (events.includes(event)) throw new Error(`"hooks.${event}" is not a list`);
       continue;
     }
-    const wants = events.includes(event) ? wanted(tool, event, paths) : [];
+    const wants = events.includes(event) ? wanted(tool, event, paths, platform) : [];
     const merged = mergeEvent(tool, items, wants);
     removedAny ||= items.some((item) => entriesIn(tool, item).some(isOurs));
     if (isDeepStrictEqual(merged, items)) continue;
@@ -181,7 +213,7 @@ export function writeSettings({ file, before, after }) {
   try {
     fs.writeFileSync(temp, after, { mode });
     fs.chmodSync(temp, mode);
-    fs.renameSync(temp, target);
+    replaceFile(temp, target);
   } catch (error) {
     fs.rmSync(temp, { force: true });
     throw error;
@@ -221,4 +253,5 @@ export function quietTools(home, now) {
 }
 
 export const quietWarning = ({ tool, since }) =>
-  `no ${tool} hook event since fdeck install (${since}): open a new ${tool} session; if it stays missing, see flightdeck.log and run fdeck install again`;
+  `no ${tool} hook event since fdeck install (${since}): open a new ${tool} session; if it stays missing, see flightdeck.log and run fdeck install again` +
+  `${tool === 'codex' ? '. Codex runs a new hook only after you trust it: open it and accept them with /hooks' : ''}`;

@@ -2,6 +2,7 @@
 // It runs the real daemon and server (test/ui/fixtures.mjs), so the page, its token and the API are the real ones.
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { openCommand } from '../src/platform/open.mjs';
 import { ASKED_SESSION, QUESTIONS, emptySweepPlan, startFixtureBoard, sweepPlan, sweepResult } from './ui/fixtures.mjs';
 
 test.describe.configure({ mode: 'serial' });
@@ -10,17 +11,22 @@ let board;
 test.beforeAll(async () => {
   board = await startFixtureBoard();
 });
+// A board asked for as a test ends is nobody's: its handler must not fail the test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 test.afterAll(async () => {
   await board?.stop();
 });
 
+// The page of roadmap cards; `#/` is what is happening now.
+const ROADMAPS = '#/v/roadmaps';
 const needsRow = (page, text) => page.locator('.needs .nrow', { hasText: text });
 
 test('zooms in and out with the keyboard and the mouse', async ({ page }) => {
   await page.goto(board.url);
   await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
 
-  // Mouse: a card opens its roadmap, a row its task.
+  // Mouse: the side bar opens a page, a card its roadmap, a row its task.
+  await page.getByRole('navigation', { name: 'Páginas' }).getByRole('link', { name: 'Roadmaps' }).click();
   await page.locator('a.card', { hasText: 'Checkout v2' }).click();
   await expect(page).toHaveURL(/#\/r\/[0-9a-f]{16}$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Checkout v2' })).toBeVisible();
@@ -57,7 +63,7 @@ test('a deep link with a bare task id renders the task', async ({ page }) => {
 });
 
 test('search: a whole query typed without clicking again, its tokens filter the board', async ({ page }) => {
-  await page.goto(board.url);
+  await page.goto(board.url + ROADMAPS);
   const card = (name) => page.getByRole('link', { name: new RegExp(name) });
   await expect(card('Legacy cleanup')).toBeVisible();
   const search = page.getByRole('searchbox', { name: 'Buscar' });
@@ -335,11 +341,11 @@ test.describe('repo sweep', () => {
 
 // ---- on a board with globex-shop (fixtures.mjs): sessions the app can open, and a fake gh ----
 
-const link = (name) => ['/usr/bin/open', [`claude://claude.ai/epitaxy/${name}`]];
+const link = (name) => openCommand(`claude://claude.ai/epitaxy/${name}`);
 const LOOSE = 'claude:0a0a0a0a-0000-4000-8000-000000000002';
 
 const openStoreTask = async (page, shop, title) => {
-  await page.goto(shop.url);
+  await page.goto(shop.url + ROADMAPS);
   await page.locator('a.card', { hasText: 'Gift shop' }).click();
   await page.locator('.trow', { hasText: title }).locator('a.t').click();
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
@@ -467,10 +473,11 @@ test.describe('questions and marks', () => {
   test('open questions sit apart and uncounted; a contradiction is marked; closed pull requests list no checks', async ({ page }) => {
     await page.goto(shop.url);
     const waiting = page.getByRole('heading', { name: /Te esperan/ });
+    await expect(waiting).toBeVisible();
     await expect(waiting.locator('.n')).toHaveText(String(await page.locator('.needs .nrow').count()));
     await expect(page.locator('.needs')).not.toContainText('Which courier');
     // Right below what waits for you, with no count on its heading.
-    await expect(page.locator('main h2').nth(1)).toHaveText('Preguntas abiertas');
+    await expect(page.locator('.block[data-kind="needs"] h2')).toHaveText([/^Te esperan/, 'Preguntas abiertas']);
     const questions = page.locator('.qrow.question');
     await expect(questions).toHaveCount(2);
     await expect(questions.filter({ hasText: 'Which courier ships first?' })).toContainText('2 abiertas');
@@ -605,11 +612,12 @@ test.describe('older board', () => {
     await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Preguntas abiertas' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Abrir sesión' })).toHaveCount(0);
-    // A server with no `next` draws the card as it did: no button, no line about the step.
-    await expect(page.locator('a.card', { hasText: 'Gift shop' })).toBeVisible();
-    await expect(page.locator('.btn.step')).toHaveCount(0);
     await expect(needsRow(page, 'Which breakpoint wins?').getByRole('link', { name: 'Ver roadmap' })).toBeVisible();
     await expect(needsRow(page, 'PR #5: falla build').getByRole('link', { name: 'Ver PR' })).toBeVisible();
+    // A server with no `next` draws the card as it did: no button, no line about the step.
+    await page.goto(shop.url + ROADMAPS);
+    await expect(page.locator('a.card', { hasText: 'Gift shop' })).toBeVisible();
+    await expect(page.locator('.btn.step')).toHaveCount(0);
 
     await openStoreTask(page, shop, 'Coupons');
     await expect(page.locator('.session').getByRole('link', { name: 'Ver PR' })).toHaveClass(/primary/);
@@ -667,7 +675,7 @@ test.describe('next step', () => {
     let release;
     const hold = new Promise((resolve) => (release = resolve));
     const seen = await serve(page, { next: { step: 'dispatch', tasks: ['T-02', 'T-03'], why: null }, hold });
-    await page.goto(shop.url);
+    await page.goto(shop.url + ROADMAPS);
     const button = card(page).getByRole('button', { name: 'Despachar T-02, T-03' });
     await button.click();
     // While it answers the button keeps the focus and takes no second click; the card stays where it is.
@@ -677,7 +685,7 @@ test.describe('next step', () => {
     release();
     await expect(page.locator('.notice')).toHaveText('Quedó escrito en Claude: revisalo y envialo');
     expect(seen.ship).toEqual([{ roadmap: expect.stringMatching(/^[0-9a-f]{16}$/), step: 'dispatch' }]);
-    await expect(page).toHaveURL(shop.url);
+    await expect(page).toHaveURL(shop.url + ROADMAPS);
     await expect(button).not.toHaveAttribute('aria-disabled', 'true');
 
     // The same step on the roadmap's own screen; the card carries no line about why or the like.
@@ -689,7 +697,7 @@ test.describe('next step', () => {
   test('integrate, release and more than three tasks are worded as the contract says', async ({ page }) => {
     const next = { step: 'integrate', tasks: ['T-02'], why: null };
     await serve(page, { next });
-    await page.goto(shop.url);
+    await page.goto(shop.url + ROADMAPS);
     await expect(card(page).getByRole('button', { name: 'Integrar T-02', exact: true })).toBeVisible();
     for (const [change, words] of [
       [{ step: 'dispatch', tasks: ['T-01', 'T-02', 'T-03', 'T-04', 'T-05'] }, 'Despachar 5 tareas'],
@@ -704,7 +712,7 @@ test.describe('next step', () => {
 
   test('a 409 while the card still offers the same step says the main checkout is not known, not that the step changed', async ({ page }) => {
     await serve(page, { next: { step: 'integrate', tasks: ['T-02'], why: null }, ship: { status: 409, body: {} } });
-    await page.goto(shop.url);
+    await page.goto(shop.url + ROADMAPS);
     await card(page).getByRole('button', { name: 'Integrar T-02' }).click();
     await expect(page.locator('.notice.fail')).toHaveText('No se pudo abrir: no se conoce el checkout principal de este repo');
     await expect(card(page).getByRole('button', { name: 'Integrar T-02' })).toBeVisible();
@@ -719,7 +727,7 @@ test.describe('next step', () => {
       Object.assign(next, { step: 'dispatch', tasks: ['T-03'] });
       return route.fulfill({ status: 409, json: {} });
     });
-    await page.goto(shop.url);
+    await page.goto(shop.url + ROADMAPS);
     await expect(card(page).getByRole('button', { name: 'Integrar T-02' })).toBeVisible();
     const before = seen.board;
     await card(page).getByRole('button', { name: 'Integrar T-02' }).click();
@@ -745,10 +753,11 @@ test.describe('next step', () => {
     };
     const next = { step: null, tasks: [], why: 'plan-not-local' };
     await serve(page, { next });
-    await page.goto(shop.url);
+    await page.goto(shop.url + ROADMAPS);
     for (const [why, words] of Object.entries(WHY)) {
       next.why = why;
-      await page.goto(shop.url);
+      await page.goto(shop.url + ROADMAPS);
+      await page.reload();
       await expect(card(page)).toBeVisible();
       await expect(card(page).locator('.btn.step, .why')).toHaveCount(0);
       await expect(card(page)).not.toContainText(words);
@@ -760,15 +769,18 @@ test.describe('next step', () => {
 
   test('the count and the list of what waits for you are the same with and without a step', async ({ page }) => {
     const waiting = async () => {
+      await page.goto(shop.url);
       await expect(page.getByRole('heading', { name: /Te esperan/ })).toBeVisible();
-      return page.locator('section', { has: page.getByRole('heading', { name: /Te esperan/ }) }).first().innerText();
+      return page.locator('.block[data-kind="needs"]').innerText();
     };
     await serve(page, { next: null });
-    await page.goto(shop.url);
-    const without = await waiting();
+    await page.goto(shop.url + ROADMAPS);
+    await expect(card(page)).toBeVisible();
     await expect(page.locator('.btn.step')).toHaveCount(0);
+    const without = await waiting();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await serve(page, { next: { step: 'dispatch', tasks: ['T-02'], why: null } });
+    await page.goto(shop.url + ROADMAPS);
     await page.reload();
     await expect(page.locator('.btn.step')).toHaveCount(1);
     expect(await waiting()).toBe(without);
@@ -776,7 +788,7 @@ test.describe('next step', () => {
 
   test('the keyboard reaches the button and Enter is one POST, with no trip to the roadmap', async ({ page }) => {
     const seen = await serve(page, { next: { step: 'dispatch', tasks: ['T-02'], why: null } });
-    await page.goto(shop.url);
+    await page.goto(shop.url + ROADMAPS);
     const button = card(page).getByRole('button', { name: 'Despachar T-02' });
     await expect(button).toBeVisible();
     await page.keyboard.press('Tab');
@@ -785,7 +797,7 @@ test.describe('next step', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.notice')).toHaveText('Quedó escrito en Claude: revisalo y envialo');
     expect(seen.ship).toHaveLength(1);
-    await expect(page).toHaveURL(shop.url);
+    await expect(page).toHaveURL(shop.url + ROADMAPS);
   });
 });
 

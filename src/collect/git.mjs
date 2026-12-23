@@ -21,7 +21,8 @@ export function parseWorktrees(text) {
     const fields = new Map(lines(block).map((line) => [line.split(' ', 1)[0], line.slice(line.indexOf(' ') + 1)]));
     if (!fields.has('worktree') || fields.has('bare')) return [];
     return [{
-      path: fields.get('worktree'),
+      // Git writes forward slashes on Windows; every other path here has the system's.
+      path: process.platform === 'win32' ? path.resolve(fields.get('worktree')) : fields.get('worktree'),
       head: fields.get('HEAD') ?? null,
       branch: fields.get('branch')?.replace(/^refs\/heads\//, '') ?? null,
       prunable: fields.has('prunable'),
@@ -47,6 +48,9 @@ function defaultOf(list) {
   const name = pointed || ['main', 'master'].find((n) => has(`refs/heads/${n}`) || has(`refs/remotes/origin/${n}`)) || null;
   return { name, refs: name ? [`refs/heads/${name}`, `refs/remotes/origin/${name}`].filter(has) : [] };
 }
+
+// The refs that hold a repo's default branch: none when it has no commit yet, or git cannot say.
+export const defaultRefs = async (cwd, options) => defaultOf(await refs(cwd, ['refs/heads', 'refs/remotes/origin'], options)).refs;
 
 // When a branch was created, and whether it ever got a commit of its own, from its reflog.
 function readReflog(commonDir, branch) {
@@ -214,9 +218,28 @@ function namedFolders(worktree, buildDirs, others) {
   return found;
 }
 
+// What `du` does, for Windows: the size of the files under `dir`, without following links.
+async function sizeOf(dir) {
+  let total = 0;
+  const waiting = [dir];
+  while (waiting.length) {
+    const folder = waiting.pop();
+    const entries = await fs.promises.readdir(folder, { withFileTypes: true }).catch(() => []);
+    const sizes = await pool(entries, 32, async (entry) => {
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) waiting.push(full);
+      else if (entry.isFile()) return (await fs.promises.lstat(full).catch(() => null))?.size ?? 0;
+      return 0;
+    });
+    total += sizes.reduce((a, b) => a + b, 0);
+  }
+  return total;
+}
+
 // Bytes on disk of each folder. `du` prints what it can even when some file cannot be read.
-export async function folderSizes(folders, env) {
+export async function folderSizes(folders, env, { platform = process.platform } = {}) {
   if (!folders.length) return new Map();
+  if (platform === 'win32') return new Map(await Promise.all(folders.map(async (dir) => [dir, await sizeOf(dir)])));
   const { stdout } = await run('du', ['-sk', ...folders], { env, timeout: 600_000 });
   return new Map(
     lines(stdout).map((line) => {
@@ -227,7 +250,7 @@ export async function folderSizes(folders, env) {
 }
 
 // The folders a relative path is inside of, outermost first, without the worktree itself.
-const foldersAbove = (dir) => dir.split(path.sep).slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join(path.sep));
+const foldersAbove = (dir) => dir.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 // A name no repo uses: git ignores it in a folder only when it ignores whatever is put there.
 const ANYTHING = 'fdeck-any-folder';
 
@@ -239,12 +262,12 @@ const ANYTHING = 'fdeck-any-folder';
 // environments that git ignores through a `*` .gitignore of their own.
 export async function buildFolders(worktree, { buildDirs, worktrees, env = process.env }) {
   const nested = new Set(worktrees.filter((other) => other !== worktree && isWithin(worktree, other)));
-  const named = namedFolders(worktree, new Set(buildDirs), nested).map((dir) => path.relative(worktree, dir));
+  const named = namedFolders(worktree, new Set(buildDirs), nested).map((dir) => path.relative(worktree, dir).split(path.sep).join('/'));
   if (!named.length) return { ignored: [], tracked: [], unignored: [], holding: [] };
-  const asked = [...named, ...new Set(named.flatMap(foldersAbove).map((dir) => path.join(dir, ANYTHING)))];
+  const asked = [...named, ...new Set(named.flatMap(foldersAbove).map((dir) => `${dir}/${ANYTHING}`))];
   const result = await git(worktree, ['check-ignore', '-z', '--stdin'], { env, input: asked.map((n) => `${n}/\0`).join('') });
   const hit = new Set(result.out.split('\0').filter(Boolean).map((dir) => dir.replace(/\/$/, '')));
-  const ignoredAll = named.filter((dir) => hit.has(dir) && !foldersAbove(dir).some((above) => hit.has(path.join(above, ANYTHING))));
+  const ignoredAll = named.filter((dir) => hit.has(dir) && !foldersAbove(dir).some((above) => hit.has(`${above}/${ANYTHING}`)));
   // A worktree registered inside it (`git worktree add dist/wt`) is not build output: removing the folder would take it.
   const holds = (dir) => [...nested].some((other) => isWithin(path.join(worktree, dir), other));
   const ignored = ignoredAll.filter((dir) => !holds(dir));

@@ -57,6 +57,7 @@ const ACTIONS = {
   set: {
     args: 2,
     async run(ctx, key, json) {
+      if (ctx.env.FLIGHTDECK_AUTOPILOT) throw new CliError('an autopilot run cannot change the settings');
       let value;
       try {
         value = JSON.parse(json);
@@ -76,7 +77,7 @@ export default {
   details: [
     'get prints the value in effect (defaults applied) as JSON. set takes a JSON value (quote strings: \'"dark"\'),',
     'writes config.json as the app\'s settings screen does and prints the new value. Keys:',
-    ...[0, 6, 12].map((from) => `  ${SETTING_KEYS.slice(from, from + 6).join(', ')}`),
+    ...Array.from({ length: Math.ceil(SETTING_KEYS.length / 6) }, (_, i) => i * 6).map((from) => `  ${SETTING_KEYS.slice(from, from + 6).join(', ')}`),
     'Without a running daemon, set says on stderr to run fdeck reindex.',
     '--json fields: type "config", key, value',
     'Exit 2 on an unknown key, a value that is not JSON or one the check refuses (config.json is left as it was),',

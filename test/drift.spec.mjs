@@ -25,7 +25,7 @@ function appearance(values) {
 }
 
 async function openRoadmap(page) {
-  await page.goto(board.url);
+  await page.goto(`${board.url}#/v/roadmaps`);
   await page.locator('a.card', { hasText: 'Checkout v2' }).click();
   await expect(page.locator('.band.anim .drift .blob').first()).toBeVisible();
 }
@@ -52,10 +52,12 @@ const watchWrites = (page, selector, ms) => page.evaluate(([sel, wait]) => new P
 }), [selector, ms]);
 
 test('headers drift and cards stay still with the default switches', async ({ page }) => {
-  await page.goto(board.url);
+  await page.goto(`${board.url}#/v/roadmaps`);
   const card = page.locator('a.card').first();
   await expect(card).toBeVisible();
   await expect(page.locator('a.card.anim')).toHaveCount(0);
+  // Its glass is drawn once it is laid out.
+  await expect(card).toHaveAttribute('style', /--blobs/);
   const cardBefore = await card.getAttribute('style');
   await page.waitForTimeout(500);
   expect(await card.getAttribute('style')).toBe(cardBefore);
@@ -147,11 +149,11 @@ test('a board of 40 animated cards adds no layout per frame', async ({ page }) =
     await page.route('**/api/board', async (route) => {
       const answer = await route.fetch();
       const data = await answer.json();
-      const live = data.cards.filter((card) => card.state !== 'done');
+      const live = data.cards.filter((card) => ['in flight', 'needs you'].includes(card.state));
       const cards = Array.from({ length: 40 }, (_, i) => ({ ...live[i % live.length], id: `${live[i % live.length].id}${i}` }));
       await route.fulfill({ response: answer, json: { ...data, cards } });
     });
-    await page.goto(board.url);
+    await page.goto(`${board.url}#/v/roadmaps`);
     await expect(page.locator('a.card.anim')).toHaveCount(40);
     await page.waitForTimeout(500);
     const cdp = await page.context().newCDPSession(page);

@@ -13,12 +13,14 @@ import { runScope, runSeconds, taskRuns } from '../collect/task-runs.mjs';
 import { conflictOf } from '../index/conflict.mjs';
 import { nextStep } from '../index/next-step.mjs';
 import { findTarget, isPinned, targetKey } from '../index/snoozes.mjs';
+import { CLOSED } from '../index/parse.mjs';
 import { hiddenAsOld } from '../index/state.mjs';
 import { canOpen, taskSession } from './open-session.mjs';
 
 const MARKDOWN_BYTES = 2 * 1024 * 1024;
 const RUNS = 10;
 const FAILURES = 3;
+const RESULTS = 300;
 
 export const roadmapId = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16);
 
@@ -34,7 +36,36 @@ export function targetId(target) {
   return target.kind === 'task' ? `${roadmapId(target.path)}.${target.tid}` : roadmapId(target.path);
 }
 
-export const publicSession = (session) => ({ ...sessionObject(session), id: sessionId(session) });
+// `roadmapId`, `taskId`: what a session is on, as the app routes to it.
+export const publicSession = (session) => ({
+  ...sessionObject(session), id: sessionId(session), title: session.title ?? null,
+  roadmapId: session.roadmap ? roadmapId(session.roadmap.path) : null, roadmapTitle: session.roadmap?.title ?? null,
+  taskId: session.roadmap && session.task ? taskKey(session.roadmap, session.task) : null, taskTitle: session.task?.title ?? null,
+  note: session.task?.note ?? null, openable: canOpen(session),
+});
+
+const srcOf = (result) => ({
+  ...result, src: result.url ? null : `/files/${result.id}`, previewSrc: result.preview ? `/files/${result.id}.preview` : null,
+});
+// A result as the app shows it, with what it belongs to.
+export function publicResults(roadmap, results = roadmap.results ?? []) {
+  return results.map(({ older, ...result }) => {
+    const task = result.tid ? roadmap.tasks.find((each) => each.tid === result.tid) : null;
+    return {
+      ...srcOf(result), ...(older ? { older: older.map(srcOf) } : {}), project: roadmap.project,
+      roadmap: roadmapId(roadmap.path), roadmapTitle: roadmap.title, task: task ? taskKey(roadmap, task) : null, taskTitle: task?.title ?? null,
+    };
+  });
+}
+
+// Every open task, and the closed ones of roadmaps still on the board, as short as a card needs.
+const taskCard = (roadmap, task, pins, sessions) => ({
+  id: taskKey(roadmap, task), tid: task.tid, title: task.title, status: task.status, phase: task.phase, depends: task.depends, note: task.note ?? null,
+  question: task.question ?? null, roadmap: roadmapId(roadmap.path), roadmapTitle: roadmap.title, ref: roadmap.ref, project: roadmap.project,
+  repo: task.repo ?? roadmap.repo, own: Boolean(roadmap.own), state: roadmap.state, updatedAt: new Date(task.touched ?? roadmap.updated).toISOString(),
+  sessions: sessions.filter((each) => each.roadmap === roadmap && each.task?.ord === task.ord && each.state !== 'ended').map(publicSession),
+  ...rowFlags(roadmap, task, pins),
+});
 
 const publicPull = ({ identity, body, viaSession, ...pull }) => pull;
 
@@ -85,6 +116,16 @@ function needsItems(roadmaps, sessions, pins) {
   });
 }
 
+// What comes next in a roadmap: the open rows that can start now, then those that only wait for one already under way,
+// with its id in `after`.
+function upNext(roadmap) {
+  const status = new Map(roadmap.tasks.map((task) => [task.tid, task.status]));
+  const waits = (task) => (task.depends ?? '').split(/[,\s]+/).filter((tid) => status.has(tid) && !CLOSED.has(status.get(tid)));
+  const open = roadmap.tasks.filter((task) => task.status === 'todo' || task.status === 'ready').map((task) => ({ task, held: waits(task) }));
+  return [...open.filter(({ held }) => !held.length), ...open.filter(({ held }) => held.length && held.every((tid) => status.get(tid) === 'in progress'))]
+    .slice(0, 3).map(({ task, held }) => ({ id: taskKey(roadmap, task), tid: task.tid, title: task.title, after: held[0] ?? null }));
+}
+
 const UNFINISHED = new Set(['todo', 'in progress', 'needs you', 'changes asked', 'blocked', 'ready']);
 
 // The repos a roadmap touches: its own and those its task rows name, when they are indexed repos. The Repo column
@@ -105,6 +146,10 @@ function card(roadmap, needs, pins, known = null, sessions = []) {
     pinned: pins.some((pin) => pin.target.path === roadmap.path),
     snoozed: Boolean(roadmap.snoozed?.all),
     dropped: roadmap.dropped ?? null,
+    own: Boolean(roadmap.own),
+    autopilot: roadmap.own ? roadmap.autopilot : null,
+    // The first tasks that can start, or that follow what is under way, in words.
+    upNext: upNext(roadmap),
     sessions: (roadmap.sessions ?? []).filter((s) => s.state !== 'ended').map(publicSession),
     // The step, without its command or the path: the board never says where a file is.
     next: nextStep(roadmap, { sessions }),
@@ -121,8 +166,9 @@ function titleNow(target, signals) {
 }
 
 // Needs-you first: the list, then the cards in board order (`settle` puts `needs you` roadmaps first).
-export function boardView({ signals, pins, snoozes }, { config, now }) {
+export function boardView({ signals, pins, snoozes }, { config, now, extra = {} }) {
   const { roadmaps, sessions, warnings } = signals;
+  const shown = roadmaps.filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }));
   const needsYou = needsItems(roadmaps, sessions, pins);
   return {
     needsYou,
@@ -132,8 +178,10 @@ export function boardView({ signals, pins, snoozes }, { config, now }) {
       roadmap: roadmapId(roadmap.path), ref, project: roadmap.project, count, title,
       pinned: isPinned(pins, {}, roadmap.path),
     })),
-    cards: roadmaps
-      .filter((r) => !hiddenAsOld(r, { now, doneHiddenDays: config.doneHiddenDays }))
+    tasks: shown.filter((r) => !r.replaced && !r.error).flatMap((r) => r.tasks.map((task) => taskCard(r, task, pins, sessions))),
+    results: roadmaps.flatMap((r) => publicResults(r)).sort((a, b) => b.at.localeCompare(a.at)).slice(0, RESULTS),
+    ...extra,
+    cards: shown
       .map((r) => card(r, needsYou, pins, repoNames(signals), sessions)),
     loose: sessions.filter((s) => !s.roadmap && s.state !== 'ended').map(publicSession),
     snoozed: snoozes.map((s) => ({
@@ -180,7 +228,7 @@ const rowFlags = (roadmap, task, pins) => ({
   snoozed: Boolean(roadmap.snoozed?.tasks.has(task.tid)),
 });
 
-export function roadmapView(roadmap, { signals, pins }) {
+export function roadmapView(roadmap, { signals, pins }, extra = {}) {
   const needs = needsItems(signals.roadmaps, signals.sessions, pins).filter((i) => i.roadmap === roadmapId(roadmap.path));
   return {
     ...card(roadmap, needs, pins, repoNames(signals), signals.sessions),
@@ -192,7 +240,8 @@ export function roadmapView(roadmap, { signals, pins }) {
     openQuestions: roadmap.questions,
     releasePulls: (roadmap.releasePulls ?? []).map(publicPull),
     staleReleasePulls: (roadmap.staleReleasePulls ?? []).map(publicPull),
-    markdown: markdownOf(roadmap.path),
+    markdown: roadmap.own ? null : markdownOf(roadmap.path),
+    ...extra,
     tasks: roadmap.tasks.map((task) => ({
       id: taskKey(roadmap, task),
       tid: task.tid,
@@ -203,6 +252,7 @@ export function roadmapView(roadmap, { signals, pins }) {
       repo: task.repo,
       depends: task.depends,
       note: task.note,
+      question: task.question ?? null,
       pulls: (task.pulls ?? []).map(publicPull),
       stalePulls: (task.stalePulls ?? []).map(publicPull),
       prKnown: Boolean(task.prKnown),
@@ -233,7 +283,7 @@ async function runsView(context) {
 }
 
 // The `fdeck show --json` object of a task, from the same sections, plus ids, its pull requests and every localci run.
-export async function taskView(roadmap, task, { signals, pins }, { db, config, env, now }) {
+export async function taskView(roadmap, task, { signals, pins }, { db, config, env, now, extra = {} }) {
   const context = { ...signals, roadmap, task, db, config, env, now, all: true, more: '' };
   const shown = Object.assign({}, ...[indexSection, fileSection, sessionSection].map((s) => s.task(context).data));
   return {
@@ -252,5 +302,7 @@ export async function taskView(roadmap, task, { signals, pins }, { db, config, e
     localci: await runsView(context),
     needsYou: needsItems(signals.roadmaps, signals.sessions, pins).filter((i) => i.task === taskKey(roadmap, task)),
     ...rowFlags(roadmap, task, pins),
+    own: Boolean(roadmap.own),
+    ...extra,
   };
 }

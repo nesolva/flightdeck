@@ -106,9 +106,9 @@ export function fingerprint(target, data) {
     .map((item) => item.id);
   const facts = (pick) => [...new Set(sorted(pulls.map((p) => [p.repo, p.number, ...pick(p)])))];
   return {
-    file: modifiedAt(task ? task.file : roadmap.path),
+    file: roadmap.own ? null : modifiedAt(task ? task.file : roadmap.path),
     state: JSON.stringify(task
-      ? [task.raw_status, asking(sessions)]
+      ? [task.raw_status, asking(sessions), ...(task.question ? [task.question, task.answer] : [])]
       : [roadmap.tasks.map((t) => [t.tid, t.raw_status]), roadmap.questions, asking(sessions)]),
     gh: roadmap.ghKnown
       ? JSON.stringify([facts((p) => [p.state, p.reviewDecision ?? '', [...(p.checks?.failing ?? [])].sort()]), ready])
