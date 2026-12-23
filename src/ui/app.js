@@ -1,21 +1,25 @@
-// The app: a hash router over three zoom levels (board, roadmap, task) plus the project and repo screens, kept
-// fresh by the event stream. Deep links: #/r/<id>, #/r/<id>/plan, #/t/<id> (or #/t/T-02), #/p/<project>, #/repo/<repo>.
-import { el, getJson, loadingWave, postJson, theme } from './dom.js';
+// The app: a hash router over the user's pages (pages.js) and the screens of one roadmap, task, project or repo, kept
+// fresh by the event stream. Deep links: #/v/<page>, #/r/<id>, #/r/<id>/plan, #/t/<id> (or #/t/T-02), #/p/<project>, #/repo/<repo>.
+import { TOOLS, el, getJson, icon, iconButton, loadingWave, postJson, theme } from './dom.js';
+import { taskFacets } from './deck.js';
 import { activeCount, closeFilters, filtersOpen, loadFilters, openFilters, parseSearch, saveFilters, STATES } from './filters.js';
 import { repaintAll } from './glass.js';
 import { answerOpen, focusQuietly, openAnswer, settlePeek, syncAnswer } from './answer.js';
 import { closeOpen, openClose, openDrop } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
+import { listenToPlugins, loadBlocks, newPage, nothingYet, pageMenu, pageOf, pageScreen, settle, welcome } from './pages.js';
+import { newRoadmap } from './plans.js';
 import {
-  boardScreen, cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
+  cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
 } from './screens.js';
 import { initSettings, isSettings, settingsScreen, settingsStamp } from './settings.js';
+import { sheetOpen } from './sheet.js';
+import { menuButton, sidebar, updateStamp } from './sidebar.js';
 
 const boot = document.querySelector('meta[name="flightdeck-boot"]').content;
 const root = document.getElementById('app');
 const FOCUS_KEY = 'fdeck.focus';
 const SNOOZE = [['1h', '1 hora'], ['tomorrow', 'Mañana a las 9:00'], ['monday', 'El lunes a las 9:00'], ['change', 'Hasta que cambie']];
-const TOOL_NAMES = { claude: 'Claude Code', cursor: 'Cursor' };
 
 const state = {
   board: null,
@@ -31,6 +35,10 @@ const state = {
   // Ids whose session is being asked for: their button takes no more clicks until the answer.
   opening: new Set(),
   shipping: new Set(),
+  // Writes on their way, by the name of what they change.
+  sending: new Set(),
+  // The page being rearranged, by id.
+  editing: null,
 };
 
 // ---- the parts that live across renders: the title bar and its controls ----
@@ -47,9 +55,15 @@ const titleCenter = el('div.tb-center');
 const titleRight = el('div.tb-right');
 const titlebar = el('header.titlebar', titleLeft, titleCenter, titleRight);
 const content = el('main', { id: 'main', tabindex: '-1' });
-const gearLink = el('a.textbtn.gear', { href: '#/ajustes/general', 'aria-label': 'Ajustes', title: 'Ajustes (⌘,)' });
-gearLink.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M8.6 1.5h2.8l.4 2.3c.5.2 1 .5 1.4.8l2.2-.8 1.4 2.4-1.8 1.5a6 6 0 0 1 0 1.6l1.8 1.5-1.4 2.4-2.2-.8c-.4.3-.9.6-1.4.8l-.4 2.3H8.6l-.4-2.3c-.5-.2-1-.5-1.4-.8l-2.2.8-1.4-2.4 1.8-1.5a6 6 0 0 1 0-1.6L3.2 6.2l1.4-2.4 2.2.8c.4-.3.9-.6 1.4-.8zM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>';
-root.replaceChildren(titlebar, content, announce, notice);
+const editButton = el('button.btn.editpage', { type: 'button', 'data-key': 'editpage' });
+const side = el('aside.sidebar', { id: 'sidebar' });
+const burger = menuButton(() => showSide(!document.body.classList.contains('side')));
+const shade = el('div.sideshade', { onclick: () => showSide(false) });
+function showSide(on) {
+  document.body.classList.toggle('side', on);
+  burger.setAttribute('aria-expanded', String(on));
+}
+root.replaceChildren(side, shade, el('div.stagearea', titlebar, content), announce, notice);
 
 const say = (words) => {
   announce.textContent = '';
@@ -83,7 +97,8 @@ function route() {
   if (kind === 'p' && id) return { kind: 'project', id, key: `p:${id}`, api: `/api/project/${encodeURIComponent(id)}` };
   if (kind === 'repo' && id) return { kind: 'repo', id, key: `repo:${id}`, api: `/api/repos/${encodeURIComponent(id)}` };
   if (kind === 'ajustes') return { kind: 'settings', id: id || 'general', key: `settings:${id || 'general'}` };
-  return { kind: 'board', key: 'board' };
+  if (kind === 'v' && id) return { kind: 'board', id, key: `v:${id}` };
+  return { kind: 'board', id: null, key: 'board' };
 }
 
 const boardLike = (r) => ['board', 'project', 'repo'].includes(r.kind);
@@ -259,7 +274,26 @@ async function undropRoadmap(roadmap) {
 }
 
 function copy(text) {
-  navigator.clipboard.writeText(text).then(() => say(`Copiado: ${text}`), () => say('No se pudo copiar'));
+  navigator.clipboard.writeText(text).then(() => tell('Copiado.'), () => tell('No se pudo copiar.', { failed: true }));
+}
+
+// One change of the user's: `key` says what is on its way, for the control that asked. Returns whether it was made.
+async function write(key, path, body, words) {
+  if (state.sending.has(key)) return false;
+  state.sending.add(key);
+  render();
+  try {
+    await postJson(path, body);
+    if (words) tell(words);
+    return true;
+  } catch (error) {
+    tell(error.status === 409 || error.status === 404 ? 'No se pudo: eso cambió mientras tanto.' : 'No se pudo guardar. Probá de nuevo.', { failed: true });
+    return false;
+  } finally {
+    state.sending.delete(key);
+    await refresh();
+    render();
+  }
 }
 
 // ---- menus ----
@@ -278,6 +312,7 @@ function menuItems(target) {
     target.id ? { label: target.pinned ? 'Quitar de foco' : 'Fijar en foco', action: () => pin(target) } : null,
     'sep',
     target.prUrl ? { label: 'Abrir PR', action: () => window.open(target.prUrl, '_blank', 'noopener') } : null,
+    target.resume ? { label: 'Copiar para retomarla', action: () => copy(target.resume) } : null,
     target.copy ? { label: 'Copiar', mono: target.copy, action: () => copy(target.copy) } : null,
     'sep',
     target.close ? { label: 'Cerrar tarea…', danger: true, action: () => closeTask(target.close) } : null,
@@ -351,7 +386,7 @@ snoozedButton.addEventListener('click', toggleSnoozed);
 
 function facetsOfBoard() {
   const b = state.board;
-  return [...b.needsYou.map((i) => needsFacets(i, b)), ...b.cards.map(cardFacets), ...b.loose.map(sessionFacets)];
+  return [...b.needsYou.map((i) => needsFacets(i, b)), ...b.cards.map(cardFacets), ...b.loose.map(sessionFacets), ...(b.tasks ?? []).map(taskFacets)];
 }
 
 filterButton.addEventListener('click', () => {
@@ -368,7 +403,9 @@ searchInput.addEventListener('input', () => {
 });
 
 const view = () => ({
+  board: state.board,
   filters: state.filters,
+  searching: Boolean(state.search.trim()) || activeCount(state.filters) > 0,
   search: parseSearch(state.search),
   focus: state.focus,
   hidden: state.hidden,
@@ -393,6 +430,24 @@ const view = () => ({
   openSession,
   shipping: state.shipping,
   shipStep,
+  sending: state.sending,
+  write,
+  post: postJson,
+  tell,
+  copy,
+  go,
+  refresh,
+  redraw: () => {
+    lastSignature = null;
+    render();
+  },
+  edit: (id) => {
+    state.editing = id;
+    lastSignature = null;
+    render();
+  },
+  newPage: () => newPage(view()),
+  newRoadmap: (repo) => newRoadmap({ board: state.board, view: view(), repo }),
   snoozeMenu: (button, target) => {
     const box = button.getBoundingClientRect();
     openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: 'Posponer' });
@@ -407,7 +462,7 @@ function setFocus(on) {
 
 function chips() {
   const groups = [
-    ['tools', (v) => TOOL_NAMES[v] ?? v, 'agente'],
+    ['tools', (v) => TOOLS[v] ?? v, 'agente'],
     ['projects', (v) => v, 'proyectos'],
     ['repos', (v) => v, 'repos'],
     ['states', (v) => STATES[v] ?? v, 'estados'],
@@ -422,7 +477,7 @@ function chips() {
 
 function titleBar(r, screen) {
   const back = screen.back ? el('a.back', { href: screen.back.href }, el('b', { 'aria-hidden': 'true' }, '‹'), ` ${screen.back.label}`) : null;
-  titleLeft.replaceChildren(...[back ?? el('span.tb-title', 'Flightdeck'), boardLike(r) && activeCount(state.filters) ? chips() : null].filter(Boolean));
+  titleLeft.replaceChildren(...[burger, back ?? el('span.tb-title', screen.title), boardLike(r) && activeCount(state.filters) ? chips() : null].filter(Boolean));
   titleCenter.replaceChildren(screen.center ?? (boardLike(r) ? el('div.seg', { role: 'group', 'aria-label': 'Mostrar' },
     el('button', { type: 'button', 'aria-pressed': String(!state.focus), onclick: () => setFocus(false) }, 'Todo'),
     el('button', { type: 'button', 'aria-pressed': String(state.focus), onclick: () => setFocus(true) }, 'Foco')) : ''));
@@ -430,9 +485,20 @@ function titleBar(r, screen) {
   snoozedButton.textContent = `${snoozed} ${snoozed === 1 ? 'pospuesto' : 'pospuestos'}`;
   const count = activeCount(state.filters);
   filterButton.replaceChildren(...['Filtrar', count ? el('span.c', { 'aria-label': `${count} activos` }, String(count)) : null].filter(Boolean));
+  const editing = screen.page && state.editing === screen.page.id;
+  editButton.replaceChildren(...(editing ? ['Listo'] : [icon('edit', 15), 'Editar']));
+  editButton.setAttribute('aria-label', editing ? 'Listo' : 'Editar esta página');
+  editButton.classList.toggle('primary', Boolean(editing));
+  editButton.onclick = () => view().edit(editing ? null : screen.page.id);
   placeChildren(titleRight, r.kind === 'settings' ? []
-    : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, gearLink].filter(Boolean));
+    : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, screen.page ? editButton : null, screen.page ? pageMore : null].filter(Boolean));
 }
+
+const pageMore = iconButton('more', 'Más de esta página', (event) => {
+  const page = pageOf(state.board, route().id);
+  const box = pageMore.getBoundingClientRect();
+  if (page) pageMenu(page, view(), { x: box.right - 220, y: box.bottom + 6, byKeyboard: event.detail === 0 });
+}, { 'aria-haspopup': 'menu' });
 
 // Puts these controls in this order, moving only the ones out of place. replaceChildren would
 // take the search box out and back on every render, and a node taken out loses the focus: one letter per click.
@@ -447,30 +513,52 @@ function screenFor(r) {
   const v = view();
   const board = state.board;
   const detail = state.detail?.key === r.key ? state.detail : null;
-  if (r.kind === 'board') return boardScreen(board, v);
+  if (r.kind === 'board') {
+    if (!r.id && nothingYet(board) && !state.editing) return welcome(v);
+    const page = pageOf(board, r.id);
+    if (page) return pageScreen(v, page, state.editing === page.id);
+    return { back: { label: 'Inicio', href: hrefs.board }, title: 'No encontrada', body: [el('div.empty', el('h1', 'Esa página ya no está'), el('p.muted', 'Elegí otra en la barra lateral.'))] };
+  }
   if (r.kind === 'settings') return settingsScreen(r.id);
   if (r.kind === 'project') return projectScreen(board, v, r.id, detail);
   if (r.kind === 'repo') return repoScreen(board, v, r.id, detail?.error ? { branches: [] } : detail?.data ?? null);
   const what = r.kind === 'task' ? 'la tarea' : 'el roadmap';
   if (detail?.error) {
     return {
-      back: { label: 'Tablero', href: hrefs.board },
+      back: { label: 'Inicio', href: hrefs.board },
       title: 'No encontrado',
       body: [el('div.empty', el('h1', detail.error.status === 404 ? `No encontré ${what}` : `No se pudo leer ${what}`),
         el('p.muted', detail.error.status === 404 ? 'Puede que se haya movido o que el índice no lo tenga todavía.' : 'Se vuelve a intentar con el próximo cambio.'))],
     };
   }
-  if (!detail) return { back: { label: 'Tablero', href: hrefs.board }, title: 'Flightdeck', body: [loadingWave(r.kind === 'task' ? 'Leyendo la tarea' : 'Leyendo el roadmap')] };
+  if (!detail) return { back: { label: 'Inicio', href: hrefs.board }, title: 'Flightdeck', body: [loadingWave(r.kind === 'task' ? 'Leyendo la tarea' : 'Leyendo el roadmap')] };
   return r.kind === 'task' ? taskScreen(board, v, detail.data) : roadmapScreen(board, v, detail.data, r.plan);
 }
 
 let lastSignature = null;
+const pageWrap = el('div.wrap.pagewrap');
+
+// A list of choices that is open would close under the pointer: the page waits until it is let go.
+let choosing = null;
+content.addEventListener('pointerdown', (event) => {
+  const list = event.target.closest('select');
+  if (list) choosing = setTimeout(() => (choosing = null), 15_000);
+});
+for (const name of ['change', 'focusout']) {
+  content.addEventListener(name, () => {
+    if (!choosing) return;
+    clearTimeout(choosing);
+    choosing = null;
+    setTimeout(render);
+  }, true);
+}
 
 function render() {
+  if (choosing) return;
   if (!state.board) {
     if (state.boardError) {
       content.replaceChildren(el('div.empty', el('h1', 'No se pudo leer el tablero'),
-        el('p.muted', 'Abrí Flightdeck de nuevo con fdeck app. Se vuelve a intentar con el próximo cambio.')));
+        el('p.muted', 'Abrí Flightdeck de nuevo. Se vuelve a intentar con el próximo cambio.')));
     }
     return;
   }
@@ -478,7 +566,7 @@ function render() {
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
   // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
   const signature = JSON.stringify([location.hash, r.kind === 'settings' ? settingsStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
-    [...state.hidden], [...state.opening], [...state.shipping], state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
+    [...state.hidden], [...state.opening], [...state.shipping], [...state.sending], state.editing, updateStamp(), state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
   const started = performance.now();
@@ -486,13 +574,18 @@ function render() {
   const screen = screenFor(r);
   titleBar(r, screen);
   document.title = screen.title && screen.title !== 'Flightdeck' ? `${screen.title} · Flightdeck` : 'Flightdeck';
-  content.replaceChildren(...[screen.band ?? null, el('div.wrap', { 'aria-busy': state.detail?.key !== r.key && r.api ? 'true' : null }, screen.body.flat().filter(Boolean))].filter(Boolean));
+  settle(side, sidebar(view(), { kind: r.kind, id: r.id, page: screen.page?.id ?? null }).filter(Boolean));
+  // A page keeps its blocks in place (pages.js); any other screen is drawn whole.
+  if (screen.keep) {
+    if (content.firstChild !== pageWrap || content.childNodes.length > 1) content.replaceChildren(pageWrap);
+    settle(pageWrap, screen.body);
+  } else content.replaceChildren(...[screen.band ?? null, el('div.wrap', { 'aria-busy': state.detail?.key !== r.key && r.api ? 'true' : null }, screen.body.flat(Infinity).filter(Boolean))].filter(Boolean));
   content.menuTarget = screen.menu ?? null;
   settlePeek(content);
   // "Responder" goes away once the question is answered: the focus stays on its row.
   if (focused) {
     const row = focused.startsWith('answer:') ? `[data-key^="need:${CSS.escape(focused.slice(7))}"]` : null;
-    focusQuietly(content.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? (row && content.querySelector(row)));
+    focusQuietly(root.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? (row && content.querySelector(row)));
   }
   // How long a screen takes to build and lay out, for the render budget (50 ms with 40 roadmaps).
   content.offsetHeight;
@@ -520,7 +613,9 @@ function zoomOut() {
 window.addEventListener('hashchange', () => {
   closeMenu({ restore: false });
   closeFilters();
+  showSide(false);
   const r = route();
+  if (r.kind !== 'board' || pageOf(state.board ?? { pages: [] }, r.id)?.id !== state.editing) state.editing = null;
   window.scrollTo(0, 0);
   if (r.api && state.detail?.key !== r.key) {
     state.detail = null;
@@ -532,7 +627,8 @@ window.addEventListener('hashchange', () => {
 // A click anywhere on a row follows its link, unless it was on a control of its own.
 content.addEventListener('click', (event) => {
   if (closeOpen() || answerOpen()) return;
-  if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, [role="menu"]')) return;
+  if (event.defaultPrevented || event.button !== 0 || event.target.closest('a, button, input, select, textarea, label, video, audio, [role="menu"]')) return;
+  if (String(getSelection())) return;
   const row = event.target.closest('[data-href]');
   if (row) go(row.dataset.href);
 });
@@ -541,8 +637,8 @@ const navigable = () => [...content.querySelectorAll('[data-nav]')].filter((n) =
 
 document.addEventListener('keydown', (event) => {
   // The close and answer dialogs handle their own keys.
-  if (closeOpen() || answerOpen()) return;
-  const typing = event.target.closest?.('input, textarea');
+  if (closeOpen() || answerOpen() || sheetOpen()) return;
+  const typing = event.target.closest?.('input, textarea, select');
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
     event.preventDefault();
     if (!isSettings(location.hash)) go('#/ajustes/general');
@@ -558,6 +654,9 @@ document.addEventListener('keydown', (event) => {
     if (menuOpen()) return closeMenu();
     if (filtersOpen()) return closeFilters();
     if (snoozedPop) return toggleSnoozed();
+    if (typing && typing !== searchInput) return typing.blur();
+    if (document.body.classList.contains('side')) return showSide(false);
+    if (state.editing && !typing) return view().edit(null);
     if (typing && searchInput.value) {
       searchInput.value = state.search = '';
       render();
@@ -578,7 +677,7 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-  if (!step || event.target.closest('.seg, .chips, .tb-right')) return;
+  if (!step || event.target.closest('.seg, .chips, .tb-right, .deckbar, .editbar, .sidebar')) return;
   const items = navigable();
   if (!items.length) return;
   event.preventDefault();
@@ -619,7 +718,8 @@ setInterval(render, 60_000);
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 
 const first = route();
-Promise.all([loadBoard(), loadDetail(first)]).then(() => {
+listenToPlugins(view);
+Promise.all([loadBoard(), loadDetail(first), loadBlocks().catch(() => {})]).then(() => {
   render();
   landed();
 });

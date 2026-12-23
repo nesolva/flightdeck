@@ -1,6 +1,6 @@
 // The user's own blocks: a folder each in `<data dir>/plugins`, with a `plugin.json`, an `index.js` and maybe a
 // `style.css`. Each runs in the app inside a frame of its own that is given data and can reach nothing else: no network,
-// no token, no page around it (server/plugin-frame.mjs).
+// no token, no page around it (server/files.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
 import { SIZES } from './pages.mjs';
@@ -46,6 +46,8 @@ export function readPlugin(home, name) {
     if (!SIZES.includes(size)) throw new Error(`size is one of ${SIZES.join(', ')}`);
     const plugin = { name, title: word(manifest.title, 80) || name, about: word(manifest.about ?? manifest.description, 200), size, options: optionsOf(manifest.options), error: null };
     if (!fs.existsSync(path.join(dir, 'index.js'))) plugin.error = 'index.js: not there';
+    // Changes with its files, so that the app loads it again.
+    plugin.version = Math.max(...['plugin.json', 'index.js', 'style.css'].map((file) => fs.statSync(path.join(dir, file), { throwIfNoEntry: false })?.mtimeMs ?? 0));
     return plugin;
   } catch (error) {
     return broken(`plugin.json: ${error.message}`);

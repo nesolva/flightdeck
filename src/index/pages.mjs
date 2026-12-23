@@ -26,7 +26,7 @@ const DECK = {
 
 // What each block is, for the app's picker, the CLI and the check. `render` is the app's (ui/blocks.js), by the same name.
 export const BLOCKS = {
-  summary: { title: 'Resumen', about: 'Cuántos agentes trabajan, qué te espera y qué está trancado.', size: 'full', options: {} },
+  summary: { title: 'Resumen', about: 'Cuántos agentes trabajan, qué te espera y qué está parado.', size: 'full', options: {} },
   needs: { title: 'Te esperan', about: 'Lo que necesita tu atención: preguntas, permisos y revisiones.', size: 'two-thirds', options: {
     limit: { label: 'Cuántas mostrar', type: 'number', default: 8, min: 1, max: 100 },
   } },
@@ -37,7 +37,7 @@ export const BLOCKS = {
   next: { title: 'Qué sigue', about: 'Las próximas tareas que pueden empezar en cada roadmap.', size: 'third', options: {
     limit: { label: 'Cuántas mostrar', type: 'number', default: 6, min: 1, max: 50 },
   } },
-  stuck: { title: 'Parado', about: 'Lo trancado y lo que hace días que no se mueve.', size: 'half', options: {} },
+  stuck: { title: 'Parado', about: 'Lo que está bloqueado y lo que hace días que no se mueve.', size: 'half', options: {} },
   deck: { title: 'Tablero', about: 'Sesiones, tareas o roadmaps en tarjetas, lista o columnas, agrupados como quieras.', size: 'full', options: DECK },
   results: { title: 'Resultados', about: 'Las últimas imágenes, videos, modelos y documentos que hicieron tus agentes.', size: 'full', options: {
     kind: { label: 'Tipo', choices: { any: 'Todos', image: 'Imágenes', video: 'Videos', model: 'Modelos 3D', audio: 'Audio', document: 'Documentos y páginas' }, default: 'any' },

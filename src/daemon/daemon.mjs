@@ -14,6 +14,7 @@ import { homeDir, loadConfig } from '../index/config.mjs';
 import { openIndex, transaction } from '../index/db.mjs';
 import { globMatcher } from '../index/glob.mjs';
 import { desktopDir, RECORD } from '../index/desktop.mjs';
+import { pluginsDir } from '../index/plugins.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
 import { reindex, resolveRoot } from '../index/reindex.mjs';
 import { createApi } from '../server/api.mjs';
@@ -21,7 +22,7 @@ import {
   lastPort, privateDir, rememberPort, removeServerFile, writeAppFile, writeServerFile,
 } from '../server/server-file.mjs';
 import { createNotifier } from '../platform/notify.mjs';
-import { applyUpdate, checkUpdate, updateStatus } from '../platform/update.mjs';
+import { checkUpdate, updateStatus } from '../platform/update.mjs';
 import { startServer } from '../server/server.mjs';
 import { createSettings, versionOf } from '../server/settings.mjs';
 import { ownAgentLoaded, startDaemon } from '../cli/app.mjs';
@@ -327,6 +328,25 @@ export function createDaemon({
         autopilot.poke();
       }
 
+      // A plugin being written shows as it is saved.
+      const plugins = pluginsDir(home);
+      fs.mkdirSync(plugins, { recursive: true, mode: 0o700 });
+      const edited = batcher(() => changed(), { delayMs: 200 });
+      closers.push(watchTree(plugins, {}, () => edited.add('plugins'), (error) => logChange('watch', `failed (${error.code ?? error.name})`)));
+      closers.push(() => edited.stop());
+
+      if (autopilotWith) {
+        // Only the real daemon asks: a test never reaches the network.
+        const ask = async () => {
+          if (!config().updates.check) return;
+          const before = updateStatus(home).latest;
+          if ((await checkUpdate(home)).latest !== before) changed();
+        };
+        const asking = setInterval(() => ask().catch(() => {}), 60 * 60 * 1000);
+        ask().catch(() => {});
+        closers.push(() => clearInterval(asking));
+      }
+
       const probe = createProbe({ db, now });
       const look = () => {
         try {
@@ -356,7 +376,7 @@ export function createDaemon({
         log(`app.json not written (${error.code ?? error.name})`);
       }
       api = createApi({
-        db, config, env, home, now, log, openSession, autopilot,
+        db, config, env, home, now, log, openSession, autopilot, restart,
         showInApp: (route) => app.send('show', route),
         publish: (name, data) => server?.broadcast(name, data),
         watching: () => server?.watching() ?? false,
@@ -371,7 +391,7 @@ export function createDaemon({
       });
       closers.push(() => settings.close());
       server = await startServer({
-        api, settings, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
+        api, settings, db, home, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
       });
       rememberPort(db, server.port);
       writeServerFile(home, { port: server.port, token: server.token, pid });

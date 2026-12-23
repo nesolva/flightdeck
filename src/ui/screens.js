@@ -1,4 +1,4 @@
-// The screens: board (zoom 1), project, repo, roadmap (zoom 2) and task (zoom 3).
+// The screens of one thing: a project, a repo, a roadmap and a task, and the rows and cards the blocks share with them.
 // Each returns { title, back, center, right, band, body }; app.js puts them in the window.
 import {
   DONE, NEED_WORDS, TASK_TONES, TASK_WORDS, TOOLS, age, ago, el, joinDot, plural, readAt, sessionWords, theme,
@@ -7,6 +7,9 @@ import { hidePeek, peekAnswer } from './answer.js';
 import { STATES, matches } from './filters.js';
 import { glass } from './glass.js';
 import { inline, markdown } from './markdown.js';
+import { autopilotPanel, logPanel, questionPanel, roadmapTools, runsPanel, taskTools, toggleCriterion } from './plans.js';
+import { gallery } from './results.js';
+import { allSessions } from './work.js';
 
 // ---- shared pieces ----
 
@@ -19,7 +22,6 @@ export const hrefs = {
   task: (id) => `#/t/${enc(id)}`,
 };
 
-const allSessions = (board) => [...board.cards.flatMap((c) => c.sessions), ...board.loose];
 const cardOf = (board, id) => board.cards.find((c) => c.id === id);
 const taskRef = (ref, tid) => (ref && tid ? `${ref}:${tid}` : ref);
 
@@ -51,7 +53,7 @@ const unlessStale = (pulls, stale) =>
 
 // Asks for a session to be opened in the Claude app. While the request is out, clicks do nothing; the button keeps the
 // focus, so it is marked busy rather than disabled.
-function openButton(id, view, { primary, key }) {
+export function openButton(id, view, { primary, key }) {
   const busy = view.opening.has(id);
   return el('button.btn.w.opens', {
     type: 'button', class: primary ? 'primary' : null, 'aria-disabled': busy ? 'true' : null, 'data-key': key,
@@ -61,7 +63,7 @@ function openButton(id, view, { primary, key }) {
 
 // The next step of a plan kept locally, as a quiet button: it asks for a new Claude session with the command typed, and the
 // user sends it. Said by its words ("Despachar T-02, T-03"), which are its accessible name too. Busy, it keeps the focus.
-const STEP_VERBS = { dispatch: 'Despachar', integrate: 'Integrar' };
+const STEP_VERBS = { dispatch: 'Despachar', integrate: 'Integrar', start: 'Empezar', resume: 'Retomar' };
 export function stepWords(next) {
   if (next.step === 'release') return 'Publicar la release';
   const verb = STEP_VERBS[next.step];
@@ -95,7 +97,7 @@ const WHY_WORDS = {
 const stepWhy = (next) => (next && !next.step && WHY_WORDS[next.why] ? el('p.why.muted', WHY_WORDS[next.why]) : null);
 
 // "Responder": opens the panel with the session's question. The hover and the focus only bring forward its first line.
-function answerButton(answer, view, { primary }) {
+export function answerButton(answer, view, { primary }) {
   const button = el('button.btn.w.answers', {
     type: 'button', class: primary ? 'primary' : null, 'data-key': answer.keys[0],
     onclick: () => {
@@ -199,8 +201,8 @@ function metaLine(t, now, view) {
       onclick: () => view.dropRoadmap(t.drop) }, 'Ya no va'));
 }
 
-function needsPanel(all, board, now, view) {
-  const items = view?.allNeeds || all.length <= NEEDS_ROWS + 1 ? all : all.slice(0, NEEDS_ROWS);
+export function needsPanel(all, board, now, view, limit = NEEDS_ROWS) {
+  const items = view?.allNeeds || all.length <= limit + 1 ? all : all.slice(0, limit);
   const rest = all.length - items.length;
   const asks = items.some((item) => item.answerable);
   const depth = depths(items);
@@ -239,7 +241,7 @@ function questionFacets(question, board) {
 }
 
 // Quiet rows, one per roadmap: the first question, whose it is and how many there are. No count on the heading.
-function questionRows(questions, board) {
+export function questionRows(questions, board) {
   if (!questions.length) return null;
   return el('section.quiet', el('h2', 'Preguntas abiertas'), questions.map((q) => {
     const card = cardOf(board, q.roadmap);
@@ -275,7 +277,8 @@ export function cardFacets(card) {
   };
 }
 
-function roadmapCard(card, view, { context = null } = {}) {
+// `more`: what a board adds to it (deck.js), over the live line.
+export function roadmapCard(card, view, { context = null, more = null } = {}) {
   const [word, tone, detail] = liveLine(card);
   const phase = card.phase ? card.phase.replace(/^Phase\s+/i, 'Fase ') : null;
   const node = glass(el('a.panel.card.glass', {
@@ -286,6 +289,7 @@ function roadmapCard(card, view, { context = null } = {}) {
   el('div.title', card.title),
   card.total ? segments(card.segments) : null,
   el('div.line', el('span', card.total ? `${card.merged} de ${card.total}` : 'sin tareas'), el('span', phase)),
+  more,
   el('div.live', el('span.who', { class: tone }, word), el('span.muted', detail)),
   stepButton(card, view)));
   node.menuTarget = { id: card.id, pinned: card.pinned, roadmap: card.id, copy: `fdeck show ${card.ref}` };
@@ -318,7 +322,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // The section a roadmap sits in: `flying`, `still`, `unstarted` or `closed`. Null for an old `needs you` one, which is
 // drawn as no card: its waits are in Te esperan. Without `staleDays` or a date, nothing counts as old.
-function sectionFor(card, staleDays, now) {
+export function sectionFor(card, staleDays, now) {
   if (card.state === 'done' || card.state === 'replaced') return 'closed';
   if (card.state === 'stuck') return 'still';
   if (card.state === 'idle') return 'unstarted';
@@ -328,7 +332,7 @@ function sectionFor(card, staleDays, now) {
 }
 
 // Why a roadmap does not move. A server that sends no `quiet` still gets the days, from the card's last change.
-function stillWhy(card, now) {
+export function stillWhy(card, now) {
   if (card.state === 'unparsed') return 'No se pudo leer';
   const { quiet } = card;
   const days = quiet?.days ?? Math.floor((now - Date.parse(card.updatedAt)) / DAY);
@@ -340,7 +344,7 @@ function stillWhy(card, now) {
 }
 
 // One row per roadmap that is not in flight. `say` gives its last column.
-function quietRows(cards, say, { key = 'card', kind = null } = {}) {
+export function quietRows(cards, say, { key = 'card', kind = null } = {}) {
   return cards.map((card) => {
     const row = el('a.qrow.road', { class: kind, href: hrefs.roadmap(card.id), 'data-nav': '', 'data-key': `${key}:${card.id}` },
       el('span.name', el('span', { title: card.title }, card.title), card.state === 'replaced' ? el('span.tag', card.dropped ? 'Dado de baja' : 'Reemplazado') : null),
@@ -356,20 +360,20 @@ const quietSection = (title, count, rows) => (rows.length
   : null);
 
 // The sections that follow En vuelo and the loose sessions, shared by the board, a project and a repo.
-function restingSections({ still, unstarted }, now) {
+export function restingSections({ still, unstarted }, now) {
   return [
     quietSection('Sin movimiento', still.length, quietRows(still, (c) => stillWhy(c, now), { kind: 'still' })),
     quietSection('Sin empezar', unstarted.length, quietRows(unstarted, (c) => ago(c.updatedAt, now))),
   ];
 }
 
-const closedSection = ({ closed }, now) =>
+export const closedSection = ({ closed }, now) =>
   quietSection('Terminados', null, quietRows(closed, (c) => ago(c.updatedAt, now), { key: 'done' }));
 
 // ---- board (zoom 1), and the project and repo screens that share its pieces ----
 
 // `scope` narrows the board to a project or a repo. Returns the sections, filtered and focused.
-function boardParts(board, view, scope = null) {
+export function boardParts(board, view, scope = null) {
   const { filters, search, focus, now, hidden } = view;
   const inScope = (facets) => !scope || (scope.project ? facets.project === scope.project : facets.repos.includes(scope.repo));
   const keep = (facets, pinned) => inScope(facets) && matches(facets, filters, search) && (!focus || pinned);
@@ -404,38 +408,6 @@ function focusRow(outside, view) {
   const said = [outside.needs && `${outside.needs} te ${outside.needs === 1 ? 'espera' : 'esperan'}`, outside.cards && plural(outside.cards, 'roadmap', 'roadmaps')];
   return el('section.quiet', el('div.qrow.focusrow', el('span', `Fuera de foco: ${said.filter(Boolean).join(', ')}`),
     el('button.textbtn.link', { type: 'button', onclick: view.showAll }, 'Ver todo')));
-}
-
-function emptyState() {
-  return el('div.empty',
-    el('h1', 'Todavía no hay nada en vuelo'),
-    el('p.muted', 'Flightdeck muestra los roadmaps de gutix y las sesiones de tus agentes. Faltan dos pasos.'),
-    el('div.panel.steps',
-      el('div.step', el('span.num', '1'), el('div', el('div.t', 'Conectar Claude Code y Cursor'),
-        el('div.c.muted', 'Instala hooks que avisan cuándo un agente trabaja o te espera. No gastan tokens: ', el('span.mono', 'fdeck install')))),
-      el('div.step', el('span.num', '2'), el('div', el('div.t', 'Planificar algo con gutix'),
-        el('div.c.muted', 'Un roadmap aparece acá apenas existe: ', el('span.mono', '/gutix:feature-intake'))))));
-}
-
-export function boardScreen(board, view) {
-  const { needs, questions, cards, loose, outside } = boardParts(board, view);
-  const nothing = !board.cards.length && !board.loose.length && !board.needsYou.length;
-  const filtered = !needs.length && !questions.length && !Object.values(cards).some((list) => list.length) && !loose.length;
-  return {
-    title: 'Flightdeck',
-    body: nothing ? [emptyState()] : [
-      needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
-      questionRows(questions, board),
-      cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards', cards.flying.map((c) => roadmapCard(c, view)))) : null,
-      loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
-      restingSections(cards, view.now),
-      filtered && !outside ? el('section.quiet', el('div.qrow.focusrow', el('span', 'Nada coincide con los filtros'),
-        el('button.textbtn.link', { type: 'button', onclick: view.clearFilters }, 'Limpiar filtros'))) : null,
-      focusRow(outside, view),
-      closedSection(cards, view.now),
-      board.warnings.length ? el('p.warn.muted', board.warnings.join(' · ')) : null,
-    ],
-  };
 }
 
 function band(seedGroup, seedKey, ...content) {
@@ -517,7 +489,7 @@ export function projectScreen(board, view, name, detail) {
   const reviews = pulls('reviewRequested');
   const abandoned = pulls('abandoned');
   return {
-    back: { label: 'Tablero', href: hrefs.board },
+    back: { label: 'Inicio', href: hrefs.board },
     title: name,
     band: band(name, '', el('div.muted', joinDot('Proyecto', plural(count, 'repo', 'repos'))), el('h1', name),
       el('div.stats.muted', el('span', plural(flying, 'roadmap en vuelo', 'roadmaps en vuelo')),
@@ -546,7 +518,7 @@ export function repoScreen(board, view, name, detail) {
   const project = board.cards.find((c) => c.repos.includes(name))?.project ?? allSessions(board).find((s) => s.repo === name)?.project ?? detail?.project ?? null;
   const branches = detail?.branches ?? null;
   return {
-    back: project && project !== name ? { label: project, href: hrefs.project(project) } : { label: 'Tablero', href: hrefs.board },
+    back: project && project !== name ? { label: project, href: hrefs.project(project) } : { label: 'Inicio', href: hrefs.board },
     title: name,
     band: band(project, name, el('div.muted', joinDot(project !== name ? project : null, 'repo', detail?.head ? `${detail.head.branch} en ${detail.head.sha}` : null)),
       el('h1', name),
@@ -608,7 +580,7 @@ function taskRow(task, roadmap, now) {
   const stale = task.stalePulls ?? [];
   const pulls = unlessStale(task.pulls, stale);
   const pull = pulls.find((p) => p.state === 'OPEN') ?? pulls[0];
-  const detail = joinDot(task.depends && task.depends !== '—' ? `espera ${task.depends}` : null, task.note);
+  const detail = joinDot(task.depends && task.depends !== '—' && !DONE.has(task.status) ? `espera ${task.depends}` : null, ['needs you', 'blocked'].includes(task.status) ? task.question ?? task.note : task.note);
   // Old data first: the line is cut at its end.
   const sub = [...stale.map((old) => staleMark(old, now)), detail ? el('span', inline(detail)) : null].filter(Boolean)
     .flatMap((part, at) => (at ? [' · ', part] : [part]));
@@ -649,31 +621,36 @@ export function roadmapScreen(board, view, roadmap, plan) {
   const staleRelease = roadmap.staleReleasePulls ?? [];
   const releases = [...unlessStale(roadmap.releasePulls, staleRelease).map((p) => ({ pull: p })), ...staleRelease.map((old) => ({ old })),
     ...roadmap.releases.map((text) => ({ text }))];
+  const { own } = roadmap;
+  const made = roadmap.results ?? [];
   const tasksBody = el('div.cols',
     el('div',
+      made.length ? el('section', el('h2', 'Resultados', el('span.n', String(made.length))), gallery(made.slice(0, 12), view.now)) : null,
       finished.length ? el('div.panel.quiet.phases', finished.map((p) => el('div.phase-q', el('span', fase(p.name)),
         el('span', `${p.tasks.length} de ${p.tasks.length}`)))) : null,
       open.map((p) => el('section', el('h2', fase(p.name)), el('div.panel', p.tasks.map((t) => taskRow(t, roadmap, view.now))))),
-      !roadmap.tasks.length ? el('p.muted', roadmap.error ? `No se pudo leer la tabla de tareas: ${roadmap.error}` : 'Este roadmap no tiene tareas.') : null),
+      !roadmap.tasks.length ? el('p.muted', roadmap.error ? `No se pudo leer la tabla de tareas: ${roadmap.error}` : own ? 'Todavía no tiene tareas: agregá la primera.' : 'Este roadmap no tiene tareas.') : null),
     el('div.side',
+      own ? autopilotPanel(roadmap, view) : null,
       releases.length ? el('div.panel', el('h3', 'Release'), releases.map(({ pull, old, text }) => pull
         ? el('dl.kv', el('dt', 'PR'), el('dd', pull.url ? el('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, `#${pull.number}`) : `#${pull.number}`,
           ` ${pullState(pull)}`), el('dt', 'Rama'), el('dd.mono', pull.headRefName ?? '—'), checkRows(pull))
         : el('p.rel', old ? staleMark(old, view.now) : inline(text)))) : null,
       roadmap.openQuestions.length ? el('div.panel', el('h3', 'Preguntas abiertas ', el('span.muted.light', String(roadmap.openQuestions.length))),
         roadmap.openQuestions.map((q) => el('div.oq', inline(typeof q === 'string' ? q : q.text ?? '')))) : null,
+      own ? logPanel(roadmap.events, view.now) : null, own ? runsPanel(roadmap.runs, view.now) : null,
     ));
   const node = {
-    back: { label: roadmap.project && roadmap.project !== roadmap.repo ? roadmap.project : 'Tablero', href: roadmap.project && roadmap.project !== roadmap.repo ? hrefs.project(roadmap.project) : hrefs.board },
+    back: { label: roadmap.project && roadmap.project !== roadmap.repo ? roadmap.project : 'Inicio', href: roadmap.project && roadmap.project !== roadmap.repo ? hrefs.project(roadmap.project) : hrefs.board },
     title: roadmap.title,
-    center: el('div.seg', { role: 'group', 'aria-label': 'Vista' },
+    center: own ? null : el('div.seg', { role: 'group', 'aria-label': 'Vista' },
       el('a', { href: hrefs.roadmap(roadmap.id), 'aria-current': plan ? null : 'page' }, 'Tareas'),
       el('a', { href: hrefs.roadmap(roadmap.id, true), 'aria-current': plan ? 'page' : null }, 'Plan')),
     band: band(roadmap.project, roadmap.project === roadmap.repo ? '' : roadmap.repo, el('div.rhead',
       el('div', el('div.muted', joinDot(roadmap.project !== roadmap.repo ? roadmap.project : null, roadmap.repos.join(', '),
         /^local\b/i.test(roadmap.plan ?? '') ? 'plan local' : null)),
         el('h1', inline(roadmap.title)), roadmap.goal ? el('p.goal', inline(roadmap.goal)) : null,
-        stepButton(roadmap, view) ?? stepWhy(roadmap.next)),
+        own ? el('div.toolrow', stepButton(roadmap, view), roadmapTools(roadmap, view)) : stepButton(roadmap, view) ?? stepWhy(roadmap.next)),
       roadmap.tasks.length ? el('div.prog', segments(statuses, true),
         el('div.muted', joinDot(`${count((t) => DONE.has(t.status))} terminadas`, roadmap.inProgress ? `${roadmap.inProgress} en progreso` : null, todo ? `${todo} por hacer` : null))) : null)),
     body: [plan ? el('div.panel.md', markdown(roadmap.markdown ?? 'No se pudo leer el archivo.')) : tasksBody],
@@ -798,12 +775,15 @@ export function taskScreen(board, view, task) {
       answer ? answerButton(answer, view, { primary: !open }) : null,
       open ? openButton(open, view, { primary: true, key: `open:${open}` }) : null));
   sessionPanel.menuTarget = target;
-  const criteria = task.criteria.map((c) => {
+  const { own } = task;
+  const made = task.results ?? [];
+  const criteria = task.criteria.map((c, at) => {
     const ev = evidence(c.text, task.result);
     const failing = !c.checked && ev.line && /\b(fail|falla|fallas|failed)\b/i.test(ev.line);
     const text = c.text.replace(/\s+[—-]+\s+`[^`]+`\s*$/, '');
     return el('div.citem', { class: c.checked ? 'ok' : failing ? 'fail' : null },
-      el('span.box', { role: 'img', 'aria-label': c.checked ? 'cumplido' : failing ? 'falla' : 'pendiente' }),
+      task.own ? el('button.box', { type: 'button', role: 'checkbox', 'aria-checked': String(c.checked), 'aria-label': c.text, 'data-key': `check:${at}`, onclick: () => toggleCriterion(task, at, view) })
+        : el('span.box', { role: 'img', 'aria-label': c.checked ? 'cumplido' : failing ? 'falla' : 'pendiente' }),
       el('div', el('div.ct', inline(text)),
         ev.commands.length || ev.line ? el('div.ev', ev.commands.length ? el('span.mono', ev.commands.join(' · ')) : null,
           ev.commands.length && ev.line ? ' · ' : null, ev.line ? inline(ev.line) : null) : null));
@@ -815,24 +795,29 @@ export function taskScreen(board, view, task) {
     body: [
       el('div.thead', el('div', el('div.kicker', joinDot(task.tid, phase, task.repo, TASK_WORDS[task.status] ?? task.rawStatus),
         task.conflict ? [' · ', conflictMark(task.conflict)] : null), el('h1', inline(task.title)))),
+      own ? questionPanel(task, view) : null,
       sessionPanel,
+      own ? taskTools(task, view) : null,
       el('div.cols',
         el('div',
+          made.length ? el('section.made', el('h3', 'Resultados'), gallery(made, view.now, { where: false })) : null,
+          own && task.result ? [el('h3', 'Qué se hizo'), el('div.para.md', markdown(task.result))] : null,
           task.goal ? [el('h3', 'Objetivo'), el('div.para', markdown(task.goal))] : null,
           task.scope ? [el('h3', 'Alcance'), el('div.para.md', markdown(task.scope))] : null,
-          el('h3', 'Criterios de aceptación'),
-          task.criteria.length ? el('div.panel.crit', criteria) : el('p.muted', task.file ? 'El archivo de la tarea no tiene criterios.' : 'Esta tarea no tiene archivo.')),
-        el('div.side',
-          el('div.panel', el('h3', 'Pull request'), el('dl.kv',
+          own && !task.criteria.length ? null : el('h3', own ? 'Cómo se sabe que está lista' : 'Criterios de aceptación'),
+          own && !task.criteria.length ? null : task.criteria.length ? el('div.panel.crit', criteria) : el('p.muted', task.file ? 'El archivo de la tarea no tiene criterios.' : 'Esta tarea no tiene archivo.')),
+        own && !pull && !task.events?.length && !task.runs?.length ? null : el('div.side',
+          own && !pull ? null : el('div.panel', el('h3', 'Pull request'), el('dl.kv',
             el('dt', 'Estado'), said.length ? el('dd', said) : el('dd.muted', task.prKnown ? 'sin PR todavía' : 'sin leer: gh no respondió'),
             pull ? checkRows(pull) : null,
             el('dt', 'Base'), el('dd.mono', pull?.baseRefName ?? task.baseBranch ?? '—'),
             task.depends && task.depends !== '—' ? [el('dt', 'Depende de'), el('dd', task.depends)] : null,
             card ? [el('dt', 'Roadmap'), el('dd', el('a', { href: hrefs.roadmap(card.id) }, card.title))] : null)),
-          el('div.panel', el('h3', 'Checks previstos'), planned.length
+          own ? [logPanel(task.events, view.now), runsPanel(task.runs, view.now)] : null,
+          own ? null : el('div.panel', el('h3', 'Checks previstos'), planned.length
             ? el('ul.planned', planned.map((p) => el('li', el('span', p.kind), ' · ', el('span.mono', p.command))))
             : el('p.muted.small', 'Los criterios no nombran ningún comando.')),
-          el('div.panel.runs', el('h3', 'Corridas de localci'),
+          own ? null : el('div.panel.runs', el('h3', 'Corridas de localci'),
             runs === 'unknown' ? el('p.muted.small', 'localci no respondió: no se pueden mostrar sus corridas.')
               : !runs.length ? el('p.muted.small', 'Ninguna corrida para esta rama.')
                 : runs.map((r) => runRow(r, view.now))))),

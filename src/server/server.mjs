@@ -3,12 +3,16 @@ import fs from 'node:fs';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { SECURITY_HEADERS, refusal } from './guard.mjs';
+import { PLUGIN_HEADERS, pluginPage, sendResult } from './files.mjs';
 import { createPeerCheck } from './peer.mjs';
 
 const HOST = '127.0.0.1';
 const BODY_BYTES = 8 * 1024;
 // A question carries its options, and four questions can be long.
 const ASK_BODY_BYTES = 40 * 1024;
+// A roadmap with its tasks, or a page with its blocks.
+const LARGE_BODY_BYTES = 512 * 1024;
+const LARGE = new Set(['/api/plan', '/api/task', '/api/page']);
 // A held answer that was ended is given this long to leave before its connection is cut.
 const FLUSH_MS = 500;
 const MAX_STREAMS = 32;
@@ -27,7 +31,7 @@ const TYPES = {
 // What can be served, by name. A request path is looked up here and never joined to a folder.
 const FILES = new Map(
   ['app.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js', 'answer.js',
-    'drift.js', 'drift.css', 'settings.js', 'settings.css',
+    'drift.js', 'drift.css', 'shell.css', 'blocks.js', 'pages.js', 'results.js', 'model.js', 'plans.js', 'sidebar.js', 'deck.js', 'work.js', 'sheet.js', 'settings.js', 'settings.css',
     'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest', ...ICONS.map((name) => `icons/${name}`)]
     .map((name) => [`/${name}`, name]),
 );
@@ -76,7 +80,7 @@ async function readBody(req, limit = BODY_BYTES) {
 // `onAppStream()` runs each time one connects.
 export async function startServer({
   api, settings = null, preferredPort = null, uiDir = UI, pid = process.pid, log = () => {}, isOwnPeer = createPeerCheck(),
-  onAppStream = () => {},
+  onAppStream = () => {}, db = null, home = null,
 }) {
   const token = randomBytes(32).toString('base64url');
   const boot = randomBytes(8).toString('hex');
@@ -163,6 +167,8 @@ export async function startServer({
     [/^\/api\/tasks\/([^/]+)$/, (id) => api.task(id)],
     [/^\/api\/repos\/([^/]+)$/, (id) => api.repo(id)],
     [/^\/api\/project\/([^/]+)$/, (name) => api.project(name)],
+    [/^\/api\/blocks$/, () => api.blocks()],
+    [/^\/api\/welcome$/, () => api.welcome(port)],
     ...(settings ? [[/^\/api\/settings$/, () => settings.read()]] : []),
   ];
   const WRITES = new Map([
@@ -173,19 +179,25 @@ export async function startServer({
     ['/api/open', (body) => api.open(body)],
     ['/api/ship', (body) => api.ship(body)],
     ['/api/show', (body) => api.show(body)],
+    ['/api/plan', (body) => api.plan(body)],
+    ['/api/task', (body) => api.planTask(body)],
+    ['/api/page', (body) => api.page(body)],
+    ['/api/result', (body) => api.result(body)],
+    ['/api/update', (body) => api.update(body)],
     ['/api/question', (body) => api.question(body)],
     ['/api/answer', (body) => api.answer(body)],
     ...(settings ? [['/api/settings', (body) => settings.write(body)], ['/api/daemon/restart', () => settings.restart()]] : []),
   ]);
 
   // Writes with no read, and say so.
-  const WRITE_ONLY = new Set(['/api/open', '/api/ship', '/api/show', '/api/ask', '/api/question', '/api/answer']);
+  const WRITE_ONLY = new Set(['/api/open', '/api/ship', '/api/show', '/api/ask', '/api/question', '/api/answer',
+    '/api/plan', '/api/task', '/api/page', '/api/result', '/api/update']);
 
   async function route(req, res) {
     const pathname = req.url.split('?')[0];
     if (req.method === 'POST' && pathname === '/api/ask') return ask(req, res);
     if (req.method === 'POST' && WRITES.has(pathname)) {
-      return sendJson(res, 200, await WRITES.get(pathname)(await readBody(req)));
+      return sendJson(res, 200, await WRITES.get(pathname)(await readBody(req, LARGE.has(pathname) ? LARGE_BODY_BYTES : BODY_BYTES)));
     }
     if ((req.method !== 'GET' && req.method !== 'HEAD') || WRITE_ONLY.has(pathname)) {
       throw new HttpError(405, 'method not allowed');
@@ -195,6 +207,13 @@ export async function startServer({
     if (pathname === '/' || pathname === '/index.html') return send(res, 200, TYPES.html, page());
     const file = FILES.get(pathname);
     if (file) return send(res, 200, TYPES[file.split('.').pop()], fs.readFileSync(new URL(file, uiDir)));
+    // A result of a task, and the frame of a plugin (files.mjs). Both are looked up by id or name.
+    const [, kind, name] = /^\/(files|frame)\/([a-z0-9.-]{1,60})$/.exec(pathname) ?? [];
+    if (kind === 'files' && db && sendResult(req, res, { db, home, name, download: /[?&]download\b/.test(req.url) })) return undefined;
+    if (kind === 'frame' && home) {
+      const html = pluginPage(home, name);
+      if (html) return send(res, 200, TYPES.html, html, PLUGIN_HEADERS);
+    }
     for (const [pattern, read] of READS) {
       const match = pattern.exec(pathname);
       if (!match) continue;

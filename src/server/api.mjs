@@ -9,16 +9,18 @@ import { projectRepos } from '../collect/project-view.mjs';
 import { collectSignals, repoRows } from '../collect/signals.mjs';
 import { addDrop, removeDrop } from '../index/drops.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
-import { nextStep, shipCommand } from '../index/next-step.mjs';
+import { nextStep, shipCommand, startPrompt } from '../index/next-step.mjs';
+import { planPath } from '../index/plans.mjs';
 import { isArchived } from '../index/sessions.mjs';
 import { MODES, addPin, addSnooze, fingerprint, listPins, listSnoozes, removePin, removeSnooze, targetKey } from '../index/snoozes.mjs';
 import { createAsks, questionsOf } from './asks.mjs';
 import { canOpen, openInApp, taskSession } from './open-session.mjs';
+import { createOwn, recentEvents } from './own.mjs';
 import { HttpError } from './server.mjs';
 import { repoView } from './repo-view.mjs';
 import { mainCheckoutOf, openShip } from './ship.mjs';
 import { createSnapshot } from './snapshot.mjs';
-import { boardView, publicSession, resolveId, roadmapView, sessionId, targetId, taskView } from './views.mjs';
+import { boardView, publicResults, publicSession, resolveId, roadmapId, roadmapView, taskKey, sessionId, targetId, taskView } from './views.mjs';
 
 // How often a waiting question looks at its session: a record that moved on lets it go even when nobody is watching.
 const SWEEP_MS = 2000;
@@ -29,7 +31,9 @@ const ASKING = /^claude:[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 // `showInApp({ task, roadmap })`: tells Flightdeck.app which screen to show.
 export function createApi({
   db, config, env, home, now = Date.now, publish, watching, log, openSession, showInApp = () => {},
+  autopilot = null, restart = null,
 }) {
+  const own = createOwn({ db, config, env, home, now, autopilot, restart, log, invalidate: () => snapshot.invalidate() });
   // The questions waiting for an answer, in memory. A change in them is a change of the board.
   let reconciling = false;
   let sweep = null;
@@ -70,7 +74,13 @@ export function createApi({
     // Whether, not what: the question's text is not part of the board.
     for (const session of signals.sessions) session.answerable = asks.has(sessionId(session));
     const data = { signals, pins: listPins(db), snoozes: listSnoozes(db) };
-    const board = boardView(data, { config: current, now: at });
+    const extra = {
+      pages: own.pages(), plugins: own.plugins(), update: own.update(),
+      events: recentEvents(db, signals.roadmaps, { idOf: (r) => roadmapId(r.path), taskIdOf: taskKey }),
+      folders: foldersOf(signals).map(({ name, project }) => ({ name, project })),
+      autopilotEnabled: current.autopilot.enabled,
+    };
+    const board = boardView(data, { config: current, now: at, extra });
     // What the board does not show but a roadmap or task does.
     const details = signals.roadmaps.map((r) => [r.path, r.mtime, r.goal, r.releases, r.tasks, r.releasePulls,
       r.staleReleasePulls, r.tasks.map((task) => Boolean(taskSession(r, task)))]);
@@ -84,6 +94,12 @@ export function createApi({
 
   const snapshot = createSnapshot({ build, publish, watching, log });
   const read = async (options) => (await snapshot.read(options)).data;
+
+  // The repos a new roadmap can belong to. The app knows them by name; where they are stays here.
+  function foldersOf(signals) {
+    const rows = [...repoRows(db).filter((row) => row.main), ...signals.roadmaps.filter((r) => r.own).map((r) => ({ name: r.repo, project: r.project, path: r.dir }))];
+    return [...new Map(rows.map((row) => [row.name, row])).values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
 
   function found(id, data, kind) {
     const result = resolveId(id, data.signals);
@@ -138,7 +154,10 @@ export function createApi({
     },
     async roadmap(id) {
       const data = await read();
-      return roadmapView(found(id, data, 'roadmap').roadmap, data);
+      const { roadmap } = found(id, data, 'roadmap');
+      return roadmapView(roadmap, data, {
+        ...(roadmap.own ? own.detail(roadmap) : { own: false }), results: publicResults(roadmap, own.results(roadmap)),
+      });
     },
     async repo(name) {
       const data = await read();
@@ -164,8 +183,33 @@ export function createApi({
     async task(id) {
       const data = await read();
       const { roadmap, task } = taskNamed(id, data);
-      return taskView(roadmap, task, data, { db, config: config(), env, now: now() });
+      const extra = {
+        own: Boolean(roadmap.own), ...(roadmap.own ? own.detail(roadmap, task.tid) : {}), results: publicResults(roadmap, own.results(roadmap, task.tid)),
+      };
+      return taskView(roadmap, task, data, { db, config: config(), env, now: now(), extra });
     },
+    blocks: () => own.blocks(),
+    welcome: (port) => own.welcome(port),
+
+    // { action: 'create', title, goal, tasks, repo, autopilot } makes a roadmap in a repo the board knows by name.
+    // { id, action, … } changes one: edit, autopilot, stop, add.
+    async plan(body) {
+      if (body.action === 'create') {
+        const folders = new Map(foldersOf((await read()).signals).map((row) => [row.name, row.path]));
+        if (body.repo !== undefined && !folders.has(body.repo)) throw new HttpError(400, 'repo is one Flightdeck knows');
+        const plan = own.create({ ...body, folder: folders.get(body.repo) }, new Set(folders.values()));
+        return { ok: true, id: roadmapId(planPath(plan.id)) };
+      }
+      return own.changePlan(found(body.id, await read({ fresh: true }), 'roadmap').roadmap, body);
+    },
+    // { id, action, text, … }: start, answer, block, done, reopen, drop, check, edit, move.
+    async planTask(body) {
+      const { roadmap, task } = found(body.id, await read({ fresh: true }), 'task');
+      return own.changeTask(roadmap, task, body);
+    },
+    page: (body) => own.changePage(body),
+    result: (body) => own.changeResult(body),
+    update: (body) => own.changeUpdate(body),
 
     // { id, mode }: mode null wakes it.
     async snooze(body) {
@@ -240,8 +284,8 @@ export function createApi({
       const { roadmap } = found(body.roadmap, data, 'roadmap');
       const next = nextStep(roadmap, { sessions: data.signals.sessions });
       if (next?.step !== body.step) throw new HttpError(409, 'the next step is not that one');
-      const command = shipCommand(next.step, roadmap.path);
-      const folder = mainCheckoutOf(repoRows(db), roadmap);
+      const command = roadmap.own ? startPrompt(roadmap) : shipCommand(next.step, roadmap.path);
+      const folder = roadmap.own ? roadmap.dir : mainCheckoutOf(repoRows(db), roadmap);
       if (!command) throw new HttpError(409, 'there is no command for this step');
       if (!folder) throw new HttpError(409, 'the main checkout of this roadmap is not known');
       const code = await openShip(command, folder, openSession);
