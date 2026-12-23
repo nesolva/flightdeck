@@ -7,7 +7,7 @@ import { repaintAll } from './glass.js';
 import { answerOpen, focusQuietly, openAnswer, settlePeek, syncAnswer } from './answer.js';
 import { closeOpen, openClose, openDrop } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
-import { blocksKnown, listenToPlugins, loadBlocks, newPage, nothingYet, pageMenu, pageOf, pageScreen, settle, welcome } from './pages.js';
+import { blocksKnown, keepChanges, listenToPlugins, loadBlocks, newPage, nothingYet, pageMenu, pageOf, pageScreen, settle, welcome } from './pages.js';
 import { newRoadmap } from './plans.js';
 import {
   cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
@@ -108,7 +108,10 @@ const boardLike = (r) => ['board', 'project', 'repo'].includes(r.kind);
 async function loadBoard() {
   try {
     if (!blocksKnown()) await loadBlocks().catch(() => {});
-    state.board = await getJson('/api/board');
+    const keep = keepChanges();
+    const board = await getJson('/api/board');
+    if (board.pages) keep(board);
+    state.board = board;
     state.boardError = null;
     state.hidden.clear();
     syncAnswer(answerableIn);

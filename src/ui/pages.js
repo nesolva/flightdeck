@@ -26,13 +26,31 @@ const optionsOf = (definition, block) => ({ ...Object.fromEntries(Object.entries
 // ---- saving ----
 
 const bare = ({ builtIn, changed, ...page }) => page;
-// What is on screen changes at once; the server's answer comes with the next board.
+// The pages changed here that no board read since has shown: a board asked for before a save would bring the page back as
+// it was, and the next change would be made on that.
+const unseen = new Map();
+let sending = Promise.resolve();
+// Called as a board is asked for; what it returns puts the changes made meanwhile on the board that came.
+export function keepChanges() {
+  const seen = [...unseen.values()].filter((each) => each.saved);
+  return (board) => {
+    seen.forEach((each) => unseen.get(each.page.id) === each && unseen.delete(each.page.id));
+    unseen.forEach(({ page }) => Object.assign(board.pages.find((each) => each.id === page.id) ?? {}, page));
+  };
+}
+
+// What is on screen changes at once. One save at a time, in the order they were made.
 async function save(page, view) {
   Object.assign(view.board.pages.find((each) => each.id === page.id) ?? {}, page);
+  const change = { page, saved: false };
+  unseen.set(page.id, change);
   view.redraw();
+  const mine = (sending = sending.catch(() => {}).then(() => postJson('/api/page', { action: 'save', page: bare(page) })));
   try {
-    await postJson('/api/page', { action: 'save', page: bare(page) });
+    await mine;
+    change.saved = true;
   } catch (error) {
+    if (unseen.get(page.id) === change) unseen.delete(page.id);
     view.tell(`No se pudo guardar la página. ${error.say ?? ''}`.trim(), { failed: true });
     view.refresh();
   }
