@@ -26,6 +26,7 @@ const KILL_AFTER_MS = 15_000;
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 const OUTPUT_BYTES = 8 * 1024 * 1024;
 const MAX_ERROR = 200;
+const POWERSHELL = 'WindowsPowerShell\\v1.0\\powershell.exe';
 
 // What a run may always do: keep its task up to date, and commit in its own branch.
 export const OWN_TOOLS = [
@@ -108,7 +109,7 @@ async function commandLine(pid, platform, env) {
     }
   }
   if (platform === 'win32') {
-    const shell = path.join(system32(env), 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const shell = system32(POWERSHELL, env);
     return (await run(shell, ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${Number(pid)}').CommandLine`], { env })).stdout;
   }
   return (await run('ps', ['-ww', '-o', 'args=', '-p', String(pid)], { env })).stdout;
@@ -117,7 +118,7 @@ async function commandLine(pid, platform, env) {
 // The pid of a run that was started and whose pid was not kept, or null. Its session id is in no other command line.
 async function pidOf(sessionId, platform, env) {
   const { stdout } = platform === 'win32'
-    ? await run(path.join(system32(env), 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command',
+    ? await run(system32(POWERSHELL, env), ['-NoProfile', '-NonInteractive', '-Command',
       'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.CommandLine -replace \'\\s+\', \' \')" }'], { env })
     : await run('ps', ['-axww', '-o', 'pid=,args='], { env });
   const line = stdout.split('\n').find((each) => each.includes(sessionId));
@@ -129,7 +130,7 @@ async function stopTree(pid, signal, platform, env) {
   // `kill(-null)` is `kill(0)`: this process's own group.
   if (!(pid > 0)) return;
   if (platform === 'win32') {
-    await run(path.join(system32(env), 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { env });
+    await run(system32('taskkill.exe', env), ['/PID', String(pid), '/T', '/F'], { env });
     return;
   }
   try {

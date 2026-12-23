@@ -146,7 +146,7 @@ test('a pid that is somebody else\'s now is not a run and is never stopped', asy
   assert.deepEqual([stops, s.statuses()[0]], [0, 'blocked']);
 });
 
-test('a run past its time is stopped', { skip: windows }, async () => {
+test('a run past its time is stopped', async () => {
   const s = await setup({ how: { 'T-01': 'hang' }, git: false, settings: { maxMinutes: 5 } });
   s.on();
   const auto = s.make();
