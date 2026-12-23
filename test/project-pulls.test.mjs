@@ -166,9 +166,11 @@ test('project pulls: review requests are unknown for a repo whose own list gh co
 test('project pulls: abandoned is open and older than abandonedDays, any author', async () => {
   const ws = await scratch();
   const gh = stubGh();
+  // One moment for both: a millisecond between them would put the second first.
+  const old = ago(20);
   gh.open('acme-api', [
-    pr(1, { updatedAt: ago(20) }),
-    pr(2, { updatedAt: ago(20), isDraft: true, author: { login: 'globex-bot', is_bot: true } }),
+    pr(1, { updatedAt: old }),
+    pr(2, { updatedAt: old, isDraft: true, author: { login: 'globex-bot', is_bot: true } }),
     pr(3, { updatedAt: ago(2) }),
   ]);
   const byDefault = (await ws.fetch(gh)).get('acme-api');
