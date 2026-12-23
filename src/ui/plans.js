@@ -143,7 +143,10 @@ export function questionPanel(task, view) {
     if (busy || !field.value.trim()) return field.focus();
     if (await view.write(`answer:${task.id}`, '/api/task', { action: 'answer', id: task.id, text: field.value.trim() }, 'Respuesta guardada: la tarea puede seguir.')) drafts.delete(task.id);
   };
-  field.onkeydown = (event) => event.key === 'Enter' && (event.metaKey || event.ctrlKey) && send();
+  // A handler that returns false would swallow the letter.
+  field.onkeydown = (event) => {
+    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) send();
+  };
   return el('div.panel.asking', el('h2', task.status === 'blocked' ? 'Está en pausa' : 'Te pregunta'), el('div.asked', inline(task.question)), field,
     el('div.toolrow', el('button.btn.big.primary', { type: 'button', 'data-key': `answer:${task.id}`, 'aria-disabled': busy ? 'true' : null, onclick: send }, 'Responder')));
 }

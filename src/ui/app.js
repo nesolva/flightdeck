@@ -7,7 +7,7 @@ import { repaintAll } from './glass.js';
 import { answerOpen, focusQuietly, openAnswer, settlePeek, syncAnswer } from './answer.js';
 import { closeOpen, openClose, openDrop } from './close.js';
 import { closeMenu, menuOpen, openMenu } from './menu.js';
-import { listenToPlugins, loadBlocks, newPage, nothingYet, pageMenu, pageOf, pageScreen, settle, welcome } from './pages.js';
+import { blocksKnown, listenToPlugins, loadBlocks, newPage, nothingYet, pageMenu, pageOf, pageScreen, settle, welcome } from './pages.js';
 import { newRoadmap } from './plans.js';
 import {
   cardFacets, hrefs, needsFacets, projectScreen, repoScreen, roadmapScreen, sessionFacets, taskScreen,
@@ -107,6 +107,7 @@ const boardLike = (r) => ['board', 'project', 'repo'].includes(r.kind);
 
 async function loadBoard() {
   try {
+    if (!blocksKnown()) await loadBlocks().catch(() => {});
     state.board = await getJson('/api/board');
     state.boardError = null;
     state.hidden.clear();
@@ -555,7 +556,7 @@ for (const name of ['change', 'focusout']) {
 
 function render() {
   if (choosing) return;
-  if (!state.board) {
+  if (!state.board || (route().kind === 'board' && !blocksKnown())) {
     if (state.boardError) {
       content.replaceChildren(el('div.empty', el('h1', 'No se pudo leer el tablero'),
         el('p.muted', 'Abrí Flightdeck de nuevo. Se vuelve a intentar con el próximo cambio.')));
@@ -719,7 +720,7 @@ navigator.serviceWorker?.register('/sw.js').catch(() => {});
 
 const first = route();
 listenToPlugins(view);
-Promise.all([loadBoard(), loadDetail(first), loadBlocks().catch(() => {})]).then(() => {
+Promise.all([loadBoard(), loadDetail(first)]).then(() => {
   render();
   landed();
 });

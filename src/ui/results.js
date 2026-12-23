@@ -160,14 +160,19 @@ export function openResult(results, start = 0) {
     if (mine === asked && of.length > 1) put({ ...results[at], ...of[0] }, of);
   };
   const several = results.length > 1;
-  const sheet = openSheet({
-    title: 'Resultado', kind: 'viewer', onClose: () => stop?.(),
-    body: () => [el('div.viewmain', several ? iconButton('left', 'Anterior', () => go(at - 1)) : null, main, several ? iconButton('right', 'Siguiente', () => go(at + 1)) : null), versions, caption],
-  });
-  sheet.node.addEventListener('keydown', (event) => {
-    if (!several || event.target.closest('canvas, video, audio, input')) return;
+  const arrows = (event) => {
+    if (!several || event.target.closest?.('canvas, video, audio, input')) return;
     if (event.key === 'ArrowLeft') go(at - 1);
     if (event.key === 'ArrowRight') go(at + 1);
+  };
+  const sheet = openSheet({
+    title: 'Resultado', kind: 'viewer', onClose: () => {
+      stop?.();
+      document.removeEventListener('keydown', arrows, true);
+    },
+    body: () => [el('div.viewmain', several ? iconButton('left', 'Anterior', () => go(at - 1)) : null, main, several ? iconButton('right', 'Siguiente', () => go(at + 1)) : null), versions, caption],
   });
+  // On the document: the button that had the focus may be gone with the version it showed.
+  document.addEventListener('keydown', arrows, true);
   go(at);
 }

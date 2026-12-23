@@ -61,7 +61,7 @@ test('project screen: a repo row opens the repo screen and back returns', async 
     await row(page, repo).click();
     await expect(page).toHaveURL(new RegExp(`#/repo/${repo}$`));
     await expect(page.getByRole('heading', { name: /Ramas y worktrees/ })).toBeVisible();
-    await page.getByRole('link', { name: /Storefront/ }).click();
+    await page.getByRole('main').or(page.getByRole('banner')).getByRole('link', { name: 'Storefront', exact: true }).click();
     await expect(page).toHaveURL(/#\/p\/Storefront$/);
   }
   // The back link names the project once the repo's own answer is in, so Esc waits for it.

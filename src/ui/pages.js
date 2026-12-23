@@ -10,8 +10,11 @@ const SPAN = { third: 2, half: 3, 'two-thirds': 4, full: 6 };
 const SIZE_NAMES = { third: 'Un tercio', half: 'Media página', 'two-thirds': 'Dos tercios', full: 'Todo el ancho' };
 const ICON_NAMES = { now: 'Ahora', flight: 'Vuelo', map: 'Mapa', agents: 'Agentes', gallery: 'Galería', star: 'Estrella', grid: 'Grilla', chart: 'Gráfico', note: 'Nota', code: 'Código', brush: 'Pincel', cube: 'Cubo' };
 
-let known = { blocks: {}, icons: [], sizes: [] };
-export const loadBlocks = () => getJson('/api/blocks').then((value) => (known = value));
+// The definitions of the blocks. No page is drawn before they are here: without them a block has no options.
+let known = null;
+export const blocksKnown = () => known !== null;
+let asking = null;
+export const loadBlocks = () => (asking ??= getJson('/api/blocks').then((value) => (known = value)).finally(() => (asking = null)));
 
 export const pageHref = (page, pages) => (page.id === pages.find((each) => !each.hidden)?.id ? '#/' : `#/v/${encodeURIComponent(page.id)}`);
 export const pageOf = (board, id) => board.pages.find((page) => (id ? page.id === id : !page.hidden)) ?? null;
@@ -312,7 +315,9 @@ export function pageScreen(view, page, editing) {
   const add = editing ? el('button.addblock', { type: 'button', 'data-key': 'addblock', onclick: () => openPicker(page, view) }, icon('plus', 18), 'Agregar un bloque') : null;
   settle(shown.grid, [...shells, add].filter(Boolean));
   shown.grid.classList.toggle('editing', editing);
-  shown.grid.ondragover = editing ? (event) => event.dataTransfer.types.includes('text/x-flightdeck-block') && event.preventDefault() : null;
+  shown.grid.ondragover = editing ? (event) => {
+    if (event.dataTransfer.types.includes('text/x-flightdeck-block')) event.preventDefault();
+  } : null;
   shown.grid.ondrop = editing ? (event) => drop(event, page, view) : null;
   const empty = !page.blocks.length && !editing ? el('div.nothing-here', el('p.t', 'Esta página está vacía'), el('button.btn.primary', { type: 'button', onclick: () => view.edit(page.id) }, 'Agregar bloques')) : null;
   // Not under the hands of whoever is writing the name.
