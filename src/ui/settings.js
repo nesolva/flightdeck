@@ -1,13 +1,14 @@
 // Ajustes: the app's appearance from GET /api/settings (theme and animated glass, applied on load and on every
-// `settings` event), and the screen #/ajustes/<panel> with its six panes. Every
+// `settings` event), and the screen #/ajustes/<panel> with its panes. Every
 // control saves on change through one queue of writes, each carrying the version the last one returned.
 import { ago, el, getJson, plural } from './dom.js';
 import { setDrift } from './drift.js';
 import { glass } from './glass.js';
+import { applyUpdate } from './sidebar.js';
 
 export const PANES = [
   ['general', 'General'], ['proyectos', 'Proyectos'], ['notificaciones', 'Notificaciones'], ['apariencia', 'Apariencia'],
-  ['integraciones', 'Integraciones'], ['limpieza', 'Limpieza'],
+  ['autopilot', 'Autopilot'], ['integraciones', 'Integraciones'], ['limpieza', 'Limpieza'], ['actualizacion', 'Actualización'],
 ];
 const NOTIFY = [
   ['asked', 'Un agente te pregunta algo'], ['permission', 'Un agente pide permiso'],
@@ -17,6 +18,9 @@ const NOTIFY = [
 const STOPS = {
   'notify.afterMinutes': [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120],
   staleDays: [1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60],
+  'autopilot.parallel': [1, 2, 3, 4, 5, 6],
+  'autopilot.maxMinutes': [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480],
+  'autopilot.maxBudgetUsd': [0, 1, 2, 5, 10, 20, 50, 100, 200, 500],
   silentMinutes: [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240],
 };
 const LOCALCI_README = 'https://github.com/nesolva/localci#readme';
@@ -31,7 +35,7 @@ const s = {
   returnTo: '#/',
   stamp: 0,
 };
-let hooks = { render() {}, repaint() {}, say() {} };
+let hooks = { render() {}, repaint() {}, say() {}, view: () => null };
 const inputs = new Map(); // text fields live across renders, so a re-render never eats what is being typed
 
 // A field's `change` fires on blur, during the mousedown of the button that ends the edit: re-rendering then would
@@ -381,7 +385,7 @@ function apariencia() {
       row(lines('Encabezados', 'Proyecto, repo y roadmap'), toggle('appearance.animateHeaders', 'Encabezados')),
       row(lines('Tarjetas', 'En el tablero y en cada proyecto'), toggle('appearance.animateCards', 'Tarjetas')),
     ),
-    el('p.muted.note', 'Si macOS tiene activado “Reducir movimiento”, no se anima nada.'),
+    el('p.muted.note', 'Si tu computadora tiene activado “Reducir movimiento”, no se anima nada.'),
   ];
 }
 
@@ -410,7 +414,7 @@ function integraciones() {
   const cpu = d.cpuShare === null ? null : `${(d.cpuShare * 100).toLocaleString('es', { maximumFractionDigits: 1 })} % de CPU en los últimos segundos`;
   const mb = `${Math.round(d.rss / 1048576)} MB`;
   return [
-    group(hookRow('claude', 'Claude Code'), hookRow('cursor', 'Cursor')),
+    group(hookRow('claude', 'Claude Code'), hookRow('codex', 'Codex'), hookRow('cursor', 'Cursor')),
     group(
       cliRow(i.gh, 'GitHub CLI', { missing: 'No está instalado: los PRs no se muestran', found: `PRs cada ${Math.round(s.data.config.cache.ghSeconds / 60)} min` }),
       cliRow(i.localci, 'localci', {
@@ -444,7 +448,80 @@ function limpieza() {
   ];
 }
 
-const BUILD = { general, proyectos, notificaciones, apariencia, integraciones, limpieza };
+// What each mode lets a run do, for someone who never read about permission modes.
+const MODES = {
+  acceptEdits: ['Editar archivos', 'Escribe y cambia archivos del proyecto. Otros comandos, sólo los que estén en la lista.'],
+  auto: ['Decidir solo', 'Claude decide qué es seguro correr y evita lo riesgoso.'],
+  dontAsk: ['Sólo lo permitido', 'Nada fuera de la lista y de lo que ya permitiste en Claude Code.'],
+};
+
+function autopilot() {
+  const { autopilot: now } = s.data.config;
+  const model = field('autopilot.model', () => el('input.text', {
+    type: 'text', 'aria-label': 'Modelo', spellcheck: 'false', autocomplete: 'off', placeholder: 'El de tu Claude Code', 'data-key': 'autopilot.model',
+    onchange: (event) => save({ 'autopilot.model': event.target.value.trim() }),
+  }));
+  if (document.activeElement !== model) model.value = now.model;
+  return [
+    group(row(lines('Autopilot', 'Los roadmaps que lo tengan encendido avanzan solos, con Claude Code. Cada uno se enciende desde su página.'), toggle('autopilot.enabled', 'Autopilot'))),
+    label('Qué puede hacer sin preguntarte'),
+    group(
+      Object.entries(MODES).map(([mode, [name, words]]) => el('label.srow.radio', el('div.sl', lines(name, words)),
+        el('input', { type: 'radio', name: 'permission-mode', checked: now.permissionMode === mode, 'data-key': `mode:${mode}`, onchange: () => save({ 'autopilot.permissionMode': mode }) }))),
+      row(s.open === 'autopilot.allowedTools' ? [el('div', 'Comandos permitidos'), listEditor('autopilot.allowedTools', 'Comandos permitidos, uno por línea')]
+        : lines('Comandos permitidos', now.allowedTools.length ? el('span.pills', pills(now.allowedTools)) : 'Ninguno de más. Uno por línea, como Bash(npm test *)'), editButton('autopilot.allowedTools', 'Comandos permitidos')),
+    ),
+    fieldError('autopilot.permissionMode'), fieldError('autopilot.allowedTools'),
+    label('Límites'),
+    group(
+      row(lines('Tareas a la vez', 'Una por roadmap'), stepper('autopilot.parallel', { label: 'Tareas a la vez', say: (v) => String(v) })),
+      row(lines('Tiempo por tarea', 'Después se detiene y te avisa'), stepper('autopilot.maxMinutes', { label: 'Minutos por tarea', say: (v) => `${v} min` })),
+      row(lines('Gasto por tarea', 'Para cuentas que pagan por uso'), stepper('autopilot.maxBudgetUsd', { label: 'Gasto por tarea', say: (v) => (v ? `US$ ${v}` : 'Sin límite') })),
+      row(lines('Modelo', el('div.under', model))),
+    ),
+    fieldError('autopilot.parallel'), fieldError('autopilot.maxMinutes'), fieldError('autopilot.maxBudgetUsd'), fieldError('autopilot.model'),
+  ];
+}
+
+let looking = false;
+async function lookForUpdate() {
+  if (looking) return;
+  looking = true;
+  delete s.errors.update;
+  changed();
+  try {
+    const found = await post('/api/update', { action: 'check' });
+    if (!found.available && !found.error) hooks.say('Tenés la última versión.');
+  } catch (error) {
+    s.errors.update = errorText(error);
+  }
+  looking = false;
+  await hooks.view()?.refresh();
+  changed();
+}
+
+function actualizacion() {
+  const view = hooks.view();
+  const update = view?.board?.update;
+  if (!update) return [el('p.muted', 'Todavía no se sabe qué versión hay.')];
+  const failed = update.last?.to === update.latest ? update.last?.error : null;
+  const said = update.updating ? 'Actualizando. Se vuelve a abrir solo.' : update.available ? `Hay una versión nueva: ${update.latest}`
+    : update.checkedAt ? `Es la última. Lo miré ${ago(update.checkedAt)}.` : 'Todavía no busqué versiones nuevas.';
+  return [
+    group(row(lines(`Flightdeck ${update.current}`, said), update.available
+      ? el('button.btn.w.primary', { type: 'button', disabled: update.updating, 'data-key': 'apply-update', onclick: () => applyUpdate(view) }, 'Actualizar')
+      : el('button.btn.w', { type: 'button', disabled: looking, 'data-key': 'check-update', onclick: lookForUpdate }, looking ? 'Buscando…' : 'Buscar'))),
+    failed || update.error ? el('p.ferr', { role: 'alert' }, failed ? `No se pudo actualizar: ${failed}` : 'No se pudo preguntar si hay una versión nueva. ¿Hay internet?') : null,
+    fieldError('update'),
+    group(
+      row(lines('Avisarme cuando haya una versión nueva', 'Pregunta una vez por día a npm. No manda nada tuyo.'), toggle('updates.check', 'Avisarme cuando haya una versión nueva')),
+      update.byHand ? row(lines('Actualizar a mano', el('span.mono', update.byHand)), el('button.btn.w', { type: 'button', 'data-key': 'copy-update', onclick: () => copy(update.byHand) }, 'Copiar')) : null,
+    ),
+    fieldError('updates.check'),
+  ];
+}
+
+const BUILD = { general, proyectos, notificaciones, apariencia, autopilot, integraciones, limpieza, actualizacion };
 
 function copy(text) {
   navigator.clipboard.writeText(text).then(() => hooks.say(`Copiado: ${text}`), () => hooks.say('No se pudo copiar'));
@@ -472,15 +549,14 @@ export function settingsScreen(panel) {
   } else body = BUILD[pane[0]]();
   return {
     title: `Ajustes · ${pane[1]}`,
-    back: { label: s.returnTo === '#/' || !s.returnTo ? 'Tablero' : 'Volver', href: s.returnTo || '#/' },
-    center: el('span.tb-title', pane[1]),
-    body: [el('div.settings', nav, el('section.pane', { 'aria-label': pane[1] }, body))],
+    back: { label: s.returnTo === '#/' || !s.returnTo ? 'Inicio' : 'Volver', href: s.returnTo || '#/' },
+        body: [el('div.settings', nav, el('section.pane', { 'aria-label': pane[1] }, body))],
   };
 }
 
 // `events`: the page's event stream. `render`: re-renders the page; `repaint`: repaints the glass after a theme change.
-export function initSettings({ events, render, repaint, say = () => {} }) {
-  hooks = { render, repaint, say };
+export function initSettings({ events, render, repaint, say = () => {}, view = () => null }) {
+  hooks = { render, repaint, say, view };
   if (isSettings(location.hash)) s.returnTo = '#/';
   window.addEventListener('hashchange', (event) => {
     const from = new URL(event.oldURL).hash;

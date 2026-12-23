@@ -116,13 +116,14 @@ function needsItems(roadmaps, sessions, pins) {
   });
 }
 
-// What comes next in a roadmap: open rows nobody has begun and nothing holds back.
+// What comes next in a roadmap: the open rows that can start now, then those that only wait for one already under way,
+// with its id in `after`.
 function upNext(roadmap) {
-  const closed = new Set(roadmap.tasks.filter((task) => CLOSED.has(task.status)).map((task) => task.tid));
-  const ids = new Set(roadmap.tasks.map((task) => task.tid));
-  return roadmap.tasks
-    .filter((task) => (task.status === 'todo' || task.status === 'ready') && (task.depends ?? '').split(/[,\s]+/).every((tid) => !ids.has(tid) || closed.has(tid)))
-    .slice(0, 3).map((task) => ({ id: taskKey(roadmap, task), tid: task.tid, title: task.title }));
+  const status = new Map(roadmap.tasks.map((task) => [task.tid, task.status]));
+  const waits = (task) => (task.depends ?? '').split(/[,\s]+/).filter((tid) => status.has(tid) && !CLOSED.has(status.get(tid)));
+  const open = roadmap.tasks.filter((task) => task.status === 'todo' || task.status === 'ready').map((task) => ({ task, held: waits(task) }));
+  return [...open.filter(({ held }) => !held.length), ...open.filter(({ held }) => held.length && held.every((tid) => status.get(tid) === 'in progress'))]
+    .slice(0, 3).map(({ task, held }) => ({ id: taskKey(roadmap, task), tid: task.tid, title: task.title, after: held[0] ?? null }));
 }
 
 const UNFINISHED = new Set(['todo', 'in progress', 'needs you', 'changes asked', 'blocked', 'ready']);
@@ -147,7 +148,7 @@ function card(roadmap, needs, pins, known = null, sessions = []) {
     dropped: roadmap.dropped ?? null,
     own: Boolean(roadmap.own),
     autopilot: roadmap.own ? roadmap.autopilot : null,
-    // The first tasks that can start, in words.
+    // The first tasks that can start, or that follow what is under way, in words.
     upNext: upNext(roadmap),
     sessions: (roadmap.sessions ?? []).filter((s) => s.state !== 'ended').map(publicSession),
     // The step, without its command or the path: the board never says where a file is.

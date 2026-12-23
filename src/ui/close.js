@@ -35,7 +35,7 @@ const GROUPS = { worktree: 'Worktrees', branch: 'Ramas', remote: 'Ramas remotas'
 // A sweep can keep dozens of things: the first few are shown, then how many more.
 const KEPT_SHOWN = 5;
 const DONE_WORDS = { worktree: 'borrado', branch: 'borrada', remote: 'borrada', session: 'oculta del tablero', build: 'borrada' };
-const TOOLS = { claude: 'Claude Code', cursor: 'Cursor' };
+const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' };
 const STEP = 0.25;
 
 // [number, unit] in Spanish: 380 MB, 1,2 GB, 64 KB.

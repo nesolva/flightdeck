@@ -170,7 +170,7 @@ function draw(board, view, options) {
   if (!items.length) {
     const [title, words] = WORDS[options.show];
     const more = options.include === 'active' ? itemsOf(board, view, options, 'all').length : 0;
-    return el('div.nothing-here', el('p.t', title), el('p.muted', more ? `Hay ${more} que no se mueven ahora: elegí «Todo lo abierto» para verlos.` : words));
+    return el('div.nothing-here', el('p.t', title), el('p.muted', more ? `Hay ${more} que no se mueven ahora: elegí «Lo abierto» para verlos.` : words));
   }
   const groups = groupsOf(items, options);
   // Roadmaps by state, in cards: those that move are cards, the rest are lines that say why they do not.
@@ -179,25 +179,27 @@ function draw(board, view, options) {
     return [by.flying.length ? el('section', heading(groups[0]), cards(groups[0].items, board, view, options)) : null, restingSections(by, view.now), closedSection(by, view.now)];
   }
   if (options.layout === 'columns') {
-    const shown = options.group === 'state' ? groups.filter((group) => group.items.length || group.key !== 'silent') : groups;
+    const shown = options.group === 'state' ? groups.filter((group) => group.items.length || !(group.key === 'silent' || group.key === 'closed' || (group.key === 'done' && options.include !== 'all') || (group.key === 'todo' && options.include === 'active'))) : groups;
     return el('div.columns', { tabindex: '-1' }, shown.map((group) => el('section.column', group.name ? heading(group) : null,
       group.items.slice(0, 60).map((i) => CARD[options.show](i.it, board, view, options, { word: options.group !== 'state' })),
       group.items.length > 60 ? el('p.muted', `y ${group.items.length - 60} más`) : null, !group.items.length ? el('p.muted.void', 'Nada acá') : null)));
   }
   const put = options.layout === 'list' ? rows : cards;
-  return groups.filter((group) => group.items.length).map((group) => (group.name ? el('section', heading(group), put(group.items, board, view, options)) : el('div', put(group.items, board, view, options))));
+  const drawn = groups.filter((group) => group.items.length).map((group) => (group.name ? el('section', { 'data-n': options.layout === 'cards' ? String(Math.min(3, group.items.length)) : null }, heading(group), put(group.items, board, view, options)) : el('div', put(group.items, board, view, options))));
+  return options.layout === 'cards' && options.group !== 'none' ? el('div.groups', drawn) : drawn;
 }
 
 // The options as controls: `change(patch)` saves them with the page.
-function toolbar(options, definitions, change) {
-  const choice = (key, name) => el('label.pickone', el('span', name), el('select', { 'data-key': `deck:${key}`, onchange: (event) => change({ [key]: event.target.value }) },
+function toolbar(board, options, definitions, change) {
+  const choice = (key, name, said = false) => el('label.pickone', said ? el('span', name) : null, el('select', { 'data-key': `deck:${key}`, 'aria-label': said ? null : name, onchange: (event) => change({ [key]: event.target.value }) },
     Object.entries(definitions[key].choices).map(([value, label]) => el('option', { value, selected: options[key] === value }, label))));
+  const agents = new Set(allSessions(board).map((session) => session.tool)).size;
   const flag = (key, name) => el('button.flag', { type: 'button', 'aria-pressed': String(options[key]), 'data-key': `deck:${key}`, onclick: () => change({ [key]: !options[key] }) }, name);
   return el('div.deckbar', { role: 'toolbar', 'aria-label': 'Cómo se ve el tablero' },
     el('div.seg', { role: 'group', 'aria-label': 'Qué mostrar' }, Object.entries(definitions.show.choices).map(([value, label]) =>
       el('button', { type: 'button', 'aria-pressed': String(options.show === value), 'data-key': `deck:show:${value}`, onclick: () => change({ show: value }) }, label))),
-    choice('group', 'Agrupar'), choice('include', 'Incluir'), choice('layout', 'Ver como'), choice('sort', 'Orden'), choice('agent', 'Agente'),
+    choice('group', 'Agrupar', true), choice('include', 'Incluir'), choice('layout', 'Ver como'), choice('sort', 'Orden'), agents > 1 || options.agent !== 'any' ? choice('agent', 'Agente') : null,
     el('div.flags', flag('results', 'Resultados'), flag('activity', 'Qué sigue')));
 }
 
-export const deck = ({ board, view, options, definition, change }) => [definition ? toolbar(options, definition.options, change) : null, draw(board, view, options)];
+export const deck = ({ board, view, options, definition, change }) => [definition ? toolbar(board, options, definition.options, change) : null, draw(board, view, options)];

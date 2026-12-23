@@ -82,7 +82,7 @@ export function pluginSource(home, name) {
 
 const STARTER = {
   'plugin.json': (name, title) => `${JSON.stringify({
-    title, about: 'Say in one line what this block shows.', size: 'half',
+    title, about: 'Contá en una línea qué muestra este bloque.', size: 'half',
     options: { limit: { label: 'Cuántos mostrar', type: 'number', default: 5 } },
   }, null, 2)}\n`,
   'index.js': () => `// A Flightdeck block. It runs alone in its own frame: no network, no imports, only what \`flightdeck\` gives it.

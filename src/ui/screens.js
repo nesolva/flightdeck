@@ -121,7 +121,7 @@ function needTarget(item, board) {
   if (item.kind === 'question' && item.count > 1) title = `${item.title} (${item.count} abiertas)`;
   if (item.kind === 'ready') title = joinDot(item.id, item.title);
   if (item.kind === 'check') title = `PR #${item.pr}: falla ${item.checks.join(', ')}`;
-  if (item.kind === 'session' && !item.task) title = session?.branch ? `Sesión suelta en ${session.branch}` : `Sesión suelta en ${item.title}`;
+  if (item.kind === 'session' && !item.task) title = session?.title && !/^sesi[oó]n /i.test(session.title) ? session.title : session?.branch ? `Sesión suelta en ${session.branch}` : `Sesión suelta en ${item.title}`;
   else if (item.kind !== 'question' && item.kind !== 'ready' && item.id && !title.startsWith(item.id)) title = `${item.id} ${title}`;
   const where = joinDot(card?.title, item.kind === 'ready' || item.kind === 'check' ? (item.prUrl ? `PR #${item.pr}` : null) : null,
     session?.repo ?? card?.repo ?? item.project);
@@ -145,6 +145,7 @@ function needTarget(item, board) {
   return {
     word: NEED_WORDS[word] ?? [word, 's-q'],
     title, where, nav, action, open, answer, session, card, drop, gate: item.kind === 'gate' ? item.gate : null,
+    question: item.question ?? (item.task ? board.tasks?.find((each) => each.id === item.task)?.question : null) ?? null,
     tool: item.tool ? TOOLS[item.tool] : session ? TOOLS[session.tool] : null,
     since: session?.since ?? card?.updatedAt ?? null,
     menu: {
@@ -214,14 +215,14 @@ export function needsPanel(all, board, now, view, limit = NEEDS_ROWS) {
       ? openButton(t.open, view, { primary: index === 0, key: `open:${t.menu.id}:${item.kind}` })
       : t.action.external
         ? el('a.btn.w', { href: t.action.href, target: '_blank', rel: 'noopener noreferrer', class: index === 0 ? 'primary' : null }, t.action.label)
-        : el('a.btn.w', { href: t.action.href, class: index === 0 ? 'primary' : null, tabindex: '-1' }, t.action.label);
+        : el('a.btn.w', { href: t.action.href, class: index === 0 ? 'primary' : null, tabindex: '-1' }, t.question ? 'Responder' : t.action.label);
     // "Abrir sesión" stays the main button; with nothing to open, answering is the row's action.
     const actions = t.answer ? el('div.acts2', answerButton(t.answer, view, { primary: !t.open && index === 0 }), button) : button;
     const row = el('div.nrow', { 'data-href': t.nav, class: depth[index] ? `child${depth[index] > 1 ? ' deep' : ''}` : null },
       el('div.saying', el('span.state', { class: tone }, word), conflictMark(item.conflict)),
       el('div.what', el('a.t', { href: t.nav ?? t.action.href, 'data-nav': '', 'data-key': `need:${t.menu.id}:${item.kind}` }, inline(t.title)),
-        metaLine(t, now, view)),
-      el('span.agent', t.tool ?? '—'),
+        t.question ? el('p.ask', inline(t.question)) : null, metaLine(t, now, view)),
+      el('span.agent', t.tool ?? ''),
       el('span.age', t.since ? age(t.since, now) : ''),
       actions);
     row.menuTarget = t.menu;
@@ -813,7 +814,7 @@ export function taskScreen(board, view, task) {
             el('dt', 'Base'), el('dd.mono', pull?.baseRefName ?? task.baseBranch ?? '—'),
             task.depends && task.depends !== '—' ? [el('dt', 'Depende de'), el('dd', task.depends)] : null,
             card ? [el('dt', 'Roadmap'), el('dd', el('a', { href: hrefs.roadmap(card.id) }, card.title))] : null)),
-          own ? [logPanel(task.events, view.now), runsPanel(task.runs, view.now)] : null,
+          own ? [logPanel(task.events, view.now, { one: true }), runsPanel(task.runs, view.now)] : null,
           own ? null : el('div.panel', el('h3', 'Checks previstos'), planned.length
             ? el('ul.planned', planned.map((p) => el('li', el('span', p.kind), ' · ', el('span.mono', p.command))))
             : el('p.muted.small', 'Los criterios no nombran ningún comando.')),

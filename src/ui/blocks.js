@@ -44,7 +44,7 @@ function agents({ board, view, options }) {
       el('div.who', el('span.proj', projectDot(s.project), s.project ?? s.repo), el('span.muted', about(s)[0] ?? (s.repo !== s.project ? s.repo : null) ?? ''), toolMark(s.tool)),
       el('div.saying', el('a.now', { href: sessionHref(s), 'data-nav': '', 'data-key': `session:${s.id}` }, now), also ? el('p.also', also) : null, next ? el('p.next', el('span', 'Después'), next) : null),
       el('div.tail', stateMark(s), el('span.muted', ago(s.since, view.now)), steps(done, total)),
-      strip(results, 1));
+      strip(results, 1) ?? el('span.nostrip'));
     row.menuTarget = sessionTarget(s, board);
     return row;
   }))];
@@ -63,17 +63,17 @@ function next({ board, view, options }) {
   if (!rows.length) return null;
   // One of each roadmap first, then the second ones.
   const turn = new Map();
-  const order = rows.map((row) => ({ ...row, turn: turn.set(row.c.id, (turn.get(row.c.id) ?? -1) + 1).get(row.c.id) })).sort((a, b) => a.turn - b.turn);
+  const order = rows.map((row) => ({ ...row, turn: turn.set(row.c.id, (turn.get(row.c.id) ?? -1) + 1).get(row.c.id) })).sort((a, b) => a.turn - b.turn || (b.task.after !== null) - (a.task.after !== null));
   return [title('Qué sigue'), el('div.panel.nexts', order.slice(0, options.limit).map(({ c, task }) =>
     el('a.nextrow', { href: hrefs.task(task.id), 'data-nav': '', 'data-key': `next:${task.id}` }, projectDot(c.project),
-      el('div.what', el('span.t', task.title), el('span.m', joinDot(task.tid, c.title))), c.autopilot ? el('span.auto', { title: 'Avanza solo' }, icon('play', 12)) : null)))];
+      el('div.what', el('span.t', task.title), el('span.m', joinDot(task.after ? `cuando termine ${task.after}` : null, c.title))), c.autopilot ? el('span.auto', { title: 'Avanza solo' }, icon('play', 12)) : null)))];
 }
 
 function stuck({ board, view }) {
   const { cards } = boardParts(board, view);
   const blocked = (board.tasks ?? []).filter((t) => t.status === 'blocked' && !t.snoozed && !view.hidden.has(t.id) && matches({ tools: [], project: t.project, repos: [t.repo], states: ['sin-movimiento'], text: joinDot(t.title, t.roadmapTitle) }, view.filters, view.search) && (!view.focus || t.pinned));
   if (!cards.still.length && !blocked.length) return null;
-  return [title('Parado', cards.still.length + blocked.length), el('div.quiet',
+  return [title('Parado', cards.still.length + blocked.length), el('div.panel.quiet',
     blocked.map((t) => el('a.qrow.road.still', { href: hrefs.task(t.id), 'data-nav': '', 'data-key': `stuck:${t.id}` }, el('span.name', el('span', t.title)), el('span.at', t.roadmapTitle), el('span.say', t.question ?? t.note ?? 'Bloqueada'))),
     quietRows(cards.still, (c) => stillWhy(c, view.now), { key: 'stuck', kind: 'still' }))];
 }

@@ -16,9 +16,9 @@ const DECK = {
   show: { label: 'Qué mostrar', choices: { sessions: 'Sesiones', tasks: 'Tareas', roadmaps: 'Roadmaps' }, default: 'sessions' },
   group: { label: 'Agrupar por', choices: { none: 'Sin agrupar', project: 'Proyecto', roadmap: 'Roadmap', agent: 'Agente', state: 'Estado', repo: 'Repo' }, default: 'project' },
   layout: { label: 'Disposición', choices: { cards: 'Tarjetas', list: 'Lista', columns: 'Columnas' }, default: 'cards' },
-  sort: { label: 'Orden', choices: { attention: 'Lo que te necesita primero', recent: 'Lo último primero', name: 'Por nombre' }, default: 'attention' },
-  include: { label: 'Incluir', choices: { active: 'Sólo lo que se mueve', open: 'Todo lo abierto', all: 'También lo terminado' }, default: 'active' },
-  agent: { label: 'Agente', choices: { any: 'Todos', claude: 'Claude', codex: 'Codex', cursor: 'Cursor' }, default: 'any' },
+  sort: { label: 'Orden', choices: { attention: 'Primero lo que te espera', recent: 'Lo más reciente', name: 'Por nombre' }, default: 'attention' },
+  include: { label: 'Incluir', choices: { active: 'En movimiento', open: 'Lo abierto', all: 'Todo' }, default: 'active' },
+  agent: { label: 'Agente', choices: { any: 'Todos los agentes', claude: 'Claude', codex: 'Codex', cursor: 'Cursor' }, default: 'any' },
   project: { label: 'Sólo del proyecto', type: 'text', default: '' },
   results: { label: 'Ver resultados en las tarjetas', type: 'boolean', default: true },
   activity: { label: 'Ver qué hace ahora y qué sigue', type: 'boolean', default: true },
@@ -34,7 +34,7 @@ export const BLOCKS = {
     idle: { label: 'Mostrar también los que esperan', type: 'boolean', default: false },
     results: { label: 'Ver el último resultado', type: 'boolean', default: true },
   } },
-  next: { title: 'Qué sigue', about: 'Las próximas tareas que pueden empezar en cada roadmap.', size: 'third', options: {
+  next: { title: 'Qué sigue', about: 'Las próximas tareas de cada roadmap.', size: 'third', options: {
     limit: { label: 'Cuántas mostrar', type: 'number', default: 6, min: 1, max: 50 },
   } },
   stuck: { title: 'Parado', about: 'Lo que está bloqueado y lo que hace días que no se mueve.', size: 'half', options: {} },
@@ -53,7 +53,7 @@ export const BLOCKS = {
 const block = (name, more = {}) => ({ id: name, block: name, ...more });
 export const DEFAULT_PAGES = [
   { id: 'ahora', name: 'Ahora', icon: 'now', blocks: [
-    block('summary'), block('agents'), block('needs'), block('next'), block('results', { options: { limit: 6 } }), block('stuck'), block('activity'),
+    block('summary'), block('agents'), block('needs'), block('next'), block('results', { options: { limit: 6 } }), block('activity', { options: { limit: 8 } }), block('stuck'),
   ] },
   { id: 'en-vuelo', name: 'En vuelo', icon: 'flight', blocks: [block('deck', { options: { show: 'sessions', group: 'project' } })] },
   { id: 'roadmaps', name: 'Roadmaps', icon: 'map', blocks: [block('deck', { options: { show: 'roadmaps', group: 'state', include: 'all' } })] },

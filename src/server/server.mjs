@@ -22,7 +22,7 @@ const PING_MS = 15_000;
 const UI = new URL('../ui/', import.meta.url);
 const ICONS = [
   'icon-dark.svg', 'icon-dark-256.png', 'icon-dark-512.png', 'icon-dark-maskable-192.png',
-  'icon-dark-maskable-512.png', 'favicon.svg', 'apple-touch-icon.png',
+  'icon-dark-maskable-512.png', 'favicon.svg', 'pick.svg', 'apple-touch-icon.png',
 ];
 const TYPES = {
   html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',

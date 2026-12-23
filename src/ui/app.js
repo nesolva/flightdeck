@@ -565,7 +565,7 @@ function render() {
   const r = route();
   // Nothing shown changed: the page is left as it is, focus, hover and scroll included.
   // Ajustes changes with its own data, not with every board version: a re-render must not catch a field mid-word.
-  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? settingsStamp() : state.board.version, state.detail?.key === r.key ? state.detail : null,
+  const signature = JSON.stringify([location.hash, r.kind === 'settings' ? [settingsStamp(), state.board.update] : state.board.version, state.detail?.key === r.key ? state.detail : null,
     [...state.hidden], [...state.opening], [...state.shipping], [...state.sending], state.editing, updateStamp(), state.focus, state.allNeeds, state.search, Object.values(state.filters).map((s) => [...s]), Math.floor(Date.now() / 60_000), theme()]);
   if (signature === lastSignature) return;
   lastSignature = signature;
@@ -711,7 +711,7 @@ const events = new EventSource('/api/events');
 // A new start has a new token: only a new page has it.
 events.addEventListener('hello', (event) => (JSON.parse(event.data).boot === boot ? refresh() : location.reload()));
 events.addEventListener('board', () => refresh());
-initSettings({ events, render: () => render(), repaint: repaintAll, say });
+initSettings({ events, render: () => render(), repaint: repaintAll, say, view });
 // Ages move on by themselves.
 setInterval(render, 60_000);
 

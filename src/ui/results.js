@@ -123,11 +123,12 @@ export function openResult(results, start = 0) {
   const put = (result, of) => {
     stop?.();
     detail.textContent = '';
-    const { node, stop: next } = stage(result, (words) => (detail.textContent = words));
+    const { node, stop: next } = stage(result, (words) => (detail.textContent = `· ${words}`));
     stop = next ?? null;
     main.replaceChildren(node);
+    sheet.node.querySelector('h2').textContent = result.name;
     caption.replaceChildren(...[
-      el('div', el('h3', result.name), result.note ? el('p', result.note) : null,
+      el('div', result.note ? el('p', result.note) : null,
         el('p.muted', joinDot(kindOf(result)[0], result.bytes ? bytesSay(result.bytes) : null, ago(result.at)), ' ', detail)),
       el('div.acts', result.task ? el('a.btn', { href: `#/t/${encodeURIComponent(result.task)}`, onclick: () => sheet.close() }, 'Ver tarea')
         : result.roadmap ? el('a.btn', { href: `#/r/${encodeURIComponent(result.roadmap)}`, onclick: () => sheet.close() }, 'Ver roadmap') : null,

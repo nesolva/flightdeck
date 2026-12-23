@@ -122,7 +122,7 @@ export const roadmapTools = (roadmap, view) => el('div.toolrow',
   el('button.btn', { type: 'button', 'data-key': 'addtask', onclick: () => addTask(roadmap, view) }, icon('plus', 14), 'Agregar tareas'),
   el('button.btn', { type: 'button', 'data-key': 'editplan', onclick: () => editRoadmap(roadmap, view) }, 'Editar'));
 
-export const logPanel = (events, now) => (events?.length ? el('div.panel.logside', el('h3', 'Qué fue pasando'), el('div.log', events.slice(0, 20).map((event) => eventLine(event, now)))) : null);
+export const logPanel = (events, now, { one = false } = {}) => (events?.length ? el('div.panel.logside', el('h3', 'Qué fue pasando'), el('div.log', events.slice(0, 20).map((event) => eventLine(one ? { ...event, tid: null } : event, now)))) : null);
 
 const RUN = { running: 'en marcha', stopping: 'deteniéndose', done: 'terminó', failed: 'falló', stopped: 'detenida', timeout: 'se pasó de tiempo', lost: 'se cortó' };
 export const runsPanel = (runs, now) => (runs?.length ? el('div.panel.runs', el('h3', 'Corridas del autopilot'), runs.slice(0, 6).map((run) =>
