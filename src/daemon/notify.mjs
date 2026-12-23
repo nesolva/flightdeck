@@ -1,6 +1,7 @@
 // Which waits to tell the user about: once per item per state change, after `notify.afterMinutes`, for
 // `notify.states`, never while snoozed. What was told is kept in the index, so a restart repeats nothing.
 import { needsYou, sessionNeed } from '../index/needs-you.mjs';
+import { wordsFor } from '../index/language.mjs';
 import { transaction } from '../index/db.mjs';
 import { unsnoozed } from '../index/snoozes.mjs';
 import { roadmapState } from '../index/state.mjs';
@@ -11,23 +12,24 @@ const DAY = 24 * 60 * MINUTE;
 const KEPT_DAYS = 30;
 
 const LEADS = {
-  permission: 'Needs your approval',
-  asked: 'Asked you something',
-  done: 'Ready to integrate',
-  idle: 'Finished its turn',
-  silent: 'Stopped moving: maybe dead',
-  ready: 'Ready to integrate',
-  'needs you': 'A task needs you',
-  'changes asked': 'Changes asked',
-  blocked: 'A task is blocked',
-  failing: 'Failing check',
-  stuck: 'Roadmap is stuck',
+  permission: 'Necesita tu permiso',
+  asked: 'Te preguntó algo',
+  done: 'Listo para integrar',
+  idle: 'Terminó su turno',
+  silent: 'No da señales: puede haber muerto',
+  ready: 'Listo para integrar',
+  'needs you': 'Una tarea te necesita',
+  'changes asked': 'Cambios pedidos',
+  blocked: 'Una tarea está bloqueada',
+  failing: 'Un check falla',
+  stuck: 'Un roadmap está parado',
 };
 
 export const sessionState = (session) => sessionNeed(session) ?? (session.state === 'waiting' ? session.reason : session.state);
 
-const note = (state, where, title, target) =>
-  ({ title: 'Flightdeck', subtitle: where, body: `${LEADS[state] ?? state}: ${title}`, target });
+const note = (state, where, title, target) => ({ state, where, title, target });
+const written = ({ state, where, title, target }, tr) =>
+  ({ title: 'Flightdeck', subtitle: where, body: `${tr(LEADS[state] ?? state)}: ${title}`, target });
 
 // What a click on a notification can act on, with the board's ids: `open` for /api/open, `task` and `roadmap` for the
 // app's screens, `snooze` for /api/snooze. Never a path or a link.
@@ -91,6 +93,7 @@ function itemWaits(roadmaps, config, now) {
 // Returns the notifications due at `now`, as { key, state, note }, and records them as told. The claim is made under
 // the write lock, so two daemons cannot both tell the same one.
 export function dueNotifications(db, { sessions, roadmaps }, { config, now }) {
+  const tr = wordsFor(db, config);
   const wanted = new Set(config.notify.states);
   const after = config.notify.afterMinutes * MINUTE;
   const waits = [...sessionWaits(sessions, roadmaps), ...itemWaits(roadmaps, config, now)]
@@ -114,7 +117,7 @@ export function dueNotifications(db, { sessions, roadmaps }, { config, now }) {
       // A session wait older than `staleDays` is a dead session, or one from before the daemon: telling all of them
       // at once would bury the live ones.
       if (wait.since !== null && now - wait.since >= config.staleDays * DAY) continue;
-      due.push({ key: wait.key, state: wait.state, note: wait.note });
+      due.push({ key: wait.key, state: wait.state, note: written(wait.note, tr) });
     }
 
     // An item that went away is forgotten, so that coming back counts as new. Only when its roadmap could be read in

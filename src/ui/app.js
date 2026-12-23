@@ -15,11 +15,12 @@ import {
 import { initSettings, isSettings, settingsScreen, settingsStamp } from './settings.js';
 import { sheetOpen } from './sheet.js';
 import { menuButton, sidebar, updateStamp } from './sidebar.js';
+import { language, tr } from './words.js';
 
 const boot = document.querySelector('meta[name="flightdeck-boot"]').content;
 const root = document.getElementById('app');
 const FOCUS_KEY = 'fdeck.focus';
-const SNOOZE = [['1h', '1 hora'], ['tomorrow', 'Mañana a las 9:00'], ['monday', 'El lunes a las 9:00'], ['change', 'Hasta que cambie']];
+const SNOOZE = [['1h', tr('1 hora')], ['tomorrow', tr('Mañana a las 9:00')], ['monday', tr('El lunes a las 9:00')], ['change', tr('Hasta que cambie')]];
 
 const state = {
   board: null,
@@ -46,7 +47,7 @@ const state = {
 const announce = el('div.sr', { role: 'status', 'aria-live': 'polite' });
 // What came of asking to open a session: seen and announced. Empty, it takes no room.
 const notice = el('div.notice', { role: 'status', 'aria-live': 'polite' });
-const searchInput = el('input.search', { type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar', spellcheck: 'false', autocomplete: 'off' });
+const searchInput = el('input.search', { type: 'search', placeholder: tr('Buscar'), 'aria-label': tr('Buscar'), spellcheck: 'false', autocomplete: 'off' });
 const searchBox = el('label.searchbox', searchInput, el('kbd', { 'aria-hidden': 'true' }, '⌘K'));
 const filterButton = el('button.fbtn', { type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false' });
 const snoozedButton = el('button.textbtn', { type: 'button', 'aria-haspopup': 'dialog' });
@@ -77,7 +78,7 @@ function tell(words, { failed = false, undo = null } = {}) {
   notice.textContent = '';
   notice.classList.toggle('fail', failed);
   requestAnimationFrame(() => notice.replaceChildren(words, ...(undo
-    ? [' ', el('button.textbtn.link', { type: 'button', onclick: undo }, 'Deshacer')] : [])));
+    ? [' ', el('button.textbtn.link', { type: 'button', onclick: undo }, tr('Deshacer'))] : [])));
   noticeTimer = setTimeout(() => (notice.textContent = ''), failed || undo ? 10_000 : 6000);
 }
 
@@ -172,37 +173,37 @@ async function snooze(target, mode, label) {
   render();
   try {
     await postJson('/api/snooze', { id: target.id, mode });
-    say(`Pospuesto: ${label.toLowerCase()}`);
+    say(tr`Pospuesto: ${label.toLowerCase()}`);
   } catch {
     state.hidden.delete(target.id);
     render();
-    say('No se pudo posponer');
+    say(tr('No se pudo posponer'));
   }
 }
 
 async function wake(id) {
   try {
     await postJson('/api/snooze', { id, mode: null });
-    say('Despertado');
+    say(tr('Despertado'));
   } catch {
-    say('No se pudo despertar');
+    say(tr('No se pudo despertar'));
   }
 }
 
 async function pin(target) {
   try {
     await postJson('/api/pin', { id: target.id, pinned: !target.pinned });
-    say(target.pinned ? 'Quitado de foco' : 'Fijado en foco');
+    say(target.pinned ? tr('Quitado de foco') : tr('Fijado en foco'));
   } catch {
-    say('No se pudo cambiar el foco');
+    say(tr('No se pudo cambiar el foco'));
   }
 }
 
 // The server only asks the Claude app: nothing says the session did open, so neither do the words.
 const OPEN_FAILED = {
-  404: 'No se pudo abrir: esa sesión ya no está. La pantalla se actualiza sola.',
-  409: 'No se pudo abrir: ya no hay una sesión que la app de Claude pueda abrir.',
-  502: 'No se pudo pedirle a la app de Claude que la abra. Probá de nuevo o buscala en Claude.',
+  404: tr('No se pudo abrir: esa sesión ya no está. La pantalla se actualiza sola.'),
+  409: tr('No se pudo abrir: ya no hay una sesión que la app de Claude pueda abrir.'),
+  502: tr('No se pudo pedirle a la app de Claude que la abra. Probá de nuevo o buscala en Claude.'),
 };
 
 async function openSession(id) {
@@ -211,9 +212,9 @@ async function openSession(id) {
   render();
   try {
     await postJson('/api/open', { id });
-    tell('Pediste abrir la sesión en la app de Claude.');
+    tell(tr('Pediste abrir la sesión en la app de Claude.'));
   } catch (error) {
-    tell(OPEN_FAILED[error.status] ?? 'No se pudo pedir que se abra. Revisá que Flightdeck siga corriendo y probá de nuevo.', { failed: true });
+    tell(OPEN_FAILED[error.status] ?? tr('No se pudo pedir que se abra. Revisá que Flightdeck siga corriendo y probá de nuevo.'), { failed: true });
   } finally {
     state.opening.delete(id);
     render();
@@ -228,17 +229,17 @@ async function shipStep(id, step) {
   render();
   try {
     await postJson('/api/ship', { roadmap: id, step });
-    tell('Quedó escrito en Claude: revisalo y envialo');
+    tell(tr('Quedó escrito en Claude: revisalo y envialo'));
   } catch (error) {
     if (error.status === 409) {
       // Two causes share the 409: the step moved on, or the repo's main checkout is not known. The board says which: the
       // same step still offered after reading it again is the second.
       await refresh();
       const same = state.board?.cards.find((c) => c.id === id)?.next?.step === step;
-      if (same) tell('No se pudo abrir: no se conoce el checkout principal de este repo', { failed: true });
-      else tell('El paso cambió');
+      if (same) tell(tr('No se pudo abrir: no se conoce el checkout principal de este repo'), { failed: true });
+      else tell(tr('El paso cambió'));
     } else {
-      tell('No se pudo escribir el paso en Claude. Probá de nuevo.', { failed: true });
+      tell(tr('No se pudo escribir el paso en Claude. Probá de nuevo.'), { failed: true });
     }
   } finally {
     state.shipping.delete(id);
@@ -263,7 +264,7 @@ function dropRoadmap(roadmap) {
   closeMenu({ restore: false });
   openDrop(roadmap, { say, onDropped: () => {
     refresh();
-    tell(`${roadmap.title} dada de baja.`, { undo: () => undropRoadmap(roadmap) });
+    tell(tr`${roadmap.title} dada de baja.`, { undo: () => undropRoadmap(roadmap) });
   } });
 }
 
@@ -271,14 +272,14 @@ async function undropRoadmap(roadmap) {
   try {
     await postJson('/api/drop', { id: roadmap.id, dropped: false });
     refresh();
-    tell(`${roadmap.title} volvió.`);
+    tell(tr`${roadmap.title} volvió.`);
   } catch {
-    tell('No se pudo deshacer. Probá con fdeck undrop.', { failed: true });
+    tell(tr('No se pudo deshacer. Probá con fdeck undrop.'), { failed: true });
   }
 }
 
 function copy(text) {
-  navigator.clipboard.writeText(text).then(() => tell('Copiado.'), () => tell('No se pudo copiar.', { failed: true }));
+  navigator.clipboard.writeText(text).then(() => tell(tr('Copiado.')), () => tell(tr('No se pudo copiar.'), { failed: true }));
 }
 
 // One change of the user's: `key` says what is on its way, for the control that asked. Returns whether it was made.
@@ -291,7 +292,7 @@ async function write(key, path, body, words) {
     if (words) tell(words);
     return true;
   } catch (error) {
-    tell(error.status === 409 || error.status === 404 ? 'No se pudo: eso cambió mientras tanto.' : 'No se pudo guardar. Probá de nuevo.', { failed: true });
+    tell(error.status === 409 || error.status === 404 ? tr('No se pudo: eso cambió mientras tanto.') : tr('No se pudo guardar. Probá de nuevo.'), { failed: true });
     return false;
   } finally {
     state.sending.delete(key);
@@ -307,20 +308,20 @@ const snoozeItems = (target) => SNOOZE.map(([mode, label]) => ({ label, action: 
 function menuItems(target) {
   const r = route();
   const items = [
-    target.open ? { label: 'Abrir sesión', action: () => openSession(target.open) } : null,
-    target.answer ? { label: 'Responder', action: () => answerSession(target.answer) } : null,
-    target.task && !(r.kind === 'task' && r.id === target.task) ? { label: 'Ver tarea', action: () => go(hrefs.task(target.task)) } : null,
-    target.roadmap && !(r.kind === 'roadmap' && r.id === target.roadmap) ? { label: 'Ver roadmap', action: () => go(hrefs.roadmap(target.roadmap)) } : null,
+    target.open ? { label: tr('Abrir sesión'), action: () => openSession(target.open) } : null,
+    target.answer ? { label: tr('Responder'), action: () => answerSession(target.answer) } : null,
+    target.task && !(r.kind === 'task' && r.id === target.task) ? { label: tr('Ver tarea'), action: () => go(hrefs.task(target.task)) } : null,
+    target.roadmap && !(r.kind === 'roadmap' && r.id === target.roadmap) ? { label: tr('Ver roadmap'), action: () => go(hrefs.roadmap(target.roadmap)) } : null,
     'sep',
-    target.id ? { label: 'Posponer', submenu: snoozeItems(target) } : null,
-    target.id ? { label: target.pinned ? 'Quitar de foco' : 'Fijar en foco', action: () => pin(target) } : null,
+    target.id ? { label: tr('Posponer'), submenu: snoozeItems(target) } : null,
+    target.id ? { label: target.pinned ? tr('Quitar de foco') : tr('Fijar en foco'), action: () => pin(target) } : null,
     'sep',
-    target.prUrl ? { label: 'Abrir PR', action: () => window.open(target.prUrl, '_blank', 'noopener') } : null,
-    target.resume ? { label: 'Copiar para retomarla', action: () => copy(target.resume) } : null,
-    target.copy ? { label: 'Copiar', mono: target.copy, action: () => copy(target.copy) } : null,
+    target.prUrl ? { label: tr('Abrir PR'), action: () => window.open(target.prUrl, '_blank', 'noopener') } : null,
+    target.resume ? { label: tr('Copiar para retomarla'), action: () => copy(target.resume) } : null,
+    target.copy ? { label: tr('Copiar'), mono: target.copy, action: () => copy(target.copy) } : null,
     'sep',
-    target.close ? { label: 'Cerrar tarea…', danger: true, action: () => closeTask(target.close) } : null,
-    target.drop ? { label: 'Ya no va…', danger: true, action: () => dropRoadmap(target.drop) } : null,
+    target.close ? { label: tr('Cerrar tarea…'), danger: true, action: () => closeTask(target.close) } : null,
+    target.drop ? { label: tr('Ya no va…'), danger: true, action: () => dropRoadmap(target.drop) } : null,
   ].filter(Boolean);
   // No separator at either end, nor two in a row.
   const out = [];
@@ -352,14 +353,14 @@ document.addEventListener('contextmenu', (event) => {
 
 function snoozedList() {
   const list = state.board?.snoozed ?? [];
-  const when = (s) => (s.mode === 'change' ? 'hasta que cambie'
-    : new Date(s.until).toLocaleString('es', { weekday: 'short', hour: '2-digit', minute: '2-digit' }));
-  const node = el('div.plist', { role: 'dialog', 'aria-label': 'Pospuestos' },
-    el('div.phead', el('span', 'Pospuestos'), el('span.muted.light', 'vuelven solos')),
+  const when = (s) => (s.mode === 'change' ? tr('hasta que cambie')
+    : new Date(s.until).toLocaleString(language, { weekday: 'short', hour: '2-digit', minute: '2-digit' }));
+  const node = el('div.plist', { role: 'dialog', 'aria-label': tr('Pospuestos') },
+    el('div.phead', el('span', tr('Pospuestos')), el('span.muted.light', tr('vuelven solos'))),
     list.map((s) => el('div.prow', el('div.what', el('div.t', s.title ?? s.label), el('div.m', { 'data-kind': s.kind },
-      [{ task: 'tarea', roadmap: 'roadmap', session: 'sesión' }[s.kind] ?? s.kind, s.title ? s.label : null].filter(Boolean).join(' · '))),
+      [{ task: tr('tarea'), roadmap: 'roadmap', session: tr('sesión') }[s.kind] ?? s.kind, s.title ? s.label : null].filter(Boolean).join(' · '))),
       el('span.muted', when(s)),
-      el('button.btn.wake', { type: 'button', onclick: () => { wake(s.id); toggleSnoozed(); } }, 'Despertar'))));
+      el('button.btn.wake', { type: 'button', onclick: () => { wake(s.id); toggleSnoozed(); } }, tr('Despertar')))));
   return node;
 }
 
@@ -454,7 +455,7 @@ const view = () => ({
   newRoadmap: (repo) => newRoadmap({ board: state.board, view: view(), repo }),
   snoozeMenu: (button, target) => {
     const box = button.getBoundingClientRect();
-    openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: 'Posponer' });
+    openMenu({ x: box.left, y: box.bottom + 4, items: snoozeItems(target), returnTo: button, byKeyboard: true, label: tr('Posponer') });
   },
 });
 
@@ -467,14 +468,14 @@ function setFocus(on) {
 function chips() {
   const groups = [
     ['tools', (v) => TOOLS[v] ?? v, 'agente'],
-    ['projects', (v) => v, 'proyectos'],
+    ['projects', (v) => v, tr('proyectos')],
     ['repos', (v) => v, 'repos'],
-    ['states', (v) => STATES[v] ?? v, 'estados'],
+    ['states', (v) => STATES[v] ?? v, tr('estados')],
   ];
   return el('div.chips', groups.filter(([key]) => state.filters[key].size).map(([key, name, what]) =>
     el('span.chip', [...state.filters[key]].map(name).join(', '),
       el('button', {
-        type: 'button', 'aria-label': `Quitar filtro de ${what}`,
+        type: 'button', 'aria-label': tr`Quitar filtro de ${what}`,
         onclick: () => { state.filters[key].clear(); saveFilters(state.filters); render(); },
       }, '×'))));
 }
@@ -482,23 +483,23 @@ function chips() {
 function titleBar(r, screen) {
   const back = screen.back ? el('a.back', { href: screen.back.href }, el('b', { 'aria-hidden': 'true' }, '‹'), ` ${screen.back.label}`) : null;
   titleLeft.replaceChildren(...[burger, back ?? el('span.tb-title', screen.title), boardLike(r) && activeCount(state.filters) ? chips() : null].filter(Boolean));
-  titleCenter.replaceChildren(screen.center ?? (boardLike(r) ? el('div.seg', { role: 'group', 'aria-label': 'Mostrar' },
-    el('button', { type: 'button', 'aria-pressed': String(!state.focus), onclick: () => setFocus(false) }, 'Todo'),
-    el('button', { type: 'button', 'aria-pressed': String(state.focus), onclick: () => setFocus(true) }, 'Foco')) : ''));
+  titleCenter.replaceChildren(screen.center ?? (boardLike(r) ? el('div.seg', { role: 'group', 'aria-label': tr('Mostrar') },
+    el('button', { type: 'button', 'aria-pressed': String(!state.focus), onclick: () => setFocus(false) }, tr('Todo')),
+    el('button', { type: 'button', 'aria-pressed': String(state.focus), onclick: () => setFocus(true) }, tr('Foco'))) : ''));
   const snoozed = state.board?.snoozed.length ?? 0;
-  snoozedButton.textContent = `${snoozed} ${snoozed === 1 ? 'pospuesto' : 'pospuestos'}`;
+  snoozedButton.textContent = `${snoozed} ${snoozed === 1 ? tr('pospuesto') : tr('pospuestos')}`;
   const count = activeCount(state.filters);
-  filterButton.replaceChildren(...['Filtrar', count ? el('span.c', { 'aria-label': `${count} activos` }, String(count)) : null].filter(Boolean));
+  filterButton.replaceChildren(...[tr('Filtrar'), count ? el('span.c', { 'aria-label': tr`${count} activos` }, String(count)) : null].filter(Boolean));
   const editing = screen.page && state.editing === screen.page.id;
-  editButton.replaceChildren(...(editing ? ['Listo'] : [icon('edit', 15), 'Editar']));
-  editButton.setAttribute('aria-label', editing ? 'Listo' : 'Editar esta página');
+  editButton.replaceChildren(...(editing ? [tr('Listo')] : [icon('edit', 15), tr('Editar')]));
+  editButton.setAttribute('aria-label', editing ? tr('Listo') : tr('Editar esta página'));
   editButton.classList.toggle('primary', Boolean(editing));
   editButton.onclick = () => view().edit(editing ? null : screen.page.id);
   placeChildren(titleRight, r.kind === 'settings' ? []
     : [r.kind === 'board' && snoozed ? snoozedButton : null, boardLike(r) ? filterButton : null, searchBox, screen.page ? editButton : null, screen.page ? pageMore : null].filter(Boolean));
 }
 
-const pageMore = iconButton('more', 'Más de esta página', (event) => {
+const pageMore = iconButton('more', tr('Más de esta página'), (event) => {
   const page = pageOf(state.board, route().id);
   const box = pageMore.getBoundingClientRect();
   if (page) pageMenu(page, view(), { x: box.right - 220, y: box.bottom + 6, byKeyboard: event.detail === 0 });
@@ -521,21 +522,21 @@ function screenFor(r) {
     if (!r.id && nothingYet(board) && !state.editing) return welcome(v);
     const page = pageOf(board, r.id);
     if (page) return pageScreen(v, page, state.editing === page.id);
-    return { back: { label: 'Inicio', href: hrefs.board }, title: 'No encontrada', body: [el('div.empty', el('h1', 'Esa página ya no está'), el('p.muted', 'Elegí otra en la barra lateral.'))] };
+    return { back: { label: tr('Inicio'), href: hrefs.board }, title: tr('No encontrada'), body: [el('div.empty', el('h1', tr('Esa página ya no está')), el('p.muted', tr('Elegí otra en la barra lateral.')))] };
   }
   if (r.kind === 'settings') return settingsScreen(r.id);
   if (r.kind === 'project') return projectScreen(board, v, r.id, detail);
   if (r.kind === 'repo') return repoScreen(board, v, r.id, detail?.error ? { branches: [] } : detail?.data ?? null);
-  const what = r.kind === 'task' ? 'la tarea' : 'el roadmap';
+  const what = r.kind === 'task' ? tr('la tarea') : tr('el roadmap');
   if (detail?.error) {
     return {
-      back: { label: 'Inicio', href: hrefs.board },
-      title: 'No encontrado',
-      body: [el('div.empty', el('h1', detail.error.status === 404 ? `No encontré ${what}` : `No se pudo leer ${what}`),
-        el('p.muted', detail.error.status === 404 ? 'Puede que se haya movido o que el índice no lo tenga todavía.' : 'Se vuelve a intentar con el próximo cambio.'))],
+      back: { label: tr('Inicio'), href: hrefs.board },
+      title: tr('No encontrado'),
+      body: [el('div.empty', el('h1', detail.error.status === 404 ? tr`No encontré ${what}` : tr`No se pudo leer ${what}`),
+        el('p.muted', detail.error.status === 404 ? tr('Puede que se haya movido o que el índice no lo tenga todavía.') : tr('Se vuelve a intentar con el próximo cambio.')))],
     };
   }
-  if (!detail) return { back: { label: 'Inicio', href: hrefs.board }, title: 'Flightdeck', body: [loadingWave(r.kind === 'task' ? 'Leyendo la tarea' : 'Leyendo el roadmap')] };
+  if (!detail) return { back: { label: tr('Inicio'), href: hrefs.board }, title: 'Flightdeck', body: [loadingWave(r.kind === 'task' ? tr('Leyendo la tarea') : tr('Leyendo el roadmap'))] };
   return r.kind === 'task' ? taskScreen(board, v, detail.data) : roadmapScreen(board, v, detail.data, r.plan);
 }
 
@@ -561,8 +562,8 @@ function render() {
   if (choosing) return;
   if (!state.board || (route().kind === 'board' && !blocksKnown())) {
     if (state.boardError) {
-      content.replaceChildren(el('div.empty', el('h1', 'No se pudo leer el tablero'),
-        el('p.muted', 'Abrí Flightdeck de nuevo. Se vuelve a intentar con el próximo cambio.')));
+      content.replaceChildren(el('div.empty', el('h1', tr('No se pudo leer el tablero')),
+        el('p.muted', tr('Abrí Flightdeck de nuevo. Se vuelve a intentar con el próximo cambio.'))));
     }
     return;
   }
@@ -695,7 +696,7 @@ document.addEventListener('keydown', (event) => {
 
 const launch = el('div.launch', { 'aria-hidden': 'true' },
   el('fd-flap', { mode: 'intro', size: 168, theme: theme() === 'dark' ? 'oscuro' : 'claro', label: '' }),
-  el('p', 'Flightdeck está abriendo'));
+  el('p', tr('Flightdeck está abriendo')));
 document.body.append(launch);
 
 function landed() {

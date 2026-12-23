@@ -37,8 +37,8 @@ log out.
 1. Open a **new** session of Claude Code or Codex in your project. Sessions that were open before the install are not
    seen until they do something new. Codex asks you once to trust the new hook.
 2. Tell it: **"Let's use Flightdeck to keep me in the loop"**, and what you want done.
-3. It makes a roadmap with its tasks. Look at **Ahora**: what it does now, what comes next, and what it made.
-4. When it needs a decision, the question is under **Te esperan**. Answer it there. The agent reads the answer when it
+3. It makes a roadmap with its tasks. Look at **Now**: what it does now, what comes next, and what it made.
+4. When it needs a decision, the question is under **Waiting for you**. Answer it there. The agent reads the answer when it
    goes on.
 5. If you want the roadmap to move on its own, turn on its **Autopilot** switch. Read [what it may do](autopilot.md) first.
 
@@ -47,15 +47,15 @@ Flightdeck [reads those too](roadmaps.md#roadmaps-that-are-files).
 
 ## Make it yours
 
-- **Editar** on any page moves, resizes, adds and removes its blocks. See [Pages and blocks](pages.md).
-- Or ask: "in Flightdeck, group En vuelo by roadmap and hide the results". Your agent can do it with `fdeck page`.
+- **Edit** on any page moves, resizes, adds and removes its blocks. See [Pages and blocks](pages.md).
+- Or ask: "in Flightdeck, group In flight by roadmap and hide the results". Your agent can do it with `fdeck page`.
 - Or ask for something that does not exist yet: "make me a Flightdeck block with this week's finished tasks". See
   [Plugins](plugins.md).
 
 ## Update
 
-When there is a new version, a card in the side bar says so. **Actualizar** installs it and opens Flightdeck again.
-**Ajustes, Actualización** has the same button. In a terminal: `fdeck update`.
+When there is a new version, a card in the side bar says so. **Update** installs it and opens Flightdeck again.
+**Settings, Update** has the same button. In a terminal: `fdeck update`.
 
 ## Uninstall
 

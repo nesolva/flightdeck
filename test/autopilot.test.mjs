@@ -57,7 +57,7 @@ async function setup({ how = {}, git = true, tasks = ['Uno', 'Dos'], settings = 
   let clock = 0;
   const logs = [];
   const make = (more = {}) => createAutopilot({
-    db, home, env, config: () => configFrom({ autopilot: settings }), now: () => Date.now() + clock,
+    db, home, env, config: () => configFrom({ autopilot: settings, appearance: { language: 'es' } }), now: () => Date.now() + clock,
     log: (line) => logs.push(line), find: () => 'claude', launch: (_, args, options) => spawn(process.execPath, [bin, ...args], options), ...more,
   });
   const plan = createPlan(db, { title: 'Cuotas', tasks, place: placeOf(db, repo) }, Date.now());

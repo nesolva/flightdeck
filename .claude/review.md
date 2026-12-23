@@ -52,6 +52,8 @@
   ([decision 0009](../docs/decisions/0009-the-next-step-is-written-never-sent.md)).
 - A new command, tool, route, action, block, setting or environment variable is documented in `docs/` in the same change;
   `test/docs.test.mjs` fails when it is not.
+- Every text of the app is inside `tr`, with its English in `src/ui/words-en.js`
+  ([0015](../docs/decisions/0015-the-app-speaks-english-and-spanish-from-one-dictionary.md)). What a person or an agent wrote is not translated.
 - Fixtures, tests, docs and screenshots use synthetic data: no real project, path, host or person.
 
 ## Human-read paths (read line by line before merge)

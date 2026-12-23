@@ -1,6 +1,6 @@
 # Settings
 
-Change them in **Ajustes**, or with `fdeck config set <key> <json>`, or in `~/.flightdeck/config.json`. All three check the
+Change them in **Settings**, or with `fdeck config set <key> <json>`, or in `~/.flightdeck/config.json`. All three check the
 value in the same way. A key that is missing uses its default.
 
 ```bash
@@ -17,13 +17,14 @@ fdeck config set roots '["~/projects", "~/work"]'
 | `projects` | `{}` | project name to repo-name globs, such as `{"Acme": ["acme-*"]}`. `fdeck project` changes one at a time |
 | `projectsIgnored` | `[]` | suggested projects you said no to |
 | `reviewsIgnored` | `[]` | repo-name globs: pull requests that ask for your review there are not listed |
-| `staleDays` | `3` | days with no change before a started roadmap is "Sin movimiento". 1 to 60 |
+| `staleDays` | `3` | days with no change before a started roadmap is "Not moving". 1 to 60 |
 | `silentMinutes` | `20` | a working session this quiet shows as silent. 5 to 240 |
 | `abandonedDays` | `14` | days with no update before an open pull request counts as abandoned. 1 to 365 |
 | `notify.states` | `["permission", "asked"]` | what notifies. The rest of them: `fdeck help daemon` |
 | `notify.afterMinutes` | `5` | how long it waits before notifying. 0 to 120 |
 | `notify.sound` | `false` | whether it plays a sound |
 | `appearance.theme` | `"system"` | `system`, `light` or `dark` |
+| `appearance.language` | `"auto"` | `es`, `en`, or `auto`: the browser's language, Spanish or else English. Notifications and what autopilot writes follow it |
 | `appearance.animateHeaders` | `true` | motion in the headers |
 | `appearance.animateCards` | `false` | motion in the cards |
 | `buildDirs` | `target`, `node_modules`, `dist`, `.next`, `build` | build folders, for disk use and cleaning up |

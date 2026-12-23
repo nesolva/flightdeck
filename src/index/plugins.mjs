@@ -3,6 +3,7 @@
 // no token, no page around it (server/files.mjs).
 import fs from 'node:fs';
 import path from 'node:path';
+import { wordsIn } from '../ui/words.js';
 import { SIZES } from './pages.mjs';
 import { PlanError } from './plans.mjs';
 
@@ -81,9 +82,9 @@ export function pluginSource(home, name) {
 }
 
 const STARTER = {
-  'plugin.json': (name, title) => `${JSON.stringify({
-    title, about: 'Contá en una línea qué muestra este bloque.', size: 'half',
-    options: { limit: { label: 'Cuántos mostrar', type: 'number', default: 5 } },
+  'plugin.json': (name, title, tr) => `${JSON.stringify({
+    title, about: tr('Contá en una línea qué muestra este bloque.'), size: 'half',
+    options: { limit: { label: tr('Cuántos mostrar'), type: 'number', default: 5 } },
   }, null, 2)}\n`,
   'index.js': () => `// A Flightdeck block. It runs alone in its own frame: no network, no imports, only what \`flightdeck\` gives it.
 //   flightdeck.onUpdate(({ data, options }) => …)   runs now and at every change
@@ -112,11 +113,11 @@ flightdeck.onUpdate(({ data, options }) => {
 };
 
 // A block that already works, to start from. Returns its folder.
-export function createPlugin(home, name, title = name) {
+export function createPlugin(home, name, title = name, tr = wordsIn('es')) {
   if (!PLUGIN_NAME.test(name)) throw new PlanError('a plugin name has lower-case letters, digits and hyphens');
   const dir = path.join(pluginsDir(home), name);
   if (fs.existsSync(dir)) throw new PlanError(`there is a plugin "${name}" already: ${dir}`, 'conflict');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  for (const [file, make] of Object.entries(STARTER)) fs.writeFileSync(path.join(dir, file), make(name, title));
+  for (const [file, make] of Object.entries(STARTER)) fs.writeFileSync(path.join(dir, file), make(name, title, tr));
   return dir;
 }

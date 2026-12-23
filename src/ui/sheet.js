@@ -1,5 +1,6 @@
 // The app's forms and viewers: a native modal dialog, which keeps the focus inside and gives it back when it closes.
 import { el, iconButton } from './dom.js';
+import { tr } from './words.js';
 
 export const sheetOpen = () => Boolean(document.querySelector('dialog[open]'));
 
@@ -7,7 +8,7 @@ export const sheetOpen = () => Boolean(document.querySelector('dialog[open]'));
 export function openSheet({ title, about = null, wide = false, kind = '', body, onClose = () => {}, busy = () => false }) {
   const close = () => node.close();
   const node = el('dialog.sheet', { class: [wide ? 'wide' : null, kind].filter(Boolean).join(' ') || null, 'aria-label': title });
-  node.append(el('header.sheet-head', el('div', el('h2', title), about ? el('p.muted', about) : null), iconButton('close', 'Cerrar', () => !busy() && close())), el('div.sheet-body', body(close)));
+  node.append(el('header.sheet-head', el('div', el('h2', title), about ? el('p.muted', about) : null), iconButton('close', tr('Cerrar'), () => !busy() && close())), el('div.sheet-body', body(close)));
   node.addEventListener('cancel', (event) => busy() && event.preventDefault());
   node.addEventListener('keydown', (event) => event.stopPropagation());
   node.addEventListener('pointerdown', (event) => event.target === node && !busy() && close());
@@ -30,7 +31,7 @@ export function openForm({ title, about, wide, fields, action, send, after = () 
     title, about, wide, busy: () => sending,
     body(close) {
       const form = el('form.form');
-      form.append(...[fields(form)].flat(3).filter(Boolean), note, el('footer.sheet-foot', el('button.btn.big', { type: 'button', onclick: () => !sending && close() }, 'Cancelar'), button));
+      form.append(...[fields(form)].flat(3).filter(Boolean), note, el('footer.sheet-foot', el('button.btn.big', { type: 'button', onclick: () => !sending && close() }, tr('Cancelar')), button));
       form.addEventListener('keydown', (event) => {
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) form.requestSubmit();
       });
@@ -46,7 +47,7 @@ export function openForm({ title, about, wide, fields, action, send, after = () 
           close();
           after(done);
         } catch (error) {
-          note.textContent = error.shown ?? 'No se pudo guardar. Revisá los datos y probá de nuevo.';
+          note.textContent = error.shown ?? tr('No se pudo guardar. Revisá los datos y probá de nuevo.');
           if (error.say && !error.shown) note.append(el('span.detail', error.say));
         } finally {
           sending = false;

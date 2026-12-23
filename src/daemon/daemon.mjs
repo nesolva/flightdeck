@@ -391,7 +391,7 @@ export function createDaemon({
       });
       closers.push(() => settings.close());
       server = await startServer({
-        api, settings, db, home, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
+        api, settings, db, home, config, preferredPort: lastPort(db), pid, log, onAppStream: () => app.connected(), ...serverOptions,
       });
       rememberPort(db, server.port);
       writeServerFile(home, { port: server.port, token: server.token, pid });

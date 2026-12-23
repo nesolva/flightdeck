@@ -1,20 +1,21 @@
 # Guide
 
-What the app shows and does, page by page. The app is in Spanish in this version, so its words are quoted as they are.
+What the app shows and does, page by page. It speaks English and Spanish: it goes by your
+browser's language, and **Settings, Appearance** has a switch. These pages use its English words.
 
 The side bar has your pages, your projects, and at the bottom the settings and the card of a new version. Each page is made
 of [blocks you can change](pages.md). These come with it:
 
 | Page | It answers |
 |---|---|
-| **Ahora** | What is each agent doing, what comes next, what needs me, what was made, what stopped? |
-| **En vuelo** | Every session, in cards: grouped by project, roadmap, agent or state, with results or without |
+| **Now** | What is each agent doing, what comes next, what needs me, what was made, what stopped? |
+| **In flight** | Every session, in cards: grouped by project, roadmap, agent or state, with results or without |
 | **Roadmaps** | Every roadmap, [by whether it moves](#roadmaps-by-whether-they-move) |
-| **Tareas** | Every open task, in columns by status |
-| **Resultados** | Everything your agents made, newest first |
+| **Tasks** | Every open task, in columns by status |
+| **Results** | Everything your agents made, newest first |
 
 Click to go in and press Esc to go back. Arrow keys move between items, Enter opens one, `/` or ⌘K (Ctrl K) searches, and
-⌘, (Ctrl ,) opens the settings. In a narrow window the side bar opens with **Menú**.
+⌘, (Ctrl ,) opens the settings. In a narrow window the side bar opens with **Menu**.
 
 ## What each agent does
 
@@ -26,13 +27,13 @@ agent leaves on its task (`fdeck task note`), its own list of steps, and the las
 
 Click a project's name to see what waits on you in it and, for each of its repos, the branch, whether it
 has uncommitted changes, how far it is ahead of or behind its upstream, and its open pull requests. Two lists are
-called out above and below the repos: **Te piden revisión** (pull requests that ask for your review) and **PRs
+called out above and below the repos: **Your review is asked for** (pull requests that ask for your review) and **PRs
 abandonados** (open pull requests nobody has touched for a while, drafts included, with their author). Click a repo
 to zoom into it; its back link returns to the project. A repo's ahead and behind are counted against its upstream as
 last fetched: Flightdeck never runs `git fetch`.
 
 Pull requests, review requests and abandoned ones are read only for projects you configured (`fdeck project set`, or
-**Ajustes**), and only for repos with a GitHub remote. In the terminal, `fdeck project show <name>` prints the same. For any other project the screen says so and shows the git
+**Settings**), and only for repos with a GitHub remote. In the terminal, `fdeck project show <name>` prints the same. For any other project the screen says so and shows the git
 state alone. When `gh` cannot answer, the screen says it could not read the pull requests rather than show a zero.
 
 ## Roadmaps by whether they move
@@ -41,27 +42,28 @@ state alone. When `gh` cannot answer, the screen says it could not read the pull
 
 | Section | What is in it |
 |---|---|
-| **En vuelo** | roadmaps that are moving, and ones that wait on you or can't be read but changed within `staleDays` |
-| **Sin movimiento** | work started, then nothing changed for `staleDays`; each says why: how many tasks are in progress, without a pull request or without a session, and for how many days. Also unreadable roadmaps that old |
-| **Sin empezar** | plans with nothing started, however old, and plans with only waiting or `todo` tasks left that changed lately |
-| **Terminados** | done roadmaps, and replaced ones, tagged "Reemplazado" |
+| **In flight** | roadmaps that are moving, and ones that wait on you or can't be read but changed within `staleDays` |
+| **Not moving** | work started, then nothing changed for `staleDays`; each says why: how many tasks are in progress, without a pull request or without a session, and for how many days. Also unreadable roadmaps that old |
+| **Not started** | plans with nothing started, however old, and plans with only waiting or `todo` tasks left that changed lately |
+| **Finished** | done roadmaps, and replaced ones, tagged "Replaced" |
 
-A roadmap that waits on you but has not changed for `staleDays` has no card: its waits stay in **Te esperan**. In the
-command line, a roadmap with no movement has the state `stuck`. In the search box, `estado:sin-movimiento` filters to
-those (`estado:trancado` still works).
+A roadmap that waits on you but has not changed for `staleDays` has no card: its waits stay in **Waiting for you**. In the
+command line, a roadmap with no movement has the state `stuck`. In the search box, `status:not-moving` filters to
+those. The others are `waiting`, `working` and `not-started`; `agent:`, `project:` and `repo:` work the same way, and in
+Spanish too (`estado:sin-movimiento`).
 
-Two things show in **Te esperan** in their own way:
+Two things show in **Waiting for you** in their own way:
 
-- **Paso tuyo:** a task in progress with a `**Gate:**` in its task file and no session working on it. It is a step only
+- **Your step:** a task in progress with a `**Gate:**` in its task file and no session working on it. It is a step only
   you can do. A session Flightdeck can't link, such as a cloud one, doesn't count, so check the gate's text.
 - **Child sessions:** a session started by another one that is still open is indented under it, which says "Un hijo
   pregunta" when it asks nothing itself. A permission request is never nested.
 
 ## Open questions
 
-The open questions of an unfinished roadmap are not something waiting on you. They are not in "Te esperan" or
+The open questions of an unfinished roadmap are not something waiting on you. They are not in "Waiting for you" or
 `fdeck waiting`, they are not counted in the menu bar, and they don't change a roadmap's state. The board lists them
-apart, under **Preguntas abiertas**, one line per roadmap. In the terminal:
+apart, under **Open questions**, one line per roadmap. In the terminal:
 
 ```bash
 fdeck waiting --questions
@@ -78,16 +80,16 @@ the command exits 3 when there are none.
 
 ## Answer Claude's questions
 
-When Claude Code stops to ask you a question with options, the row of that session, under **Te esperan**, has **Responder** next to
-**Abrir sesión**. It opens a panel with every question that Claude asked, its options, an **Otra respuesta** field for
-your own words (Enter starts a new line, ⌘↩ or Ctrl ↩ sends), and one **Enviar**. Hovering or focusing the button shows the first line of the question first.
-**Abrir sesión** stays the main button.
+When Claude Code stops to ask you a question with options, the row of that session, under **Waiting for you**, has **Answer** next to
+**Open session**. It opens a panel with every question that Claude asked, its options, an **Another answer** field for
+your own words (Enter starts a new line, ⌘↩ or Ctrl ↩ sends), and one **Send**. Hovering or focusing the button shows the first line of the question first.
+**Open session** stays the main button.
 
 - You can answer questions with options, one or several at once, with one choice or several. You can't answer
   permission requests, plans, or a turn that ended with a question in its text, and Cursor sessions don't have it: those
-  keep **Abrir sesión**.
+  keep **Open session**.
 - The answer goes to Claude as if you had picked it there, and Claude goes on with it. The first answer wins: if you
-  answer in Claude, or stop the session, the row loses **Responder** and the panel says the question is gone, without
+  answer in Claude, or stop the session, the row loses **Answer** and the panel says the question is gone, without
   sending anything.
 - **It needs `fdeck install` run again** after upgrading, because the answer travels through a hook that only that
   command adds, and the daemon running. Without the daemon nothing changes: Claude asks you in its own window, as
@@ -98,7 +100,7 @@ your own words (Enter starts a new line, ⌘↩ or Ctrl ↩ sends), and one **En
 
 ## Open a session
 
-**Abrir sesión** asks the Claude app to open the session behind an item. It is a button on each item that can be
+**Open session** asks the Claude app to open the session behind an item. It is a button on each item that can be
 opened, and it is also in the right-click menu and, on macOS, in the menu-bar list. Clicking the
 row, or pressing Enter on it, still opens the detail.
 
@@ -112,7 +114,7 @@ row, or pressing Enter on it, still opens the detail.
 ## The next step of a roadmap
 
 A roadmap card, and the roadmap's own screen, can show one secondary button with what `gutix:ship` would do next, such as
-**Despachar T-02, T-03**, **Integrar T-02** or **Publicar la release**. It is for a roadmap whose plan is local, a
+**Dispatch T-02, T-03**, **Integrate T-02** or **Publish the release**. It is for a roadmap whose plan is local, a
 line `Plan: local` in the roadmap file.
 
 - Clicking it opens a new session in the Claude app, in the repo's main checkout, with the command already written in
@@ -121,8 +123,8 @@ line `Plan: local` in the roadmap file.
 - A roadmap whose plan is in git has no button, and its screen has a quiet line that says why. So does one where the
   step cannot be known, for example when `gh` does not answer, or a `gutix:ship` session of that step is already
   running.
-- The step is not something waiting on you: it is not in **Te esperan**, in the menu-bar number or in a notification.
-- If the step changed since you looked, the app says so and refreshes. Like **Abrir sesión**, it uses a link that the
+- The step is not something waiting on you: it is not in **Waiting for you**, in the menu-bar number or in a notification.
+- If the step changed since you looked, the app says so and refreshes. Like **Open session**, it uses a link that the
   Claude app does not document, so an update of that app may stop it from working.
 
 In the terminal, `fdeck show <roadmap>` prints the same step in a line before the rows:
@@ -133,11 +135,11 @@ next: dispatch T-02, T-03 · /gutix:ship dispatch <path>
 
 ## Snooze and focus
 
-Right-click an item (or press Shift+F10 on it) and choose **Posponer**: 1 hour, tomorrow at 9:00, next Monday at
+Right-click an item (or press Shift+F10 on it) and choose **Snooze**: 1 hour, tomorrow at 9:00, next Monday at
 9:00, or until it changes. A snoozed item leaves the waiting list and sends no notifications until it wakes.
 Snoozes live in Flightdeck only.
 
-**Fijar en foco** pins an item, and the **Foco** view shows only what you pinned.
+**Pin to focus** pins an item, and the **Focus** view shows only what you pinned.
 
 ```bash
 fdeck snooze <id> tomorrow
@@ -153,12 +155,12 @@ once. A snoozed item never notifies.
 
 | | What shows it | Clicking it |
 |---|---|---|
-| **macOS** | Flightdeck.app, with its own name and icon | opens the session in the Claude app when it can, or else the task, the roadmap or the board. **Posponer 1 hora** is an action of its own |
+| **macOS** | Flightdeck.app, with its own name and icon | opens the session in the Claude app when it can, or else the task, the roadmap or the board. **Snooze 1 hour** is an action of its own |
 | **Linux** | `notify-send`, from the desktop's libnotify package | nothing: open Flightdeck |
 | **Windows** | a system notification | opens Flightdeck |
 
-In **Ajustes** you choose what notifies (a question, an approval, a task ready to integrate, changes asked, a roadmap with
-no movement), after how many minutes, and whether it plays a sound. A gate ("Paso tuyo") never notifies. The same settings
+In **Settings** you choose what notifies (a question, an approval, a task ready to integrate, changes asked, a roadmap with
+no movement), after how many minutes, and whether it plays a sound. A gate ("Your step") never notifies. The same settings
 are `notify` in [Settings](settings.md); `fdeck help daemon` lists every state you can put there.
 
 If nothing appears: `fdeck doctor`, then your system's own notification settings. macOS asks for your permission when the
@@ -169,8 +171,8 @@ first notification is due. Cursor sends no approval event, so its sessions never
 Closing removes what a finished task left behind: its worktrees, the build output in them, its local and `origin`
 branches, and it hides the task's sessions from the board. It deletes files and branches, so look at the list first.
 
-- **In the app:** right-click the task, choose **Cerrar tarea…**, read what will be removed and what stays, then
-  slide **Deslizá para cerrar**.
+- **In the app:** right-click the task, choose **Close task…**, read what will be removed and what stays, then
+  slide **Slide to close**.
 - **In the terminal:**
 
 ```bash
@@ -185,7 +187,7 @@ since; with `--merged`, a task whose plan changes during the run is skipped, the
 
 The guards, in short:
 
-- It only touches repos and worktrees under your `roots`, and never a main checkout (**Limpiar repo…**, below, is the one
+- It only touches repos and worktrees under your `roots`, and never a main checkout (**Clean repo…**, below, is the one
   that removes build output there).
 - It keeps a worktree that has uncommitted changes, commits that exist nowhere else, or an agent working in it.
 - It keeps a worktree whose branch has no commits of its own yet, one that holds an ignored git repo, one that is
@@ -204,7 +206,7 @@ not archived.
 
 ## Clean up a whole repo
 
-**Limpiar repo…** on a repo's screen lists everything finished in that repo at once, and removes it when you confirm. In
+**Clean repo…** on a repo's screen lists everything finished in that repo at once, and removes it when you confirm. In
 the terminal it is `fdeck close --sweep <repo>`, with the repo's folder name as the board shows it.
 
 - **It removes:** the build output that git ignores (the folders in `buildDirs`), in every checkout of the repo, the main
@@ -213,7 +215,7 @@ the terminal it is `fdeck close --sweep <repo>`, with the repo's folder name as 
   a worktree with uncommitted changes or commits that exist nowhere else, a branch with no commits of its own yet, a
   branch whose pull request was closed unmerged (it is listed, not deleted), or anything with a session open in it. A
   checkout that stays keeps everything except its build output.
-- The app shows the list first, and what stays with the reason, then asks you to slide **Deslizá para limpiar**. In
+- The app shows the list first, and what stays with the reason, then asks you to slide **Slide to clean**. In
   the terminal, without `--yes` the command only lists and ends with a fingerprint; `fdeck close --sweep <repo> --yes
   --fingerprint <value>` removes exactly that list, and nothing, with exit 1, if the repo changed since.
 - It has nothing to remove? The dialog says so and offers no confirmation.
@@ -221,10 +223,10 @@ the terminal it is `fdeck close --sweep <repo>`, with the repo's folder name as 
 ## When the data is old or doesn't add up
 
 - **`gh` stops answering.** Pull requests become unknown. The app can still show what was last read, with the time
-  ("PR #12 · dato de …"), and the warning, in the command line and at the bottom of the board, says when that was. Old
+  ("PR #12 · as of …"), and the warning, in the command line and at the bottom of the board, says when that was. Old
   data is only shown: nothing is closed, notified or marked from it.
 - **A row contradicts its pull request**, such as a row that says `todo` whose pull request is merged. The row keeps
-  what the roadmap says, with a note next to it: "pero PR mergeado" or "pero PR abierto" in the app, `(PR merged)` or
+  what the roadmap says, with a note next to it: "but PR merged" or "but PR open" in the app, `(PR merged)` or
   `(PR open)` in the command line. [agents.md](agents.md) has the exact cases.
 - **A check never started.** When Flightdeck can confirm that a job ran no steps, the check doesn't count as failing,
   so it is not something waiting on you. `fdeck show` lists it as never started, and a warning for each repo says so,
@@ -237,8 +239,8 @@ Flightdeck.app is the board in a window of its own, a menu-bar item and the send
 **Menu bar.** The Flightdeck mark, with the number of things waiting on you: what `fdeck waiting` lists.
 
 - Click it to open the window at the first item. A loose session has no screen of its own, so it opens the board.
-- Right-click or Control-click it for the first five items. Each one has **Abrir** and **Posponer 1 hora**, and
-  **Abrir sesión** first when it can be opened.
+- Right-click or Control-click it for the first five items. Each one has **Open** and **Snooze 1 hour**, and
+  **Open session** first when it can be opened.
 - A change normally shows within a few seconds.
 
 **Window.** Open it from the menu bar, from Applications or Spotlight, or with `fdeck app` (`--task` or `--roadmap`
@@ -291,7 +293,7 @@ Everything Flightdeck writes about your work is in `~/.flightdeck/` (set `FLIGHT
 - your settings, a local log without prompt text, and files the daemon, the hooks and the app need to run (one of
   them records where Node and Flightdeck are, and the daemon's `PATH`).
 
-Your browser, or Flightdeck.app on macOS, keeps your filters and the **Foco** view.
+Your browser, or Flightdeck.app on macOS, keeps your filters and the **Focus** view.
 
 It also reads, without changing them:
 
@@ -305,7 +307,7 @@ It also reads, without changing them:
 - `gh`, with your own account, to read pull requests, and git against `origin` when closing a task deletes a remote branch;
 - once a day, a question to the npm registry about which is the last version of Flightdeck. It carries nothing about you or
   your computer. `fdeck config set updates.check false` stops it;
-- npm or git, when you press **Actualizar**;
+- npm or git, when you press **Update**;
 - what Claude Code itself sends, when you turn on autopilot.
 
 The app's server listens on `127.0.0.1` only, and answers only programs run by your own user. See the

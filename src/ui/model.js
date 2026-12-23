@@ -1,3 +1,4 @@
+import { tr } from './words.js';
 // A small viewer of 3D models: GLB, STL and OBJ, on WebGL 2 and with no library. It shows the shape, its colours and its
 // base texture under a fixed studio light. Animations, morphs and the compressed forms of GLB are left out, and said.
 const MAX_TRIANGLES = 6_000_000;
@@ -68,8 +69,8 @@ const KNOWN = new Set(['KHR_materials_unlit', 'KHR_texture_transform', 'KHR_mesh
 
 async function readGlb(buffer) {
   const view = new DataView(buffer);
-  if (view.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) throw new Error('No es un archivo GLB.');
-  if (view.getUint32(4, true) !== 2) throw new Error('Es un GLB de una versión vieja: exportalo como glTF 2.0.');
+  if (view.byteLength < 20 || view.getUint32(0, true) !== 0x46546c67) throw new Error(tr('No es un archivo GLB.'));
+  if (view.getUint32(4, true) !== 2) throw new Error(tr('Es un GLB de una versión vieja: exportalo como glTF 2.0.'));
   let json = null;
   let bin = null;
   for (let at = 12; at + 8 <= view.byteLength;) {
@@ -79,12 +80,12 @@ async function readGlb(buffer) {
     else if (type === 0x004e4942) bin = { offset: at + 8, length };
     at += 8 + length;
   }
-  if (!json) throw new Error('El GLB no trae ninguna escena.');
+  if (!json) throw new Error(tr('El GLB no trae ninguna escena.'));
   const missing = (json.extensionsRequired ?? []).filter((name) => !KNOWN.has(name));
-  if (missing.length) throw new Error(`Usa una compresión que este visor no lee (${missing.join(', ')}). Exportalo sin comprimir.`);
+  if (missing.length) throw new Error(tr`Usa una compresión que este visor no lee (${missing.join(', ')}). Exportalo sin comprimir.`);
   const bytesOf = (index) => {
     const each = json.bufferViews[index];
-    if (json.buffers[each.buffer]?.uri || !bin) throw new Error('El modelo guarda sus datos en otro archivo: exportalo como un solo GLB.');
+    if (json.buffers[each.buffer]?.uri || !bin) throw new Error(tr('El modelo guarda sus datos en otro archivo: exportalo como un solo GLB.'));
     return { offset: bin.offset + (each.byteOffset ?? 0), length: each.byteLength, stride: each.byteStride };
   };
   // Every accessor as tight numbers; normalized integers become 0…1.
@@ -92,7 +93,7 @@ async function readGlb(buffer) {
     const each = json.accessors[index];
     const Kind = COMPONENTS[each.componentType];
     const width = WIDTH[each.type];
-    if (!Kind || !width) throw new Error('El modelo tiene datos en una forma que este visor no lee.');
+    if (!Kind || !width) throw new Error(tr('El modelo tiene datos en una forma que este visor no lee.'));
     const out = asFloat ? new Float32Array(each.count * width) : new Uint32Array(each.count * width);
     if (each.bufferView === undefined) return out;
     const { offset, stride } = bytesOf(each.bufferView);
@@ -126,7 +127,7 @@ async function readGlb(buffer) {
       const position = read(each.attributes.POSITION, true);
       const indices = each.indices === undefined ? null : read(each.indices, false);
       triangles += (indices?.length ?? position.length / 3) / 3;
-      if (triangles > MAX_TRIANGLES) throw new Error('El modelo es demasiado grande para verlo acá.');
+      if (triangles > MAX_TRIANGLES) throw new Error(tr('El modelo es demasiado grande para verlo acá.'));
       const material = json.materials?.[each.material] ?? {};
       const pbr = material.pbrMetallicRoughness ?? {};
       const color = each.attributes.COLOR_0 === undefined ? null : read(each.attributes.COLOR_0, true);
@@ -152,7 +153,7 @@ function readStl(buffer) {
   const view = new DataView(buffer);
   const count = buffer.byteLength >= 84 ? view.getUint32(80, true) : 0;
   if (count && 84 + count * 50 === buffer.byteLength) {
-    if (count > MAX_TRIANGLES) throw new Error('El modelo es demasiado grande para verlo acá.');
+    if (count > MAX_TRIANGLES) throw new Error(tr('El modelo es demasiado grande para verlo acá.'));
     const position = new Float32Array(count * 9);
     for (let i = 0; i < count; i += 1) for (let k = 0; k < 9; k += 1) position[i * 9 + k] = view.getFloat32(84 + i * 50 + 12 + k * 4, true);
     return plain(position, flatNormals(position), { matrix: zUp });
@@ -185,7 +186,7 @@ function readObj(buffer) {
           outP.push(...p);
           outN.push(...(n ?? flat));
         }
-        if (outP.length / 9 > MAX_TRIANGLES) throw new Error('El modelo es demasiado grande para verlo acá.');
+        if (outP.length / 9 > MAX_TRIANGLES) throw new Error(tr('El modelo es demasiado grande para verlo acá.'));
       }
     }
   }
@@ -194,7 +195,7 @@ function readObj(buffer) {
 
 export async function readModel(buffer, ext) {
   const parts = await ({ glb: readGlb, stl: readStl, obj: readObj }[ext])(buffer);
-  if (!parts.some((part) => part.position.length)) throw new Error('El modelo no tiene ninguna superficie para mostrar.');
+  if (!parts.some((part) => part.position.length)) throw new Error(tr('El modelo no tiene ninguna superficie para mostrar.'));
   return parts;
 }
 
@@ -350,7 +351,7 @@ const START = () => ({ yaw: 0.62, pitch: 0.38, zoom: 1, pan: [0, 0] });
 
 async function load(src, ext) {
   const answer = await fetch(src);
-  if (!answer.ok) throw new Error('No se pudo leer el archivo.');
+  if (!answer.ok) throw new Error(tr('No se pudo leer el archivo.'));
   return readModel(await answer.arrayBuffer(), ext);
 }
 
@@ -431,7 +432,7 @@ export function showModel(canvas, src, ext) {
     ready: load(src, ext).then((parts) => {
       if (stopped) return null;
       scene = createScene(canvas, parts);
-      if (!scene) throw new Error('Este navegador no puede mostrar modelos 3D. Podés descargarlo.');
+      if (!scene) throw new Error(tr('Este navegador no puede mostrar modelos 3D. Podés descargarlo.'));
       ask();
       return { triangles: scene.triangles, size: scene.size };
     }),

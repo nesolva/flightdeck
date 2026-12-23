@@ -3,7 +3,7 @@
 **Know what your coding agents are doing.** What each one works on now, what comes next, what stopped, and what needs you:
 in one place, for Claude Code, Codex and Cursor, on macOS, Linux and Windows.
 
-![The Ahora page: what each agent is doing now and next, what waits for an answer, and the last results](docs/screenshot.png)
+![The Now page: what each agent is doing now and next, what waits for an answer, and the last results](docs/screenshot.png)
 
 ## Install
 
@@ -27,7 +27,7 @@ Then open a new session of your agent and say: **"Let's use Flightdeck to keep m
 - **Follows the work.** Your agent makes a roadmap, takes its tasks one by one, and says in a line what it is on. There is no
   format to learn, and nothing is written in your project. Already have roadmaps in Markdown, or use gutix? It
   [reads those too](docs/roadmaps.md#roadmaps-that-are-files).
-- **Asks you once, in one place.** Questions, permissions and blocks are under **Te esperan**. You answer there.
+- **Asks you once, in one place.** Questions, permissions and blocks are under **Waiting for you**. You answer there.
 - **Shows what is being made.** [Images, textures, 3D models, videos and pages](docs/results.md), version after version.
 - **Goes on by itself, if you say so.** [Autopilot](docs/autopilot.md) runs a roadmap's tasks one after another, within your
   limits, and stops when it needs you.
@@ -36,7 +36,8 @@ Then open a new session of your agent and say: **"Let's use Flightdeck to keep m
 - **Cleans up after.** The worktrees, branches and build output a finished task left, removed after showing you the list.
 - **Stays on your computer.** No account, no telemetry. [What it reads and keeps](docs/guide.md#what-the-hooks-store).
 
-The app is in Spanish in this version. The command line and the documentation are in English.
+The app is in English and Spanish: it follows your browser, or what you choose in its settings. The command line and the
+documentation are in English.
 
 ## Made for agents
 

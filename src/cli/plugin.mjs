@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { homeDir } from '../index/config.mjs';
+import { homeDir, loadConfig } from '../index/config.mjs';
+import { wordsFor } from '../index/language.mjs';
 import { createPlugin, listPlugins, pluginsDir } from '../index/plugins.mjs';
 import { CliError } from './_output.mjs';
 import { said } from './_plans.mjs';
@@ -7,7 +8,7 @@ import { said } from './_plans.mjs';
 const actions = {
   new(ctx, [name], home) {
     if (!name) throw new CliError('new needs a name: fdeck plugin new my-block', 2);
-    const dir = said(() => createPlugin(home, name, ctx.values.title));
+    const dir = said(() => createPlugin(home, name, ctx.values.title, wordsFor(null, loadConfig(home))));
     if (ctx.values.json) ctx.json({ type: 'plugin', name, dir });
     else ctx.print(`created ${dir}`), ctx.print(`next: edit its index.js, then fdeck page block <page> plugin:${name}`);
     return 0;

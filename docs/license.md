@@ -12,8 +12,8 @@ This page is a summary to help you, not the license. The license is what counts.
 
 You may read the code, change it, and share it with the same terms, for the same purposes.
 
-**Commercial and enterprise use:** [write to sales](https://github.com/nesolva/flightdeck/issues/new?title=Commercial%20license)
-with how many people would use it.
+**Commercial and enterprise use:** write to [hello@nesolva.com](mailto:hello@nesolva.com) with how many
+people would use it.
 
 **Versions up to 0.7.0** were published under the MIT license. They still are: this change does not take back what those
 versions gave.

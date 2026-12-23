@@ -11,7 +11,7 @@ export const DEFAULTS = {
   staleDays: 3,
   abandonedDays: 14,
   silentMinutes: 20,
-  appearance: { theme: 'system', animateHeaders: true, animateCards: false },
+  appearance: { theme: 'system', language: 'auto', animateHeaders: true, animateCards: false },
   doneHiddenDays: 7,
   buildDirs: ['target', 'node_modules', 'dist', '.next', 'build'],
   cache: { ghSeconds: 180, localciSeconds: 120 },
@@ -78,6 +78,10 @@ export function configFrom(user, { file = 'config.json', warn = () => {} } = {})
     warn('notify.states must be a list of states: using the default');
     config.notify.states = [...DEFAULTS.notify.states];
   }
+  if (!LANGUAGES.includes(config.appearance.language)) {
+    warn(`appearance.language is one of ${LANGUAGES.join(', ')}: using ${DEFAULTS.appearance.language}`);
+    config.appearance.language = DEFAULTS.appearance.language;
+  }
   const [fewest, most] = RANGES.abandonedDays;
   if (!Number.isInteger(config.abandonedDays) || config.abandonedDays < fewest || config.abandonedDays > most) {
     warn(`abandonedDays must be a whole number of days from ${fewest} to ${most}: using ${DEFAULTS.abandonedDays}`);
@@ -116,12 +120,13 @@ const AUTOPILOT = {
 
 export const NOTIFY_STATES = ['asked', 'permission', 'done', 'changes asked', 'stuck'];
 export const THEMES = ['system', 'light', 'dark'];
+export const LANGUAGES = ['auto', 'es', 'en'];
 export const RANGES = { 'notify.afterMinutes': [0, 120], staleDays: [1, 60], silentMinutes: [5, 240], abandonedDays: [1, 365],
   'autopilot.parallel': [1, 6], 'autopilot.maxMinutes': [5, 480], 'autopilot.maxBudgetUsd': [0, 500] };
 const BOOLEANS = ['notify.sound', 'appearance.animateHeaders', 'appearance.animateCards', 'cleanup.deleteRemoteBranch', 'cleanup.hideSession',
   'autopilot.enabled', 'updates.check'];
 export const SETTING_KEYS = [
-  'roots', 'exclude', 'projects', 'projectsIgnored', 'reviewsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme',
+  'roots', 'exclude', 'projects', 'projectsIgnored', 'reviewsIgnored', 'notify.states', ...Object.keys(RANGES), 'appearance.theme', 'appearance.language',
   'buildDirs', 'autopilot.permissionMode', 'autopilot.model', 'autopilot.allowedTools', ...BOOLEANS,
 ];
 
@@ -150,6 +155,8 @@ export function settingError(key, value) {
   switch (key) {
     case 'appearance.theme':
       return THEMES.includes(value) ? null : bad(`appearance.theme is one of ${THEMES.join(', ')}`, 'Elegí Sistema, Claro u Oscuro.');
+    case 'appearance.language':
+      return LANGUAGES.includes(value) ? null : bad(`appearance.language is one of ${LANGUAGES.join(', ')}`, 'Elegí Automático, Español o English.');
     case 'autopilot.permissionMode':
       return AUTOPILOT.permissionMode(value) ? null : bad(`autopilot.permissionMode is one of ${PERMISSION_MODES.join(', ')}`, 'Ese modo de permisos no se puede usar sin nadie mirando.');
     case 'autopilot.model':

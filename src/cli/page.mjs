@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BLOCKS, ICONS, SIZES, listPages, orderPages, resetPage, savePage } from '../index/pages.mjs';
 import { listPlugins, pluginMap } from '../index/plugins.mjs';
+import { wordsIn } from '../ui/words.js';
 import { CliError } from './_output.mjs';
 import { openPlans, said } from './_plans.mjs';
 
@@ -16,12 +17,15 @@ async function input(ctx, from) {
   }
 }
 
+// What a terminal shows is in English. A page that came with the app can be asked for by its name in either language.
+const tr = wordsIn('en');
+const named = (page) => (page.builtIn ? tr(page.name) : page.name);
 const pageOf = (db, id) => {
-  const page = listPages(db).find((each) => each.id === id || each.name === id);
+  const page = listPages(db).find((each) => each.id === id || each.name === id || named(each) === id);
   if (!page) throw new CliError(id ? `no page "${id}": fdeck page list` : 'which page? fdeck page list says which there are', id ? 1 : 2);
   return page;
 };
-const line = (page) => `${page.id}  ${page.name}${page.hidden ? '  hidden' : ''}  ${page.blocks.map((each) => `${each.id}:${each.block}/${each.size}`).join(' ')}`;
+const line = (page) => `${page.id}  ${named(page)}${page.hidden ? '  hidden' : ''}  ${page.blocks.map((each) => `${each.id}:${each.block}/${each.size}`).join(' ')}`;
 // `key=value`: true, false and numbers as such, anything else as text.
 const setting = (each) => {
   const at = each.indexOf('=');
@@ -46,7 +50,7 @@ const actions = {
       if (ctx.values.json) ctx.json({ type: 'block', name, title: each.title, about: each.about, size: each.size, options: each.options, error: each.error ?? null });
       else {
         const options = Object.entries(each.options).map(([key, option]) => `${key}=${option.choices ? Object.keys(option.choices).join('|') : option.type}`);
-        ctx.print(`${name}  ${each.error ? `BROKEN: ${each.error}` : each.about}${options.length ? `  [${options.join(' ')}]` : ''}`);
+        ctx.print(`${name}  ${each.error ? `BROKEN: ${each.error}` : tr(each.about)}${options.length ? `  [${options.join(' ')}]` : ''}`);
       }
     }
     return 0;

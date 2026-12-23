@@ -14,6 +14,7 @@ import { firstLine, run } from '../collect/run.mjs';
 import { nodePath, scriptPath } from '../hooks/install.mjs';
 import { transaction } from '../index/db.mjs';
 import { listDrops } from '../index/drops.mjs';
+import { wordsFor } from '../index/language.mjs';
 import { holder } from '../index/holder.mjs';
 import { blockTask, claimNext, pickNext, planPath, readPlan } from '../index/plans.mjs';
 import { system32 } from '../platform/open.mjs';
@@ -159,12 +160,12 @@ export function readOutcome(base) {
 }
 
 // What the task asks the user when a run left it open. The app and the board show it as it is.
-function leftOpen(run, { failed, error, denied }) {
-  if (run.error === 'stopped') return 'Paraste esta corrida de autopilot. Respondé qué hacer distinto para que siga, o tomala vos.';
-  if (run.error === 'timeout') return 'Autopilot paró la corrida porque pasó el tiempo máximo. Mirá lo que dejó en la rama y decí cómo seguir.';
-  if (failed) return `La corrida de autopilot terminó con un error: ${error}. Respondé para que vuelva a probar.`;
-  if (denied.length) return `Autopilot no tuvo permiso para: ${denied.join(', ')}. Permitilo en Ajustes → Autopilot y respondé para que siga.`;
-  return 'La corrida de autopilot terminó sin cerrar la tarea. Mirá lo que dejó y decí cómo seguir.';
+function leftOpen(run, { failed, error, denied }, tr) {
+  if (run.error === 'stopped') return tr('Paraste esta corrida de autopilot. Respondé qué hacer distinto para que siga, o tomala vos.');
+  if (run.error === 'timeout') return tr('Autopilot paró la corrida porque pasó el tiempo máximo. Mirá lo que dejó en la rama y decí cómo seguir.');
+  if (failed) return tr`La corrida de autopilot terminó con un error: ${error}. Respondé para que vuelva a probar.`;
+  if (denied.length) return tr`Autopilot no tuvo permiso para: ${denied.join(', ')}. Permitilo en Ajustes → Autopilot y respondé para que siga.`;
+  return tr('La corrida de autopilot terminó sin cerrar la tarea. Mirá lo que dejó y decí cómo seguir.');
 }
 
 // `changed()`: told after anything moved. `launch`, `find`, `lineOf` and `stopRun` are the outside world, for tests.
@@ -180,6 +181,7 @@ export function createAutopilot({
   let again = false;
   let stopped = false;
 
+  const words = () => wordsFor(db, config());
   const active = () => db.prepare("SELECT * FROM plan_runs WHERE state IN ('running', 'stopping')").all();
   const base = (id) => path.join(folder, id);
 
@@ -196,7 +198,7 @@ export function createAutopilot({
       const task = plan.tasks.find((one) => one.tid === each.tid);
       // Only the task this run had: one the user or another session took since is theirs.
       if (task?.status === 'in progress' && task.session_id === each.session_id) {
-        blockTask(db, each.plan, each.tid, leftOpen(each, outcome), { actor: 'autopilot' }, at);
+        blockTask(db, each.plan, each.tid, leftOpen(each, outcome, words()), { actor: 'autopilot' }, at);
       }
     } catch (error) {
       if (error.kind !== 'missing') throw error;
@@ -231,7 +233,7 @@ export function createAutopilot({
 
   // Where the roadmap's work goes. A worktree is made once, from what the repo's folder has checked out then.
   async function workplace(plan) {
-    if (!fs.existsSync(plan.folder)) return { error: `la carpeta ${plan.folder} ya no está` };
+    if (!fs.existsSync(plan.folder)) return { error: words()`la carpeta ${plan.folder} ya no está` };
     if (!plan.identity) return { cwd: plan.folder, git: false };
     if (plan.worktree && fs.existsSync(plan.worktree)) return { cwd: plan.worktree, git: true };
     const branch = plan.branch ?? `fdeck/${plan.slug}`;
@@ -240,7 +242,7 @@ export function createAutopilot({
     const there = (await git('show-ref', '--verify', '--quiet', `refs/heads/${branch}`)).code === 0;
     // Forced only where this roadmap's own worktree was removed by hand and git still lists it.
     const made = await git('worktree', 'add', ...(plan.worktree ? ['--force'] : []), ...(there ? [dir, branch] : ['-b', branch, dir]));
-    if (made.code !== 0) return { error: `git no pudo crear el worktree: ${firstLine(made.stderr)}` };
+    if (made.code !== 0) return { error: words()`git no pudo crear el worktree: ${firstLine(made.stderr)}` };
     db.prepare('UPDATE plans SET branch = ?, worktree = ? WHERE id = ?').run(branch, dir, plan.id);
     return { cwd: dir, git: true };
   }
@@ -261,7 +263,7 @@ export function createAutopilot({
     if (!task) return false;
     const fail = (why) => {
       db.prepare("UPDATE plan_runs SET state = 'failed', ended = ?, error = ? WHERE id = ?").run(now(), why.slice(0, MAX_ERROR), id);
-      blockTask(db, plan.id, task.tid, `Autopilot no pudo empezar: ${why}. Respondé para que vuelva a probar.`, { actor: 'autopilot' }, now());
+      blockTask(db, plan.id, task.tid, words()`Autopilot no pudo empezar: ${why}. Respondé para que vuelva a probar.`, { actor: 'autopilot' }, now());
       log(`autopilot: run ${id} could not start`);
     };
     const place = await workplace(plan);

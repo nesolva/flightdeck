@@ -1,6 +1,7 @@
 // The context menu and its snooze submenu (screens-2.html, Menú contextual). Fixed to the viewport, so no panel
 // clips it. Keyboard: arrows move, → opens the submenu, ← or Esc closes it, Enter runs an item.
 import { el } from './dom.js';
+import { tr } from './words.js';
 
 let open = null;
 
@@ -102,7 +103,7 @@ function keys(event, menu, level) {
 }
 
 // `items`: { label, mono?, action?, submenu?, danger?, disabled? } or 'sep'. `returnTo` gets the focus back.
-export function openMenu({ x, y, items, returnTo, byKeyboard = false, label = 'Acciones' }) {
+export function openMenu({ x, y, items, returnTo, byKeyboard = false, label = tr('Acciones') }) {
   closeMenu({ restore: false });
   const menu = build(items, 0);
   menu.setAttribute('aria-label', label);

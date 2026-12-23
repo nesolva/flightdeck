@@ -286,8 +286,7 @@ export async function startFixtureBoard({ config = {}, shop: withShop = false, p
     projects: { Acme: ['acme-*'], ...(project ? { [STOREFRONT]: ['globex-front', 'globex-back', ...(withProject.noRemote ? ['globex-local'] : [])] } : {}) },
     // Every tick asks the fake gh again, so breaking it shows on the next one.
     ...(shop || project ? { cache: { ghSeconds: 0 } } : {}),
-    ...still,
-    ...config,
+    ...config, appearance: { language: 'es', ...still.appearance, ...config.appearance },
   }));
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: desktop, PATH: path.join(base, 'bin') };
   for (const s of [...SESSIONS, ...(shop ? SHOP_SESSIONS : []), ...(project ? PROJECT_SESSIONS : [])]) {

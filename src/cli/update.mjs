@@ -12,7 +12,7 @@ export default {
   details: [
     'Asks the npm registry for the last version. With --check, only says it. Otherwise installs it the way this copy was',
     'installed (npm i -g, or a fast-forward of a git checkout with no changes), updates the hooks and the skill, and',
-    'restarts the daemon. The app does the same with its «Actualizar» button.',
+    'restarts the daemon. The app does the same with its «Update» button.',
     'The daemon asks once a day, sending nothing about you: fdeck config set updates.check false stops it.',
     '--json fields: type "update", current, latest, available, checkedAt, how ("npm", "git" or "other"), command, error, last',
     'Exit 3 when this is the last version.',

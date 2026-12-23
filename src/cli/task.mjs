@@ -118,7 +118,7 @@ export default {
   details: [
     'start <task> ["<note>"] [--force]     it is in progress, in this session. Prints everything known about it.',
     'note <task> "<what you do now>"       the line the user sees while you work. One short line, at each real step.',
-    'ask <task> "<question>" [--wait <s>]  only the user can answer it: the task waits under «Te esperan». --wait stays',
+    'ask <task> "<question>" [--wait <s>]  only the user can answer it: the task waits under «Waiting for you». --wait stays',
     '                                      up to that many seconds for the answer and prints it; exit 3 without one.',
     'block <task> "<reason>"               something else holds it.',
     'done <task> ["<result>"] [--pr <n|url>]   what was done, in one to three lines.',

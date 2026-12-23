@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import { randomBytes } from 'node:crypto';
+import { languageOf, noteLanguage } from '../index/language.mjs';
 import { SECURITY_HEADERS, refusal } from './guard.mjs';
 import { PLUGIN_HEADERS, pluginPage, sendResult } from './files.mjs';
 import { createPeerCheck } from './peer.mjs';
@@ -30,7 +31,7 @@ const TYPES = {
 };
 // What can be served, by name. A request path is looked up here and never joined to a folder.
 const FILES = new Map(
-  ['app.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js', 'answer.js',
+  ['app.js', 'words.js', 'words-en.js', 'app.css', 'tokens.css', 'flap.js', 'dom.js', 'glass.js', 'markdown.js', 'menu.js', 'filters.js', 'screens.js', 'close.js', 'answer.js',
     'drift.js', 'drift.css', 'shell.css', 'blocks.js', 'pages.js', 'results.js', 'model.js', 'plans.js', 'sidebar.js', 'deck.js', 'work.js', 'sheet.js', 'settings.js', 'settings.css',
     'sw.js', 'offline.html', 'offline.js', 'manifest.webmanifest', ...ICONS.map((name) => `icons/${name}`)]
     .map((name) => [`/${name}`, name]),
@@ -77,10 +78,11 @@ async function readBody(req, limit = BODY_BYTES) {
 // `preferredPort`: the installed app is bound to its origin, so the last port is tried before a random one.
 // `isOwnPeer`: whether a connection comes from this user (peer.mjs). `settings`: the Settings API (settings.mjs).
 // Flightdeck.app marks its event stream with `X-Flightdeck-Client: app`: only those streams get `notify` and `show`.
-// `onAppStream()` runs each time one connects.
+// `onAppStream()` runs each time one connects. `config()`: the settings as they are now, for the page's language.
 export async function startServer({
   api, settings = null, preferredPort = null, uiDir = UI, pid = process.pid, log = () => {}, isOwnPeer = createPeerCheck(),
   onAppStream = () => {}, db = null, home = null,
+  config = () => null,
 }) {
   const token = randomBytes(32).toString('base64url');
   const boot = randomBytes(8).toString('hex');
@@ -98,7 +100,8 @@ export async function startServer({
   let port = null;
 
   const page = () =>
-    fs.readFileSync(new URL('index.html', uiDir), 'utf8').replaceAll('__TOKEN__', token).replaceAll('__BOOT__', boot);
+    fs.readFileSync(new URL('index.html', uiDir), 'utf8').replaceAll('__TOKEN__', token).replaceAll('__BOOT__', boot)
+      .replaceAll('__LANGUAGE__', config()?.appearance.language ?? 'auto');
 
   // False when the event did not go out.
   const event = (res, name, data) => {
@@ -204,14 +207,17 @@ export async function startServer({
     }
     if (pathname === '/api/events') return stream(req, res);
     // `/index.html` too, so the template is never served with its placeholders.
-    if (pathname === '/' || pathname === '/index.html') return send(res, 200, TYPES.html, page());
+    if (pathname === '/' || pathname === '/index.html') {
+      noteLanguage(db, req.headers['accept-language']);
+      return send(res, 200, TYPES.html, page());
+    }
     const file = FILES.get(pathname);
     if (file) return send(res, 200, TYPES[file.split('.').pop()], fs.readFileSync(new URL(file, uiDir)));
     // A result of a task, and the frame of a plugin (files.mjs). Both are looked up by id or name.
     const [, kind, name] = /^\/(files|frame)\/([a-z0-9.-]{1,60})$/.exec(pathname) ?? [];
     if (kind === 'files' && db && sendResult(req, res, { db, home, name, download: /[?&]download\b/.test(req.url) })) return undefined;
     if (kind === 'frame' && home) {
-      const html = pluginPage(home, name);
+      const html = pluginPage(home, name, languageOf(db, config()));
       if (html) return send(res, 200, TYPES.html, html, PLUGIN_HEADERS);
     }
     for (const [pattern, read] of READS) {

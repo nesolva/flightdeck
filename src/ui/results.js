@@ -4,10 +4,11 @@ import { ago, el, getJson, icon, iconButton, joinDot, plural, postJson } from '.
 import { markdown } from './markdown.js';
 import { drawThumb, showModel } from './model.js';
 import { openSheet } from './sheet.js';
+import { language, tr } from './words.js';
 
 export const KINDS = {
-  image: ['Imagen', 'gallery'], video: ['Video', 'play'], audio: ['Audio', 'sound'], model: ['Modelo 3D', 'cube'], page: ['Página', 'code'],
-  document: ['Documento', 'note'], text: ['Texto', 'note'], link: ['Enlace', 'link'], file: ['Archivo', 'download'],
+  image: [tr('Imagen'), 'gallery'], video: ['Video', 'play'], audio: ['Audio', 'sound'], model: [tr('Modelo 3D'), 'cube'], page: [tr('Página'), 'code'],
+  document: [tr('Documento'), 'note'], text: [tr('Texto'), 'note'], link: [tr('Enlace'), 'link'], file: [tr('Archivo'), 'download'],
 };
 const kindOf = (result) => KINDS[result.kind] ?? KINDS.file;
 const hostOf = (url) => {
@@ -17,7 +18,7 @@ const hostOf = (url) => {
     return url;
   }
 };
-export const bytesSay = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString('es', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+export const bytesSay = (n) => (n >= 1e6 ? `${(n / 1e6).toLocaleString(language, { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
 
 // The picture of a result. Whatever has none shows its kind.
 function picture(result) {
@@ -43,7 +44,7 @@ const nameOf = (result) => `${kindOf(result)[0]}: ${result.name}`;
 function thumb(results, at) {
   const result = results[at];
   return el('button.thumb', {
-    type: 'button', 'data-kind': result.kind, 'aria-label': `Ver ${nameOf(result)}`, title: result.name, 'data-key': `result:${result.id}`,
+    type: 'button', 'data-kind': result.kind, 'aria-label': tr`Ver ${nameOf(result)}`, title: result.name, 'data-key': `result:${result.id}`,
     onclick: (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -63,7 +64,7 @@ export function gallery(results, now, { where = true } = {}) {
   return el('div.gallery', results.map((result, at) => {
     const node = el('figure.shot', thumb(results, at),
       el('figcaption', el('span.t', { title: result.name }, result.name),
-        el('span.m', joinDot(where ? result.taskTitle ?? result.roadmapTitle : null, result.versions > 1 ? plural(result.versions, 'versión', 'versiones') : null, ago(result.at, now)))));
+        el('span.m', joinDot(where ? result.taskTitle ?? result.roadmapTitle : null, result.versions > 1 ? plural(result.versions, tr('versión'), tr('versiones')) : null, ago(result.at, now)))));
     return node;
   }));
 }
@@ -89,28 +90,28 @@ function stage(result, say) {
   if (result.kind === 'video') return { node: el('video.whole', { src: result.src, controls: true, autoplay: true, loop: true, playsinline: true }) };
   if (result.kind === 'audio') return { node: el('div.soundbox', result.previewSrc ? el('img', { src: result.previewSrc, alt: '' }) : icon('sound', 56), el('audio', { src: result.src, controls: true })) };
   if (result.kind === 'model') {
-    const canvas = el('canvas.whole.model', { tabindex: '0', role: 'img', 'aria-label': `${result.name}. Las flechas lo giran; más y menos lo acercan y alejan.` });
+    const canvas = el('canvas.whole.model', { tabindex: '0', role: 'img', 'aria-label': tr`${result.name}. Las flechas lo giran; más y menos lo acercan y alejan.` });
     const shown = showModel(canvas, result.src, result.ext);
-    const box = el('div.modelbox', canvas, el('p.hint', 'Arrastrá para girar · rueda para acercar'), iconButton('reset', 'Volver a la vista inicial', () => shown.reset()));
-    shown.ready.then((info) => info && say(`${info.triangles.toLocaleString('es')} triángulos`), (error) => box.replaceChildren(el('p.cannot', error.message), download(result)));
+    const box = el('div.modelbox', canvas, el('p.hint', tr('Arrastrá para girar · rueda para acercar')), iconButton('reset', tr('Volver a la vista inicial'), () => shown.reset()));
+    shown.ready.then((info) => info && say(tr`${info.triangles.toLocaleString(language)} triángulos`), (error) => box.replaceChildren(el('p.cannot', error.message), download(result)));
     return { node: box, stop: () => shown.stop() };
   }
   if (result.kind === 'text') {
-    const box = el('div.textbox', el('p.muted', 'Leyendo…'));
+    const box = el('div.textbox', el('p.muted', tr('Leyendo…')));
     fetch(result.src).then((answer) => answer.text()).then((text) => {
       const cut = text.length > 400_000 ? `${text.slice(0, 400_000)}\n…` : text;
       box.replaceChildren(...(result.ext === 'md' ? [el('div.md', markdown(cut))] : [el('pre', cut)]));
-    }, () => box.replaceChildren(el('p.cannot', 'No se pudo leer el archivo.')));
+    }, () => box.replaceChildren(el('p.cannot', tr('No se pudo leer el archivo.'))));
     return { node: box };
   }
   // It runs in an origin of its own, with no network (server/files.mjs).
   if (result.kind === 'page') return { node: el('iframe.whole', { src: result.src, sandbox: 'allow-scripts', title: result.name }) };
-  const open = result.kind === 'link' ? el('a.btn.big.primary', { href: result.url, target: '_blank', rel: 'noopener noreferrer' }, `Abrir en ${hostOf(result.url)}`)
-    : result.kind === 'document' ? el('a.btn.big.primary', { href: result.src, target: '_blank', rel: 'noopener' }, 'Abrir el documento') : download(result, true);
+  const open = result.kind === 'link' ? el('a.btn.big.primary', { href: result.url, target: '_blank', rel: 'noopener noreferrer' }, tr`Abrir en ${hostOf(result.url)}`)
+    : result.kind === 'document' ? el('a.btn.big.primary', { href: result.src, target: '_blank', rel: 'noopener' }, tr('Abrir el documento')) : download(result, true);
   return { node: el('div.outside', result.previewSrc ? el('img', { src: result.previewSrc, alt: '' }) : icon(kindOf(result)[1], 48), el('p', result.name), open) };
 }
 
-const download = (result, big = false) => el(`a.btn${big ? '.big.primary' : ''}`, { href: `${result.src}?download`, download: '' }, 'Descargar');
+const download = (result, big = false) => el(`a.btn${big ? '.big.primary' : ''}`, { href: `${result.src}?download`, download: '' }, tr('Descargar'));
 
 export function openResult(results, start = 0) {
   let at = start;
@@ -118,7 +119,7 @@ export function openResult(results, start = 0) {
   let asked = 0;
   const main = el('div.stage');
   const caption = el('div.viewcap');
-  const versions = el('div.versions', { role: 'group', 'aria-label': 'Versiones' });
+  const versions = el('div.versions', { role: 'group', 'aria-label': tr('Versiones') });
   const detail = el('span.muted');
   const put = (result, of) => {
     stop?.();
@@ -130,26 +131,26 @@ export function openResult(results, start = 0) {
     caption.replaceChildren(...[
       el('div', result.note ? el('p', result.note) : null,
         el('p.muted', joinDot(kindOf(result)[0], result.bytes ? bytesSay(result.bytes) : null, ago(result.at)), ' ', detail)),
-      el('div.acts', result.task ? el('a.btn', { href: `#/t/${encodeURIComponent(result.task)}`, onclick: () => sheet.close() }, 'Ver tarea')
-        : result.roadmap ? el('a.btn', { href: `#/r/${encodeURIComponent(result.roadmap)}`, onclick: () => sheet.close() }, 'Ver roadmap') : null,
-      result.src ? download(result) : null, el('button.btn.quietdanger', { type: 'button', onclick: (event) => remove(event.currentTarget, result) }, 'Quitar')),
+      el('div.acts', result.task ? el('a.btn', { href: `#/t/${encodeURIComponent(result.task)}`, onclick: () => sheet.close() }, tr('Ver tarea'))
+        : result.roadmap ? el('a.btn', { href: `#/r/${encodeURIComponent(result.roadmap)}`, onclick: () => sheet.close() }, tr('Ver roadmap')) : null,
+      result.src ? download(result) : null, el('button.btn.quietdanger', { type: 'button', onclick: (event) => remove(event.currentTarget, result) }, tr('Quitar'))),
     ]);
     versions.replaceChildren(...(of.length > 1 ? of.map((each, i) => el('button', {
       type: 'button', 'aria-pressed': String(each.id === result.id), onclick: () => put({ ...results[at], ...each }, of),
-    }, i === 0 ? 'Última' : `${of.length - i}`, el('span.muted', ago(each.at)))) : []));
+    }, i === 0 ? tr('Última') : `${of.length - i}`, el('span.muted', ago(each.at)))) : []));
   };
   // Asked twice: there is no way back.
   const remove = async (button, result) => {
     if (!button.dataset.sure) {
       button.dataset.sure = '1';
-      button.textContent = '¿Quitar esta versión?';
+      button.textContent = tr('¿Quitar esta versión?');
       return;
     }
     try {
       await postJson('/api/result', { action: 'remove', id: result.id });
       sheet.close();
     } catch {
-      button.textContent = 'No se pudo quitar';
+      button.textContent = tr('No se pudo quitar');
     }
   };
   const go = async (to) => {
@@ -166,11 +167,11 @@ export function openResult(results, start = 0) {
     if (event.key === 'ArrowRight') go(at + 1);
   };
   const sheet = openSheet({
-    title: 'Resultado', kind: 'viewer', onClose: () => {
+    title: tr('Resultado'), kind: 'viewer', onClose: () => {
       stop?.();
       document.removeEventListener('keydown', arrows, true);
     },
-    body: () => [el('div.viewmain', several ? iconButton('left', 'Anterior', () => go(at - 1)) : null, main, several ? iconButton('right', 'Siguiente', () => go(at + 1)) : null), versions, caption],
+    body: () => [el('div.viewmain', several ? iconButton('left', tr('Anterior'), () => go(at - 1)) : null, main, several ? iconButton('right', tr('Siguiente'), () => go(at + 1)) : null), versions, caption],
   });
   // On the document: the button that had the focus may be gone with the version it showed.
   document.addEventListener('keydown', arrows, true);

@@ -6,7 +6,7 @@ session. You see each one as any other session, and it stops when it needs you.
 **It runs Claude Code without anyone watching, and it uses your Claude plan or API credit.** It is off until you turn it
 on, roadmap by roadmap. An agent does not turn it on by itself.
 
-- **In the app:** the **Autopilot** switch of the roadmap. **Detener** ends the task that is running now.
+- **In the app:** the **Autopilot** switch of the roadmap. **Stop** ends the task that is running now.
 - **In a terminal:** `fdeck plan autopilot <roadmap> on`, and `off`. `off --now` ends the running task too.
 
 It works on Flightdeck's own roadmaps, not on [roadmaps that are files](roadmaps.md#roadmaps-that-are-files). It needs
@@ -20,7 +20,7 @@ Claude Code installed. It does not run Codex or Cursor in this version.
    Outside git, it works in the folder itself.
 3. The run ends its task as `done`, or asks you, or says what stops it. Then the next task starts.
 4. The roadmap holds when a task it ran asks you something or is blocked, when a run ends without closing its task, or when
-   it goes over the time or budget. The roadmap's screen says why. Answer, or press **Reabrir**, and it goes on.
+   it goes over the time or budget. The roadmap's screen says why. Answer, or press **Reopen**, and it goes on.
 
 It does not start a task while another session works in that roadmap.
 
@@ -43,4 +43,4 @@ applies too. When it needs a command it has no permission for, the task ends blo
 
 A run cannot turn autopilot on, or change these settings through `fdeck`.
 
-The settings are under **Ajustes, Autopilot**, or `fdeck config set autopilot.maxMinutes 90`.
+The settings are under **Settings, Autopilot**, or `fdeck config set autopilot.maxMinutes 90`.

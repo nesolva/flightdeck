@@ -98,7 +98,7 @@ test('docs: every link to a file or a heading goes somewhere', () => {
   const pages = ['README.md', 'skill/SKILL.md', ...docFiles().map((file) => `docs/${path.basename(file.pathname)}`)];
   const headings = (file) => new Set([...read(file).replace(/```[\s\S]*?```/g, '').matchAll(/^#+ (.*)$/gm)].map(([, text]) => slug(text)));
   for (const page of pages) {
-    for (const [, target] of read(page).replace(/```[\s\S]*?```/g, '').matchAll(/\]\((?!https?:)([^)\s]+)\)/g)) {
+    for (const [, target] of read(page).replace(/```[\s\S]*?```/g, '').matchAll(/\]\((?!https?:|mailto:)([^)\s]+)\)/g)) {
       const [file, anchor] = target.split('#');
       const wanted = file ? path.join(path.dirname(page), file) : page;
       assert.ok(fs.existsSync(path.join(ROOT, wanted)), `${page}: ${target}`);

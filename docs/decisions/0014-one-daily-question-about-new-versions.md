@@ -11,7 +11,7 @@ People who don't use a terminal never learn of a new version. Flightdeck had no 
 ## Decision
 - Once a day the daemon asks the npm registry which is the last version of `@nesolva/flightdeck`. The request carries nothing
   about the user or the machine. `updates.check false` stops it.
-- The app shows a card. Nothing is installed until the user presses **Actualizar** or runs `fdeck update`.
+- The app shows a card. Nothing is installed until the user presses **Update** or runs `fdeck update`.
 - It installs the version that was found here, as a plain `x.y.z`: the request that applies it names none. It uses the npm
   prefix this copy is in, with no shell and no `sudo`. A git checkout only moves forward, and only with no changes in it.
 - When it fails it says why, with the command to run by hand.

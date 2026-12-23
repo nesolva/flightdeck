@@ -99,10 +99,10 @@ button { font: inherit; } a { color: var(--accent-ink); }`;
 const inTag = (source, tag) => source.replace(new RegExp(`</(?=${tag})`, 'gi'), '<\\/');
 
 // The page of a plugin's frame, all in one: from an origin of its own, it could load no other file. Null: no such plugin.
-export function pluginPage(home, name) {
+export function pluginPage(home, name, language = 'es') {
   if (!PLUGIN_NAME.test(name) || readPlugin(home, name).error) return null;
   const { script, style } = pluginSource(home, name);
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${name}</title><style>${BASE}\n${inTag(style ?? '', 'style')}</style></head>` +
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><title>${name}</title><style>${BASE}\n${inTag(style ?? '', 'style')}</style></head>` +
     `<body><script>${RUNTIME}</script><script>(async () => {\n${inTag(script ?? '', 'script')}\n})().catch((error) => { throw error; });\nflightdeck.ready();</script></body></html>`;
 }
 

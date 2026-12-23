@@ -1,12 +1,13 @@
 // A full made-up board to look at the app by hand and to take the pictures of the docs: own roadmaps, Claude Code and
 // Codex at work, results of every kind and a plugin. `node test/ui/demo.mjs` prints the URL and serves until Ctrl-C.
-// Everything in it is invented here. `--empty` serves a fresh install instead.
+// Everything in it is invented here. `--empty` serves a fresh install instead, `--english` has it all in English.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import english from './demo-en.mjs';
 import { main } from '../../src/cli/_main.mjs';
 import { createDaemon } from '../../src/daemon/daemon.mjs';
 import { runHook } from '../../src/hooks/run.mjs';
@@ -37,7 +38,7 @@ const lampSvg = (hue, tilt, dark) => `<svg xmlns="http://www.w3.org/2000/svg" vi
 const textureSvg = (hue) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="hsl(${hue} 40% 46%)"/>${Array.from({ length: 34 }, (_, i) =>
   `<path d="M0 ${i * 16 + Math.sin(i * 1.7) * 6}Q128 ${i * 16 + Math.sin(i) * 26} 256 ${i * 16 + 4}T512 ${i * 16 + Math.cos(i) * 12}" fill="none" stroke="hsl(${hue - 6} ${36 + (i % 5) * 5}% ${28 + (i * 7) % 26}%)" stroke-width="${2 + (i * 5) % 7}"/>`).join('')}</svg>`;
 
-const posterSvg = (hue, word) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800"><rect width="600" height="800" fill="hsl(${hue} 80% 94%)"/><circle cx="410" cy="250" r="190" fill="hsl(${hue} 78% 60%)"/><circle cx="220" cy="420" r="150" fill="hsl(${hue + 150} 52% 40%)" style="mix-blend-mode:multiply"/><text x="44" y="700" font-family="Helvetica,Arial,sans-serif" font-size="86" font-weight="800" fill="hsl(${hue + 150} 60% 16%)">${word}</text><text x="48" y="744" font-family="Helvetica,Arial,sans-serif" font-size="26" fill="hsl(${hue + 150} 40% 30%)">del 4 al 9 de marzo</text></svg>`;
+const posterSvg = (hue, word, when) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 800"><rect width="600" height="800" fill="hsl(${hue} 80% 94%)"/><circle cx="410" cy="250" r="190" fill="hsl(${hue} 78% 60%)"/><circle cx="220" cy="420" r="150" fill="hsl(${hue + 150} 52% 40%)" style="mix-blend-mode:multiply"/><text x="44" y="700" font-family="Helvetica,Arial,sans-serif" font-size="86" font-weight="800" fill="hsl(${hue + 150} 60% 16%)">${word}</text><text x="48" y="744" font-family="Helvetica,Arial,sans-serif" font-size="26" fill="hsl(${hue + 150} 40% 30%)">${when}</text></svg>`;
 
 // A turned vase, as binary glTF: positions, normals and indices of one mesh.
 export function vaseGlb(rings = 40, sides = 48) {
@@ -79,7 +80,10 @@ export function vaseGlb(rings = 40, sides = 48) {
 
 // ---- the board ----
 
-export async function startDemo({ empty = false, config = {}, update = null } = {}) {
+export async function startDemo({ empty = false, config = {}, update = null, language = 'es' } = {}) {
+  // Any text of the demo, wherever it is in what is given.
+  const said = (value) => (language === 'es' || value === null ? value : Array.isArray(value) ? value.map(said)
+    : typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, each]) => [said(key), said(each)])) : english[value] ?? value);
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-demo-')));
   const root = path.join(base, 'projects');
   const home = path.join(base, 'home');
@@ -94,7 +98,7 @@ export async function startDemo({ empty = false, config = {}, update = null } = 
     execFileSync(git, ['init', '-q', '-b', 'main', path.join(root, repo)], { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
   } else fs.mkdirSync(root, { recursive: true });
   write(path.join(home, 'config.json'), {
-    roots: [root], projects: { Lámparas: ['acme-lamps'], Tienda: ['acme-shop'], 'App Globex': ['globex-app'], Feria: ['globex-fair'] }, updates: { check: false }, ...config,
+    roots: [root], projects: said({ Lámparas: ['acme-lamps'], Tienda: ['acme-shop'], 'App Globex': ['globex-app'], Feria: ['globex-fair'] }), appearance: { language }, updates: { check: false }, ...config,
   });
   if (update) write(path.join(home, 'update.json'), { latest: update, checkedAt: new Date().toISOString(), error: null });
   const env = { FLIGHTDECK_HOME: home, FLIGHTDECK_DESKTOP_SESSIONS: path.join(base, 'desktop'), CLAUDE_CONFIG_DIR: claude, CODEX_HOME: codex, PATH: path.join(base, 'bin'), HOME: base };
@@ -102,11 +106,12 @@ export async function startDemo({ empty = false, config = {}, update = null } = 
   // One command, as an agent runs it: `as` is its session.
   const fdeck = async (repo, args, as = null) => {
     let out = '';
-    const code = await main(args, { env: { ...env, ...(as ? { CLAUDE_CODE_SESSION_ID: as } : {}) }, cwd: repo ? at(repo) : root, stdout: { write: (text) => (out += text) }, stderr: { write: (text) => (out += text) } });
+    const code = await main(said(args), { env: { ...env, ...(as ? { CLAUDE_CODE_SESSION_ID: as } : {}) }, cwd: repo ? at(repo) : root, stdout: { write: (text) => (out += text) }, stderr: { write: (text) => (out += text) } });
     if (code !== 0) throw new Error(`fdeck ${args.join(' ')}: ${code} ${out}`);
     return out;
   };
   const session = async (tool, id, repo, title, events, steps, extra = {}) => {
+    [title, steps, extra] = [title, steps, extra].map(said);
     const transcript = path.join(base, 'transcripts', `${id}.jsonl`);
     if (steps) for (const [i, [subject, status, active]] of steps.entries()) write(path.join(claude, 'tasks', id, `${i + 1}.json`), { id: String(i + 1), subject, activeForm: active ?? subject, status });
     if (tool === 'codex') write(transcript, `${JSON.stringify({ type: 'response_item', timestamp: new Date().toISOString(), payload: { type: 'function_call', name: 'update_plan', arguments: JSON.stringify({ plan: extra.plan }) } })}\n`);
@@ -135,7 +140,7 @@ export async function startDemo({ empty = false, config = {}, update = null } = 
 
     const plan = (repo, body, ...more) => {
       const file = path.join(base, 'plan.json');
-      write(file, body);
+      write(file, said(body));
       return fdeck(repo, ['plan', 'new', '--from', file, ...more]);
     };
     await plan('acme-lamps', {
@@ -188,7 +193,7 @@ export async function startDemo({ empty = false, config = {}, update = null } = 
       tasks: [{ title: 'Tres propuestas de color' }, { title: 'Versión para imprimir', depends: ['T-01'] }, { title: 'Versiones para redes', depends: ['T-02'] }],
     });
     await fdeck('globex-fair', ['task', 'start', 'T-01'], ID(4));
-    for (const [name, hue] of [['Propuesta coral', 8], ['Propuesta lima', 78], ['Propuesta lila', 268]]) await fdeck('globex-fair', ['result', 'add', 'T-01', made(`${name}.svg`, posterSvg(hue, 'Feria')), '--name', name], ID(4));
+    for (const [name, hue] of [['Propuesta coral', 8], ['Propuesta lima', 78], ['Propuesta lila', 268]]) await fdeck('globex-fair', ['result', 'add', 'T-01', made(`${name}.svg`, posterSvg(hue, said('Feria'), said('del 4 al 9 de marzo'))), '--name', name], ID(4));
     await fdeck('globex-fair', ['task', 'ask', 'T-01', '¿Con cuál de las tres propuestas sigo?'], ID(4));
 
     await plan('globex-app', { title: 'Modo sin conexión', tasks: [{ title: 'Guardar lo último que se vio' }, { title: 'Avisar cuando no hay red' }] });
@@ -206,7 +211,7 @@ export async function startDemo({ empty = false, config = {}, update = null } = 
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const demo = await startDemo({ empty: process.argv.includes('--empty'), update: process.argv.includes('--update') ? '9.9.9' : null });
+  const demo = await startDemo({ empty: process.argv.includes('--empty'), update: process.argv.includes('--update') ? '9.9.9' : null, language: process.argv.includes('--english') ? 'en' : 'es' });
   process.stdout.write(`${demo.url}\n`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => demo.stop().then(() => process.exit(0)));
 }

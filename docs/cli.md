@@ -166,9 +166,9 @@ get prints the value in effect (defaults applied) as JSON. set takes a JSON valu
 writes config.json as the app's settings screen does and prints the new value. Keys:
   roots, exclude, projects, projectsIgnored, reviewsIgnored, notify.states
   notify.afterMinutes, staleDays, silentMinutes, abandonedDays, autopilot.parallel, autopilot.maxMinutes
-  autopilot.maxBudgetUsd, appearance.theme, buildDirs, autopilot.permissionMode, autopilot.model, autopilot.allowedTools
-  notify.sound, appearance.animateHeaders, appearance.animateCards, cleanup.deleteRemoteBranch, cleanup.hideSession, autopilot.enabled
-  updates.check
+  autopilot.maxBudgetUsd, appearance.theme, appearance.language, buildDirs, autopilot.permissionMode, autopilot.model
+  autopilot.allowedTools, notify.sound, appearance.animateHeaders, appearance.animateCards, cleanup.deleteRemoteBranch, cleanup.hideSession
+  autopilot.enabled, updates.check
 Without a running daemon, set says on stderr to run fdeck reindex.
 --json fields: type "config", key, value
 Exit 2 on an unknown key, a value that is not JSON or one the check refuses (config.json is left as it was),
@@ -227,7 +227,7 @@ Retire a roadmap you gave up on, without touching the project.
 fdeck drop <roadmap> [--reason <text>] [--json] [--root <dir>]
 
 <roadmap> is what fdeck show takes: its repo/folder ref, its folder name, its repo, or a path.
-The roadmap is then `replaced`, as if its Status line said superseded: it leaves fdeck waiting, the app's «Te esperan»
+The roadmap is then `replaced`, as if its Status line said superseded: it leaves fdeck waiting, the app's «Waiting for you»
 and the in-flight counts. fdeck show still shows it, with the reason and the date. Kept in Flightdeck only: no
 roadmap or task file is touched, so it needs no commit. Dropping again replaces the reason. fdeck undrop reverses it.
 Agents: when the user abandons a roadmap, run this with --reason.
@@ -556,7 +556,7 @@ fdeck task <add|start|note|ask|answer|block|done|check|edit|reopen|drop> [...] [
 
 start <task> ["<note>"] [--force]     it is in progress, in this session. Prints everything known about it.
 note <task> "<what you do now>"       the line the user sees while you work. One short line, at each real step.
-ask <task> "<question>" [--wait <s>]  only the user can answer it: the task waits under «Te esperan». --wait stays
+ask <task> "<question>" [--wait <s>]  only the user can answer it: the task waits under «Waiting for you». --wait stays
                                       up to that many seconds for the answer and prints it; exit 3 without one.
 block <task> "<reason>"               something else holds it.
 done <task> ["<result>"] [--pr <n|url>]   what was done, in one to three lines.
@@ -602,7 +602,7 @@ fdeck update [--check] [--json]
 
 Asks the npm registry for the last version. With --check, only says it. Otherwise installs it the way this copy was
 installed (npm i -g, or a fast-forward of a git checkout with no changes), updates the hooks and the skill, and
-restarts the daemon. The app does the same with its «Actualizar» button.
+restarts the daemon. The app does the same with its «Update» button.
 The daemon asks once a day, sending nothing about you: fdeck config set updates.check false stops it.
 --json fields: type "update", current, latest, available, checkedAt, how ("npm", "git" or "other"), command, error, last
 Exit 3 when this is the last version.

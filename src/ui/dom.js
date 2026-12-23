@@ -1,3 +1,4 @@
+import { language, tr } from './words.js';
 // DOM helpers and the app's words. Text only ever goes in as text: titles and questions come from files and agents.
 
 // el('a.btn.primary', { href, onclick, 'data-x': 1 }, ...children). A plain object as the second argument is attributes.
@@ -23,21 +24,21 @@ export const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' }
 
 // What a needs-you item is, as a word in its colour.
 export const NEED_WORDS = {
-  permission: ['Pide permiso', 's-perm'],
-  asked: ['Te preguntó algo', 's-ask'],
-  ready: ['Listo para integrar', 's-ready'],
-  'changes asked': ['Cambios pedidos', 's-changes'],
-  blocked: ['Bloqueada', 's-changes'],
-  'needs you': ['Te espera', 's-q'],
-  check: ['Falla un check', 's-fail'],
-  question: ['Pregunta abierta', 's-q'],
-  gate: ['Paso tuyo', 's-q'],
+  permission: [tr('Pide permiso'), 's-perm'],
+  asked: [tr('Te preguntó algo'), 's-ask'],
+  ready: [tr('Listo para integrar'), 's-ready'],
+  'changes asked': [tr('Cambios pedidos'), 's-changes'],
+  blocked: [tr('Bloqueada'), 's-changes'],
+  'needs you': [tr('Te espera'), 's-q'],
+  check: [tr('Falla un check'), 's-fail'],
+  question: [tr('Pregunta abierta'), 's-q'],
+  gate: [tr('Paso tuyo'), 's-q'],
 };
 
 export const TASK_WORDS = {
-  done: 'Lista', merged: 'Mergeada', integrated: 'Integrada', 'in progress': 'En progreso', todo: 'Por hacer', ready: 'Por hacer',
-  'needs you': 'Te espera', 'changes asked': 'Cambios pedidos', blocked: 'Bloqueada', cancelled: 'Descartada',
-  canceled: 'Descartada', dropped: 'Descartada', deferred: 'Diferida',
+  done: tr('Lista'), merged: tr('Mergeada'), integrated: tr('Integrada'), 'in progress': tr('En progreso'), todo: tr('Por hacer'), ready: tr('Por hacer'),
+  'needs you': tr('Te espera'), 'changes asked': tr('Cambios pedidos'), blocked: tr('Bloqueada'), cancelled: tr('Descartada'),
+  canceled: tr('Descartada'), dropped: tr('Descartada'), deferred: tr('Diferida'),
 };
 export const TASK_TONES = {
   'in progress': 'st-prog', 'needs you': 'st-need', 'changes asked': 's-changes', blocked: 's-changes',
@@ -47,13 +48,13 @@ export const DONE = new Set(['merged', 'done', 'integrated', 'cancelled', 'cance
 // A session's state, as said on a row: [word, tone].
 export function sessionWords(session) {
   if (!session) return null;
-  if (session.state === 'permission') return ['Pide permiso', 's-perm'];
-  if (session.state === 'working') return ['Trabajando', 'k-work'];
-  if (session.state === 'silent') return ['Sin señales', 'k-stuck'];
-  if (session.state === 'ended') return ['Terminó', 'k-idle'];
-  if (session.reason === 'asked') return ['Te preguntó algo', 's-ask'];
-  if (session.reason === 'done') return ['Espera integrar', 'k-idle'];
-  return ['Esperando', 'k-idle'];
+  if (session.state === 'permission') return [tr('Pide permiso'), 's-perm'];
+  if (session.state === 'working') return [tr('Trabajando'), 'k-work'];
+  if (session.state === 'silent') return [tr('Sin señales'), 'k-stuck'];
+  if (session.state === 'ended') return [tr('Terminó'), 'k-idle'];
+  if (session.reason === 'asked') return [tr('Te preguntó algo'), 's-ask'];
+  if (session.reason === 'done') return [tr('Espera integrar'), 'k-idle'];
+  return [tr('Esperando'), 'k-idle'];
 }
 
 const MINUTE = 60_000;
@@ -61,7 +62,7 @@ const MINUTE = 60_000;
 export function age(iso, now = Date.now()) {
   const ms = now - new Date(iso).getTime();
   if (!Number.isFinite(ms)) return '';
-  if (ms < MINUTE) return 'ahora';
+  if (ms < MINUTE) return tr('ahora');
   if (ms < 60 * MINUTE) return `${Math.floor(ms / MINUTE)} min`;
   if (ms < 48 * 60 * MINUTE) return `${Math.floor(ms / (60 * MINUTE))} h`;
   return `${Math.floor(ms / (24 * 60 * MINUTE))} d`;
@@ -72,19 +73,19 @@ export function ago(iso, now = Date.now()) {
   const ms = now - new Date(iso).getTime();
   if (!Number.isFinite(ms)) return '';
   const days = Math.floor(ms / (24 * 60 * MINUTE));
-  if (ms < MINUTE) return 'recién';
-  if (ms < 60 * MINUTE) return `hace ${Math.floor(ms / MINUTE)} min`;
-  if (days < 1) return `hace ${Math.floor(ms / (60 * MINUTE))} h`;
-  if (days === 1) return 'ayer';
-  return `hace ${days} días`;
+  if (ms < MINUTE) return tr('recién');
+  if (ms < 60 * MINUTE) return tr`hace ${Math.floor(ms / MINUTE)} min`;
+  if (days < 1) return tr`hace ${Math.floor(ms / (60 * MINUTE))} h`;
+  if (days === 1) return tr('ayer');
+  return tr`hace ${days} días`;
 }
 
 // When something was last read: a fixed time, with the day once it is not today's.
 export function readAt(iso, now = Date.now()) {
   const at = new Date(iso);
   if (!Number.isFinite(at.getTime())) return '';
-  const time = at.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
-  return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString('es', { day: 'numeric', month: 'short' })} ${time}`;
+  const time = at.toLocaleTimeString(language, { hour: '2-digit', minute: '2-digit' });
+  return at.toDateString() === new Date(now).toDateString() ? time : `${at.toLocaleDateString(language, { day: 'numeric', month: 'short' })} ${time}`;
 }
 
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -153,7 +154,7 @@ export const theme = () =>
 
 // A three-flap wave over one line of what is loading (IDENTITY.md, Loading).
 export const loadingWave = (words) =>
-  el('div.loading', { role: 'status', 'aria-label': 'Cargando' },
+  el('div.loading', { role: 'status', 'aria-label': tr('Cargando') },
     el('div.wave', [0, 160, 320].map((delay) =>
       el('fd-flap', { mode: 'loop', size: 28, period: 1400, delay, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }))),
     el('p.muted', words));

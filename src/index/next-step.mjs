@@ -1,6 +1,7 @@
 // Which mode of `gutix:ship` a roadmap with a local plan is waiting for, and on which rows. Pure: it reads what the
 // collectors added to the roadmap (`task.pulls`, `ghKnown`, `sessions`) and never git, gh or the disk. Nothing here
 // joins «Te esperan» or changes the state of a roadmap.
+import { wordsIn } from '../ui/words.js';
 import { dependsRows, failingNames, hasLiveSession } from './needs-you.mjs';
 import { shipStepOf } from './link.mjs';
 import { CLOSED, PARKED } from './parse.mjs';
@@ -65,9 +66,8 @@ function ownStep(roadmap) {
 
 // What is typed for the user in a new session: fixed words around the roadmap's ref, which holds only its repo's folder
 // name and a slug Flightdeck made. Null when the name of the folder cannot go in it.
-export const startPrompt = (roadmap) => (CONTROL.test(roadmap.ref) ? null
-  : `Seguí el roadmap ${roadmap.ref} de Flightdeck: tomá la próxima tarea con \`fdeck plan next ${/^[\w./-]+$/.test(roadmap.ref) ? roadmap.ref : JSON.stringify(roadmap.ref)} --claim\` ` +
-    'y mantenelo al día con `fdeck task`. Si no sabés cómo, leé `fdeck help plan` y `fdeck help task`.');
+export const startPrompt = (roadmap, tr = wordsIn('es')) => (CONTROL.test(roadmap.ref) ? null
+  : tr`Seguí el roadmap ${roadmap.ref} de Flightdeck: tomá la próxima tarea con \`fdeck plan next ${/^[\w./-]+$/.test(roadmap.ref) ? roadmap.ref : JSON.stringify(roadmap.ref)} --claim\` y mantenelo al día con \`fdeck task\`. Si no sabés cómo, leé \`fdeck help plan\` y \`fdeck help task\`.`);
 
 // `null`: nothing to say (finished, replaced, unreadable or nothing to do). `{ step, tasks, why: null }` the step;
 // `{ step: null, tasks: [], why }` why there is none. `sessions` are all those of the board.

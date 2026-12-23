@@ -3,8 +3,8 @@
 Everything on a page of the app is a block. You choose which, in what order, how wide, and what each one shows. A block you
 make yourself is a [plugin](plugins.md), and goes on a page like any other.
 
-- **In the app:** **Editar** on a page. Drag a block, change its width, open its options, add one with **Agregar un
-  bloque**. **Nueva página** is in the side bar. The menu of a page hides it, moves it, or puts it back to how it came.
+- **In the app:** **Edit** on a page. Drag a block, change its width, open its options, add one with **Add a
+  block**. **New page** is in the side bar. The menu of a page hides it, moves it, or puts it back to how it came.
 - **Decks** have their options at hand: what to show, how to group it, cards or list or columns, with results or without.
 - **By asking:** "make a page for design with the results and what waits for me".
 
@@ -37,11 +37,11 @@ and 40 pages.
 
 | Page | Id | Blocks |
 |---|---|---|
-| Ahora | `ahora` | `summary`, `agents`, `needs`, `next`, `results`, `activity`, `stuck` |
-| En vuelo | `en-vuelo` | `deck` |
+| Now | `ahora` | `summary`, `agents`, `needs`, `next`, `results`, `activity`, `stuck` |
+| In flight | `en-vuelo` | `deck` |
 | Roadmaps | `roadmaps` | `deck` |
-| Tareas | `tareas` | `deck` |
-| Resultados | `resultados` | `results` |
+| Tasks | `tareas` | `deck` |
+| Results | `resultados` | `results` |
 
 <!-- end generated -->
 
@@ -51,79 +51,79 @@ and 40 pages.
 
 Sizes: `third`, `half`, `two-thirds`, `full`. Icons: `now`, `flight`, `map`, `agents`, `gallery`, `star`, `grid`, `chart`, `note`, `code`, `brush`, `cube`.
 
-### `summary`: Resumen
+### `summary`: Summary
 
-Cuántos agentes trabajan, qué te espera y qué está parado. Size it comes in: `full`. No options.
+How many agents work, what waits for you and what is stuck. Size it comes in: `full`. No options.
 
-### `needs`: Te esperan
+### `needs`: Waiting for you
 
-Lo que necesita tu atención: preguntas, permisos y revisiones. Size it comes in: `two-thirds`.
-
-| Option | Values | Default | In the app |
-|---|---|---|---|
-| `limit` | number, 1 to 100 | `8` | Cuántas mostrar |
-
-### `agents`: Trabajando ahora
-
-Qué hace cada agente en este momento y qué va a hacer después. Size it comes in: `full`.
+What needs your attention: questions, permissions and reviews. Size it comes in: `two-thirds`.
 
 | Option | Values | Default | In the app |
 |---|---|---|---|
-| `idle` | `true`, `false` | `false` | Mostrar también los que esperan |
-| `results` | `true`, `false` | `true` | Ver el último resultado |
+| `limit` | number, 1 to 100 | `8` | How many to show |
 
-### `next`: Qué sigue
+### `agents`: Working now
 
-Las próximas tareas de cada roadmap. Size it comes in: `third`.
-
-| Option | Values | Default | In the app |
-|---|---|---|---|
-| `limit` | number, 1 to 50 | `6` | Cuántas mostrar |
-
-### `stuck`: Parado
-
-Lo que está bloqueado y lo que hace días que no se mueve. Size it comes in: `half`. No options.
-
-### `deck`: Tablero
-
-Sesiones, tareas o roadmaps en tarjetas, lista o columnas, agrupados como quieras. Size it comes in: `full`.
+What each agent does at this moment and what it will do next. Size it comes in: `full`.
 
 | Option | Values | Default | In the app |
 |---|---|---|---|
-| `show` | `sessions`, `tasks`, `roadmaps` | `sessions` | Qué mostrar |
-| `group` | `none`, `project`, `roadmap`, `agent`, `state`, `repo` | `project` | Agrupar por |
-| `layout` | `cards`, `list`, `columns` | `cards` | Disposición |
-| `sort` | `attention`, `recent`, `name` | `attention` | Orden |
-| `include` | `active`, `open`, `all` | `active` | Incluir |
-| `agent` | `any`, `claude`, `codex`, `cursor` | `any` | Agente |
-| `project` | text | empty | Sólo del proyecto |
-| `results` | `true`, `false` | `true` | Ver resultados en las tarjetas |
-| `activity` | `true`, `false` | `true` | Ver qué hace ahora y qué sigue |
+| `idle` | `true`, `false` | `false` | Show those that wait too |
+| `results` | `true`, `false` | `true` | Show the last result |
 
-### `results`: Resultados
+### `next`: What’s next
 
-Las últimas imágenes, videos, modelos y documentos que hicieron tus agentes. Size it comes in: `full`.
+The next tasks of each roadmap. Size it comes in: `third`.
 
 | Option | Values | Default | In the app |
 |---|---|---|---|
-| `kind` | `any`, `image`, `video`, `model`, `audio`, `document` | `any` | Tipo |
-| `project` | text | empty | Sólo del proyecto |
-| `limit` | number, 1 to 200 | `12` | Cuántos mostrar |
+| `limit` | number, 1 to 50 | `6` | How many to show |
 
-### `activity`: Actividad
+### `stuck`: Stuck
 
-Lo último que pasó en tus roadmaps de Flightdeck. Size it comes in: `half`.
+What is blocked, and what has not moved for days. Size it comes in: `half`. No options.
 
-| Option | Values | Default | In the app |
-|---|---|---|---|
-| `limit` | number, 1 to 100 | `12` | Cuántas líneas |
+### `deck`: Board
 
-### `note`: Nota
-
-Un texto tuyo, en Markdown. Size it comes in: `third`.
+Sessions, tasks or roadmaps as cards, a list or columns, grouped as you like. Size it comes in: `full`.
 
 | Option | Values | Default | In the app |
 |---|---|---|---|
-| `text` | text, Markdown | empty | Texto |
+| `show` | `sessions`, `tasks`, `roadmaps` | `sessions` | What to show |
+| `group` | `none`, `project`, `roadmap`, `agent`, `state`, `repo` | `project` | Group by |
+| `layout` | `cards`, `list`, `columns` | `cards` | Layout |
+| `sort` | `attention`, `recent`, `name` | `attention` | Order |
+| `include` | `active`, `open`, `all` | `active` | Include |
+| `agent` | `any`, `claude`, `codex`, `cursor` | `any` | Agent |
+| `project` | text | empty | Only of the project |
+| `results` | `true`, `false` | `true` | Show results on the cards |
+| `activity` | `true`, `false` | `true` | Show what it does now and next |
+
+### `results`: Results
+
+The last pictures, videos, models and documents your agents made. Size it comes in: `full`.
+
+| Option | Values | Default | In the app |
+|---|---|---|---|
+| `kind` | `any`, `image`, `video`, `model`, `audio`, `document` | `any` | Kind |
+| `project` | text | empty | Only of the project |
+| `limit` | number, 1 to 200 | `12` | How many to show |
+
+### `activity`: Activity
+
+The last things that happened in your Flightdeck roadmaps. Size it comes in: `half`.
+
+| Option | Values | Default | In the app |
+|---|---|---|---|
+| `limit` | number, 1 to 100 | `12` | How many lines |
+
+### `note`: Note
+
+A text of yours, in Markdown. Size it comes in: `third`.
+
+| Option | Values | Default | In the app |
+|---|---|---|---|
+| `text` | text, Markdown | empty | Text |
 
 <!-- end generated -->

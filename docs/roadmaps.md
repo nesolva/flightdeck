@@ -15,15 +15,15 @@ Say "let's use Flightdeck to keep me in the loop". With the [skill](skill.md), o
 4. asks through the task when only you can decide;
 5. ends the task with what it did, and takes the next.
 
-You can do the same from the app: **Nuevo roadmap**, **Agregar tareas**, and the buttons of each task.
+You can do the same from the app: **New roadmap**, **Add tasks**, and the buttons of each task.
 
 ## From the command line
 
 ```bash
 fdeck plan new "Online shop" --goal "Sell the first lamp" --task "Catalog" --task "Checkout" --task "Shipping"
 fdeck plan next --claim                      # takes the first task that can start, and prints all about it
-fdeck task note T-01 "Loading the photos"    # what the user sees under Ahora
-fdeck task ask T-01 "Prices with tax?"       # waits under Te esperan
+fdeck task note T-01 "Loading the photos"    # what the user sees under Now
+fdeck task ask T-01 "Prices with tax?"       # waits under Waiting for you
 fdeck task done T-01 "12 products, checked on a phone"
 ```
 
@@ -58,7 +58,7 @@ folder. Name one by its ref, `acme-shop/online-shop`, and a task as `online-shop
 A roadmap is done when every task is `done` or `dropped`. A task that is in progress and whose session ended is offered
 again by `fdeck plan next`.
 
-What happened, with who did it, is under **Qué fue pasando** in the app and in `fdeck plan log`. `fdeck plan export`
+What happened, with who did it, is under **What happened** in the app and in `fdeck plan log`. `fdeck plan export`
 prints a roadmap as Markdown.
 
 ## Roadmaps that are files
@@ -90,5 +90,5 @@ them. [Results](results.md) can be added to their tasks, and are kept in Flightd
 
 ## Retire a roadmap
 
-`fdeck drop <roadmap> --reason "…"`, or **Ya no va** in the app, takes a roadmap of either kind out of what waits on you.
+`fdeck drop <roadmap> --reason "…"`, or **No longer needed** in the app, takes a roadmap of either kind out of what waits on you.
 It changes no file. `fdeck undrop` brings it back.

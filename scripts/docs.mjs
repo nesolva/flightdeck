@@ -6,8 +6,11 @@ import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { TOOLS } from '../src/cli/mcp.mjs';
 import { commandNames, loadCommand } from '../src/cli/_main.mjs';
+import { wordsIn } from '../src/ui/words.js';
 import { BLOCKS, DEFAULT_PAGES, ICONS, SIZES } from '../src/index/pages.mjs';
 
+// The documentation is in English, and names what is in the app as the app does in English.
+const tr = wordsIn('en');
 const DOCS = new URL('../docs/', import.meta.url);
 export const docFiles = () => fs.readdirSync(DOCS).filter((name) => name.endsWith('.md')).map((name) => new URL(name, DOCS));
 
@@ -35,12 +38,12 @@ const PARTS = {
     return [
       `Sizes: ${SIZES.map((size) => `\`${size}\``).join(', ')}. Icons: ${ICONS.map((icon) => `\`${icon}\``).join(', ')}.`,
       ...Object.entries(BLOCKS).map(([name, { title, about, size, options }]) => {
-        const rows = Object.entries(options).map(([key, option]) => [`\`${key}\``, values(option), given(option), option.label]);
-        return `### \`${name}\`: ${title}\n\n${about} Size it comes in: \`${size}\`.${rows.length ? `\n\n${table(['Option', 'Values', 'Default', 'In the app'], rows)}` : ' No options.'}`;
+        const rows = Object.entries(options).map(([key, option]) => [`\`${key}\``, values(option), given(option), tr(option.label)]);
+        return `### \`${name}\`: ${tr(title)}\n\n${tr(about)} Size it comes in: \`${size}\`.${rows.length ? `\n\n${table(['Option', 'Values', 'Default', 'In the app'], rows)}` : ' No options.'}`;
       }),
     ].join('\n\n');
   },
-  pages: () => table(['Page', 'Id', 'Blocks'], DEFAULT_PAGES.map((page) => [page.name, `\`${page.id}\``, page.blocks.map((each) => `\`${each.block}\``).join(', ')])),
+  pages: () => table(['Page', 'Id', 'Blocks'], DEFAULT_PAGES.map((page) => [tr(page.name), `\`${page.id}\``, page.blocks.map((each) => `\`${each.block}\``).join(', ')])),
 };
 
 // `text` with its generated parts as the code has them now.

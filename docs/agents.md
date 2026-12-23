@@ -151,9 +151,9 @@ it, put it in a code block.
 - The `N/M merged` count in `fdeck roadmaps` and `fdeck show` counts `merged` rows only, so a `done` roadmap can read
   `0/2 merged`. Go by the state.
 
-The app names the states differently, in Spanish: `stuck` is **Sin movimiento** (search `estado:sin-movimiento`),
-never-started and other `idle` roadmaps are under **Sin empezar**, and `done` and `replaced` are under **Terminados**.
-A gate wait reads **Paso tuyo**.
+The app names the states differently: `stuck` is **Not moving** (search `status:not-moving`),
+never-started and other `idle` roadmaps are under **Not started**, and `done` and `replaced` are under **Finished**.
+A gate wait reads **Your step**.
 
 ## One roadmap with `fdeck show`
 
@@ -315,7 +315,7 @@ what it says until someone edits it; what a `"merged"` row does to the roadmap's
 ## Projects and settings
 
 A project is a named set of repos. `fdeck project` and `fdeck config` read and write `config.json`, with the checks and
-the atomic write of the app's **Ajustes**.
+the atomic write of the app's **Settings**.
 
 - `fdeck project list` prints the projects in `config.json` (not the ones the app detects on its own): name, globs and
   the indexed repos they match. 10 lines, `--all` for the rest.

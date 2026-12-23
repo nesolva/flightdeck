@@ -1,14 +1,15 @@
 // What an agent is doing, said for a person: the board's sessions and tasks in the words and the order the screens share.
 import { DONE, TOOLS, el, sessionWords } from './dom.js';
 import { glass } from './glass.js';
+import { tr } from './words.js';
 
 export const allSessions = (board) => [...board.cards.flatMap((c) => c.sessions), ...board.loose];
 export const waitsOnYou = (session) => session.state === 'permission' || (session.state === 'waiting' && session.reason === 'asked');
 
 // The last tool an agent used, when it says nothing better of itself.
 const VERBS = {
-  edit: ['Editando', 'un archivo'], read: ['Leyendo', 'un archivo'], search: ['Buscando en el código', ''], run: ['Corriendo un comando', ''],
-  agent: ['Un subagente', 'trabaja'], web: ['Buscando en la web', ''], ask: ['Preguntándote algo', ''], plan: ['Mostrándote su plan', ''], tool: ['Usando', 'una herramienta'],
+  edit: [tr('Editando'), tr('un archivo')], read: [tr('Leyendo'), tr('un archivo')], search: [tr('Buscando en el código'), ''], run: [tr('Corriendo un comando'), ''],
+  agent: [tr('Un subagente'), tr('trabaja')], web: [tr('Buscando en la web'), ''], ask: [tr('Preguntándote algo'), ''], plan: [tr('Mostrándote su plan'), ''], tool: [tr('Usando'), tr('una herramienta')],
 };
 function actWords(act) {
   const [verb, thing] = VERBS[act?.verb] ?? [];
@@ -24,7 +25,7 @@ export function doing(session) {
   const act = actWords(activity?.act);
   const said = activity?.now ?? session.note ?? null;
   const titled = session.taskTitle ?? (isName(session.title) ? session.title : null);
-  const now = session.state === 'working' ? said ?? titled ?? act ?? 'Trabajando' : titled ?? said ?? (session.branch ? `En la rama ${session.branch}` : `En ${session.repo ?? 'una carpeta'}`);
+  const now = session.state === 'working' ? said ?? titled ?? act ?? tr('Trabajando') : titled ?? said ?? (session.branch ? tr`En la rama ${session.branch}` : tr`En ${session.repo ?? tr('una carpeta')}`);
   return { now, also: session.state === 'working' && act && act !== now ? act : null, next: activity?.next ?? null, done: activity?.done ?? 0, total: activity?.total ?? 0 };
 }
 
@@ -44,9 +45,9 @@ export const projectDot = (project) => glass(el('span.dot.glass', { 'data-group'
 
 export function steps(done, total) {
   if (!total) return null;
-  return el('span.steps-line', { title: `${done} de ${total} pasos` },
+  return el('span.steps-line', { title: tr`${done} de ${total} pasos` },
     total <= 12 ? el('span.pips', { 'aria-hidden': 'true' }, Array.from({ length: total }, (_, i) => el('i', { class: i < done ? 'd' : i === done ? 'p' : null }))) : null,
-    `${done} de ${total}`);
+    tr`${done} de ${total}`);
 }
 
 // A task's column: what a row's status comes down to for someone who only wants to know where it is.
@@ -56,4 +57,4 @@ export function taskState(task) {
   if (task.status === 'in progress' || task.sessions.some((s) => s.state === 'working')) return 'going';
   return 'todo';
 }
-export const TASK_STATES = { waits: 'Te esperan', going: 'En progreso', todo: 'Por hacer', done: 'Terminadas' };
+export const TASK_STATES = { waits: tr('Te esperan'), going: tr('En progreso'), todo: tr('Por hacer'), done: tr('Terminadas') };

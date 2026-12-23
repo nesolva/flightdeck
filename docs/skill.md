@@ -23,7 +23,7 @@ commands, such as Claude Desktop, uses the [MCP server](mcp.md) instead.
 | "Go on with the lamp roadmap" | takes its next task |
 | "Put that roadmap on autopilot" | turns it on, after saying [what it does](autopilot.md) |
 | "Show me the renders as you go" | adds each one as a [result](results.md) |
-| "Group En vuelo by roadmap", "make me a page for design" | changes your [pages](pages.md) |
+| "Group In flight by roadmap", "make me a page for design" | changes your [pages](pages.md) |
 | "Make me a Flightdeck block that shows …" | writes a [plugin](plugins.md) |
 | "Set up Flightdeck", "Flightdeck is not working" | runs `fdeck setup` or `fdeck doctor`, and fixes what it says |
 

@@ -10,6 +10,7 @@ import { inline, markdown } from './markdown.js';
 import { autopilotPanel, logPanel, questionPanel, roadmapTools, runsPanel, taskTools, toggleCriterion } from './plans.js';
 import { gallery } from './results.js';
 import { allSessions } from './work.js';
+import { tr } from './words.js';
 
 // ---- shared pieces ----
 
@@ -35,7 +36,7 @@ function section(title, count, ...content) {
 }
 
 // A task row that says less than its pull requests do. It reads after the row's own status: "Por hacer, pero…".
-const CONFLICT_WORDS = { merged: 'pero PR mergeado', open: 'pero PR abierto' };
+const CONFLICT_WORDS = { merged: tr('pero PR mergeado'), open: tr('pero PR abierto') };
 const conflictMark = (conflict) => (CONFLICT_WORDS[conflict] ? el('span.conflict', CONFLICT_WORDS[conflict]) : null);
 
 // Only an https URL is a link: anything else (a scheme like javascript:, a relative path) is shown, never followed.
@@ -43,7 +44,7 @@ const isHttps = (url) => typeof url === 'string' && url.startsWith('https://');
 
 // What gh said of a pull request before it began to fail: shown with the time it was read, and used for nothing else.
 function staleMark(pull, now) {
-  const words = `PR #${pull.number} · dato de ${readAt(pull.asOf, now)}`;
+  const words = tr`PR #${pull.number} · dato de ${readAt(pull.asOf, now)}`;
   return isHttps(pull.url) ? el('a.stale', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, words) : el('span.stale', words);
 }
 
@@ -58,18 +59,18 @@ export function openButton(id, view, { primary, key }) {
   return el('button.btn.w.opens', {
     type: 'button', class: primary ? 'primary' : null, 'aria-disabled': busy ? 'true' : null, 'data-key': key,
     onclick: () => view.openSession(id),
-  }, busy ? [el('fd-flap', { mode: 'loop', size: 14, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }), 'Pidiendo'] : 'Abrir sesión');
+  }, busy ? [el('fd-flap', { mode: 'loop', size: 14, label: '', theme: theme() === 'dark' ? 'oscuro' : 'claro' }), tr('Pidiendo')] : tr('Abrir sesión'));
 }
 
 // The next step of a plan kept locally, as a quiet button: it asks for a new Claude session with the command typed, and the
 // user sends it. Said by its words ("Despachar T-02, T-03"), which are its accessible name too. Busy, it keeps the focus.
-const STEP_VERBS = { dispatch: 'Despachar', integrate: 'Integrar', start: 'Empezar', resume: 'Retomar' };
+const STEP_VERBS = { dispatch: tr('Despachar'), integrate: tr('Integrar'), start: tr('Empezar'), resume: tr('Retomar') };
 export function stepWords(next) {
-  if (next.step === 'release') return 'Publicar la release';
+  if (next.step === 'release') return tr('Publicar la release');
   const verb = STEP_VERBS[next.step];
   if (!verb || !Array.isArray(next.tasks)) return null;
   const many = next.tasks.length > 3;
-  return many ? `${verb} ${next.tasks.length} tareas` : next.tasks.length ? `${verb} ${next.tasks.join(', ')}` : verb;
+  return many ? tr`${verb} ${next.tasks.length} tareas` : next.tasks.length ? `${verb} ${next.tasks.join(', ')}` : verb;
 }
 
 function stepButton(card, view) {
@@ -89,10 +90,10 @@ function stepButton(card, view) {
 
 // Why there is no step to take, said once on the roadmap's own screen and never on its card.
 const WHY_WORDS = {
-  'plan-not-local': 'Plan en git: el paso no se calcula',
-  'pulls-unknown': 'PR sin leer: paso desconocido',
-  'ship-running': 'Ya hay una sesión de gutix:ship en este paso',
-  path: 'La ruta del plan tiene caracteres que no se pueden escribir',
+  'plan-not-local': tr('Plan en git: el paso no se calcula'),
+  'pulls-unknown': tr('PR sin leer: paso desconocido'),
+  'ship-running': tr('Ya hay una sesión de gutix:ship en este paso'),
+  path: tr('La ruta del plan tiene caracteres que no se pueden escribir'),
 };
 const stepWhy = (next) => (next && !next.step && WHY_WORDS[next.why] ? el('p.why.muted', WHY_WORDS[next.why]) : null);
 
@@ -108,7 +109,7 @@ export function answerButton(answer, view, { primary }) {
     onfocus: () => peekAnswer(answer.session, button),
     onpointerleave: hidePeek,
     onblur: hidePeek,
-  }, 'Responder');
+  }, tr('Responder'));
   return button;
 }
 
@@ -118,19 +119,19 @@ function needTarget(item, board) {
   const session = item.session ? allSessions(board).find((s) => s.id === item.session) : null;
   const word = ['question', 'check', 'ready', 'gate'].includes(item.kind) ? item.kind : item.status;
   let title = item.title;
-  if (item.kind === 'question' && item.count > 1) title = `${item.title} (${item.count} abiertas)`;
+  if (item.kind === 'question' && item.count > 1) title = tr`${item.title} (${item.count} abiertas)`;
   if (item.kind === 'ready') title = joinDot(item.id, item.title);
-  if (item.kind === 'check') title = `PR #${item.pr}: falla ${item.checks.join(', ')}`;
-  if (item.kind === 'session' && !item.task) title = session?.title && !/^sesi[oó]n /i.test(session.title) ? session.title : session?.branch ? `Sesión suelta en ${session.branch}` : `Sesión suelta en ${item.title}`;
+  if (item.kind === 'check') title = tr`PR #${item.pr}: falla ${item.checks.join(', ')}`;
+  if (item.kind === 'session' && !item.task) title = session?.title && !/^sesi[oó]n /i.test(session.title) ? session.title : session?.branch ? tr`Sesión suelta en ${session.branch}` : tr`Sesión suelta en ${item.title}`;
   else if (item.kind !== 'question' && item.kind !== 'ready' && item.id && !title.startsWith(item.id)) title = `${item.id} ${title}`;
   const where = joinDot(card?.title, item.kind === 'ready' || item.kind === 'check' ? (item.prUrl ? `PR #${item.pr}` : null) : null,
     session?.repo ?? card?.repo ?? item.project);
   const nav = item.task ? hrefs.task(item.task) : item.roadmap ? hrefs.roadmap(item.roadmap) : item.project ? hrefs.project(item.project) : null;
   const action = item.prUrl && (item.kind === 'ready' || item.kind === 'check')
-    ? { label: 'Ver PR', href: item.prUrl, external: true }
-    : item.task ? { label: 'Ver tarea', href: nav }
-      : item.roadmap ? { label: 'Ver roadmap', href: nav }
-        : { label: 'Ver proyecto', href: nav };
+    ? { label: tr('Ver PR'), href: item.prUrl, external: true }
+    : item.task ? { label: tr('Ver tarea'), href: nav }
+      : item.roadmap ? { label: tr('Ver roadmap'), href: nav }
+        : { label: tr('Ver proyecto'), href: nav };
   // An older server says nothing of `openable`: the row is then what it always was.
   const open = item.openable ? item.session ?? item.task : null;
   // Likewise `answerable`: without it, nothing offers to answer.
@@ -182,7 +183,7 @@ function depths(items) {
 // What the row of a session that is only listed because of its children says.
 function childrenWords(item, board, hidden) {
   const n = board.needsYou.filter((i) => parentOf(i) === item.session && !isHidden(i, hidden)).length;
-  return n > 1 ? `${n} hijos preguntan` : 'Un hijo pregunta';
+  return n > 1 ? tr`${n} hijos preguntan` : tr('Un hijo pregunta');
 }
 
 const NEEDS_ROWS = 8;
@@ -197,9 +198,9 @@ function metaLine(t, now, view) {
   const since = Date.parse(t.since);
   const old = Number.isFinite(since) && now - since > STALE_WAIT_MS;
   return el('div.m.withdrop', el('span.mtext', text),
-    old ? el('span.askold', '¿Sigue vigente?') : null,
-    el('button.textbtn.dropbtn', { type: 'button', class: old ? 'old' : null, 'aria-label': `Ya no va: ${t.drop.title}`,
-      onclick: () => view.dropRoadmap(t.drop) }, 'Ya no va'));
+    old ? el('span.askold', tr('¿Sigue vigente?')) : null,
+    el('button.textbtn.dropbtn', { type: 'button', class: old ? 'old' : null, 'aria-label': tr`Ya no va: ${t.drop.title}`,
+      onclick: () => view.dropRoadmap(t.drop) }, tr('Ya no va')));
 }
 
 export function needsPanel(all, board, now, view, limit = NEEDS_ROWS) {
@@ -215,7 +216,7 @@ export function needsPanel(all, board, now, view, limit = NEEDS_ROWS) {
       ? openButton(t.open, view, { primary: index === 0, key: `open:${t.menu.id}:${item.kind}` })
       : t.action.external
         ? el('a.btn.w', { href: t.action.href, target: '_blank', rel: 'noopener noreferrer', class: index === 0 ? 'primary' : null }, t.action.label)
-        : el('a.btn.w', { href: t.action.href, class: index === 0 ? 'primary' : null, tabindex: '-1' }, t.question ? 'Responder' : t.action.label);
+        : el('a.btn.w', { href: t.action.href, class: index === 0 ? 'primary' : null, tabindex: '-1' }, t.question ? tr('Responder') : t.action.label);
     // "Abrir sesión" stays the main button; with nothing to open, answering is the row's action.
     const actions = t.answer ? el('div.acts2', answerButton(t.answer, view, { primary: !t.open && index === 0 }), button) : button;
     const row = el('div.nrow', { 'data-href': t.nav, class: depth[index] ? `child${depth[index] > 1 ? ' deep' : ''}` : null },
@@ -228,8 +229,8 @@ export function needsPanel(all, board, now, view, limit = NEEDS_ROWS) {
     row.menuTarget = t.menu;
     return row;
   })),
-  rest ? el('div.qrow.focusrow.quiet', el('span', `y ${rest} más, de menos prioridad`),
-    el('button.textbtn.link', { type: 'button', onclick: view.showAllNeeds }, 'Ver todos')) : null];
+  rest ? el('div.qrow.focusrow.quiet', el('span', tr`y ${rest} más, de menos prioridad`),
+    el('button.textbtn.link', { type: 'button', onclick: view.showAllNeeds }, tr('Ver todos'))) : null];
 }
 
 // Open questions are not waits: no state, so a status filter leaves them out.
@@ -244,12 +245,12 @@ function questionFacets(question, board) {
 // Quiet rows, one per roadmap: the first question, whose it is and how many there are. No count on the heading.
 export function questionRows(questions, board) {
   if (!questions.length) return null;
-  return el('section.quiet', el('h2', 'Preguntas abiertas'), questions.map((q) => {
+  return el('section.quiet', el('h2', tr('Preguntas abiertas')), questions.map((q) => {
     const card = cardOf(board, q.roadmap);
     // As plain text: the row is a link, and a question may carry links of its own.
     const title = el('span', inline(q.title)).textContent;
     const row = el('a.qrow.question', { href: hrefs.roadmap(q.roadmap), 'data-nav': '', 'data-key': `question:${q.roadmap}` },
-      el('span', title), el('span', card?.title ?? q.ref), el('span', plural(q.count, 'abierta', 'abiertas')));
+      el('span', title), el('span', card?.title ?? q.ref), el('span', plural(q.count, tr('abierta'), tr('abiertas'))));
     row.menuTarget = { id: q.roadmap, pinned: q.pinned, roadmap: q.roadmap, copy: `fdeck show ${q.ref}` };
     return row;
   }));
@@ -260,10 +261,10 @@ function liveLine(card) {
   const working = card.sessions.filter((s) => s.state === 'working');
   const tasksOf = (list) => [...new Set(list.map((s) => s.task).filter(Boolean))].join(', ');
   const tools = (list) => [...new Set(list.map((s) => TOOLS[s.tool]))].join(', ');
-  if (card.error) return ['No se pudo leer', 'k-stuck', card.error];
-  if (working.length) return ['Trabajando', 'k-work', joinDot(tasksOf(working), tools(working))];
-  if (card.needsYou) return ['Nada corriendo', 'k-idle', card.needsYou === 1 ? '1 te espera' : `${card.needsYou} te esperan`];
-  return ['Nada corriendo', 'k-idle', card.sessions.length ? joinDot(tasksOf(card.sessions), 'en espera') : null];
+  if (card.error) return [tr('No se pudo leer'), 'k-stuck', card.error];
+  if (working.length) return [tr('Trabajando'), 'k-work', joinDot(tasksOf(working), tools(working))];
+  if (card.needsYou) return [tr('Nada corriendo'), 'k-idle', card.needsYou === 1 ? tr('1 te espera') : tr`${card.needsYou} te esperan`];
+  return [tr('Nada corriendo'), 'k-idle', card.sessions.length ? joinDot(tasksOf(card.sessions), tr('en espera')) : null];
 }
 
 export function cardFacets(card) {
@@ -281,7 +282,7 @@ export function cardFacets(card) {
 // `more`: what a board adds to it (deck.js), over the live line.
 export function roadmapCard(card, view, { context = null, more = null } = {}) {
   const [word, tone, detail] = liveLine(card);
-  const phase = card.phase ? card.phase.replace(/^Phase\s+/i, 'Fase ') : null;
+  const phase = card.phase ? card.phase.replace(/^Phase\s+/i, tr('Fase ')) : null;
   const node = glass(el('a.panel.card.glass', {
     href: hrefs.roadmap(card.id), 'data-nav': '', 'data-key': `card:${card.id}`,
     'data-group': card.project, 'data-seed': card.project === card.repo ? '' : card.repo,
@@ -289,7 +290,7 @@ export function roadmapCard(card, view, { context = null, more = null } = {}) {
   el('div.proj', context ?? (card.project === card.repo ? card.repo : joinDot(card.project, card.repo))),
   el('div.title', card.title),
   card.total ? segments(card.segments) : null,
-  el('div.line', el('span', card.total ? `${card.merged} de ${card.total}` : 'sin tareas'), el('span', phase)),
+  el('div.line', el('span', card.total ? tr`${card.merged} de ${card.total}` : tr('sin tareas')), el('span', phase)),
   more,
   el('div.live', el('span.who', { class: tone }, word), el('span.muted', detail)),
   stepButton(card, view)));
@@ -310,7 +311,7 @@ function sessionRows(sessions, now, pins) {
     const row = el('div.srow',
       el('span.state', { class: tone }, word),
       el('div.what', el('a.t', { href: hrefs.project(s.project ?? s.repo), 'data-nav': '', 'data-key': `session:${s.id}` },
-        s.title || (s.branch ? `Sesión en ${s.branch}` : `Sesión en ${s.repo ?? 'una carpeta'}`)),
+        s.title || (s.branch ? tr`Sesión en ${s.branch}` : tr`Sesión en ${s.repo ?? tr('una carpeta')}`)),
       el('div.m', joinDot(s.repo, s.branch && s.title ? s.branch : null))),
       el('span.agent', TOOLS[s.tool] ?? s.tool),
       el('span.age', age(s.since, now)));
@@ -334,21 +335,21 @@ export function sectionFor(card, staleDays, now) {
 
 // Why a roadmap does not move. A server that sends no `quiet` still gets the days, from the card's last change.
 export function stillWhy(card, now) {
-  if (card.state === 'unparsed') return 'No se pudo leer';
+  if (card.state === 'unparsed') return tr('No se pudo leer');
   const { quiet } = card;
   const days = quiet?.days ?? Math.floor((now - Date.parse(card.updatedAt)) / DAY);
   const counts = quiet?.inProgress
-    ? [[quiet.inProgress, 'en curso'], [quiet.withoutPull, 'sin PR'], [quiet.withoutSession, 'sin sesión']]
+    ? [[quiet.inProgress, tr('en curso')], [quiet.withoutPull, tr('sin PR')], [quiet.withoutSession, tr('sin sesión')]]
       .filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(', ')
     : null;
-  return joinDot(counts, Number.isFinite(days) ? `sin cambios hace ${plural(days, 'día', 'días')}` : 'sin cambios');
+  return joinDot(counts, Number.isFinite(days) ? tr`sin cambios hace ${plural(days, tr('día'), tr('días'))}` : tr('sin cambios'));
 }
 
 // One row per roadmap that is not in flight. `say` gives its last column.
 export function quietRows(cards, say, { key = 'card', kind = null } = {}) {
   return cards.map((card) => {
     const row = el('a.qrow.road', { class: kind, href: hrefs.roadmap(card.id), 'data-nav': '', 'data-key': `${key}:${card.id}` },
-      el('span.name', el('span', { title: card.title }, card.title), card.state === 'replaced' ? el('span.tag', card.dropped ? 'Dado de baja' : 'Reemplazado') : null),
+      el('span.name', el('span', { title: card.title }, card.title), card.state === 'replaced' ? el('span.tag', card.dropped ? tr('Dado de baja') : tr('Reemplazado')) : null),
       el('span.at', card.project === card.repo ? card.repo : joinDot(card.project, card.repo)),
       el('span.say', { title: card.error || null }, say(card)));
     row.menuTarget = { id: card.id, pinned: card.pinned, roadmap: card.id, copy: `fdeck show ${card.ref}` };
@@ -363,13 +364,13 @@ const quietSection = (title, count, rows) => (rows.length
 // The sections that follow En vuelo and the loose sessions, shared by the board, a project and a repo.
 export function restingSections({ still, unstarted }, now) {
   return [
-    quietSection('Sin movimiento', still.length, quietRows(still, (c) => stillWhy(c, now), { kind: 'still' })),
-    quietSection('Sin empezar', unstarted.length, quietRows(unstarted, (c) => ago(c.updatedAt, now))),
+    quietSection(tr('Sin movimiento'), still.length, quietRows(still, (c) => stillWhy(c, now), { kind: 'still' })),
+    quietSection(tr('Sin empezar'), unstarted.length, quietRows(unstarted, (c) => ago(c.updatedAt, now))),
   ];
 }
 
 export const closedSection = ({ closed }, now) =>
-  quietSection('Terminados', null, quietRows(closed, (c) => ago(c.updatedAt, now), { key: 'done' }));
+  quietSection(tr('Terminados'), null, quietRows(closed, (c) => ago(c.updatedAt, now), { key: 'done' }));
 
 // ---- board (zoom 1), and the project and repo screens that share its pieces ----
 
@@ -406,9 +407,9 @@ export function boardParts(board, view, scope = null) {
 
 function focusRow(outside, view) {
   if (!outside || (!outside.needs && !outside.cards)) return null;
-  const said = [outside.needs && `${outside.needs} te ${outside.needs === 1 ? 'espera' : 'esperan'}`, outside.cards && plural(outside.cards, 'roadmap', 'roadmaps')];
-  return el('section.quiet', el('div.qrow.focusrow', el('span', `Fuera de foco: ${said.filter(Boolean).join(', ')}`),
-    el('button.textbtn.link', { type: 'button', onclick: view.showAll }, 'Ver todo')));
+  const said = [outside.needs && tr`${outside.needs} te ${outside.needs === 1 ? tr('espera') : tr('esperan')}`, outside.cards && plural(outside.cards, 'roadmap', 'roadmaps')];
+  return el('section.quiet', el('div.qrow.focusrow', el('span', tr`Fuera de foco: ${said.filter(Boolean).join(', ')}`),
+    el('button.textbtn.link', { type: 'button', onclick: view.showAll }, tr('Ver todo'))));
 }
 
 function band(seedGroup, seedKey, ...content) {
@@ -423,14 +424,14 @@ const lastActivity = (cards, sessions) => {
 // ---- project: git state and pull requests per repo, from /api/project/<name> ----
 
 // "2 adelante · 1 atrás": only what is not zero. Nothing when the upstream is unknown.
-const drift = (repo) => joinDot(repo.ahead ? `${repo.ahead} adelante` : null, repo.behind ? `${repo.behind} atrás` : null);
+const drift = (repo) => joinDot(repo.ahead ? tr`${repo.ahead} adelante` : null, repo.behind ? tr`${repo.behind} atrás` : null);
 
 // What a repo's pull requests say in its row. Unknown is a dash: the screen says once why (`pullNotes`).
 function pullCount(repo) {
-  if (!repo.remote) return el('span.muted', 'sin remoto');
+  if (!repo.remote) return el('span.muted', tr('sin remoto'));
   const { open } = repo.pulls;
   if (open === null) return el('span.muted', '—');
-  return open.length ? el('span', plural(open.length, 'abierto', 'abiertos')) : el('span.muted', 'sin PRs abiertos');
+  return open.length ? el('span', plural(open.length, tr('abierto'), tr('abiertos'))) : el('span.muted', tr('sin PRs abiertos'));
 }
 
 function repoRow(repo, { cards, sessions }) {
@@ -440,17 +441,17 @@ function repoRow(repo, { cards, sessions }) {
   const pending = repo.pulls.open === null ? repo.remote : repo.pulls.open.length > 0;
   const quiet = !mine.length && !here.length && !repo.dirty && !repo.ahead && !pending;
   const working = here.filter((s) => s.task).map((s) => s.task);
-  const state = repo.dirty === null ? 'no se pudo leer git' : repo.dirty ? 'con cambios' : 'limpio';
-  const head = repo.head ? joinDot(repo.head.branch ?? 'sin rama', repo.head.sha) : null;
-  const sessionsSay = here.length ? plural(here.length, 'sesión', 'sesiones') : null;
+  const state = repo.dirty === null ? tr('no se pudo leer git') : repo.dirty ? tr('con cambios') : tr('limpio');
+  const head = repo.head ? joinDot(repo.head.branch ?? tr('sin rama'), repo.head.sha) : null;
+  const sessionsSay = here.length ? plural(here.length, tr('sesión'), tr('sesiones')) : null;
   return el('a.rrow', { href: hrefs.repo(repo.name), class: quiet ? 'q' : null, 'data-nav': '', 'data-key': `repo:${repo.name}` },
     el('span.name', repo.name),
     el('div.what', el('div.t.mono', head ?? '—'),
       el('div.m', el('span', { class: repo.dirty ? 'dirty' : null }, state), drift(repo) ? ` · ${drift(repo)}` : null)),
     mine.length || here.length
       ? el('div.what', el('div.t', working.length ? working.join(', ') : joinDot(mine.map((c) => c.title))),
-        el('div.m', joinDot(working.length ? mine.map((c) => c.title) : mine.map((c) => c.phase?.replace(/^Phase\s+/i, 'Fase ')), sessionsSay)))
-      : el('span.muted', quiet ? 'Nada pendiente' : '—'),
+        el('div.m', joinDot(working.length ? mine.map((c) => c.title) : mine.map((c) => c.phase?.replace(/^Phase\s+/i, tr('Fase '))), sessionsSay)))
+      : el('span.muted', quiet ? tr('Nada pendiente') : '—'),
     el('span.right', pullCount(repo)),
     el('span.chev', { 'aria-hidden': 'true' }, '›'));
 }
@@ -462,8 +463,8 @@ function pullRows(pulls, say) {
       ? { href: pull.url, target: '_blank', rel: 'noopener', 'data-nav': '', 'data-key': `pull:${pull.repo}#${pull.number}` }
       : { 'data-key': `pull:${pull.repo}#${pull.number}` },
     el('span.name.mono', `${pull.repo}#${pull.number}`),
-    el('span.title', { title: pull.title }, pull.title, pull.isDraft ? el('span.tag', 'borrador') : null),
-    el('span.muted', pull.author ?? 'autor desconocido'),
+    el('span.title', { title: pull.title }, pull.title, pull.isDraft ? el('span.tag', tr('borrador')) : null),
+    el('span.muted', pull.author ?? tr('autor desconocido')),
     el('span.muted.right', say(pull)))));
 }
 
@@ -471,11 +472,11 @@ function pullRows(pulls, say) {
 // Not unknown: a repo with no remote (its row says so) and the reviews of a repo the user left out.
 function pullNotes(detail) {
   if (!detail.configured) {
-    return el('p.muted.small.pnote', 'Los PRs se leen solo en proyectos configurados: ', el('code', 'fdeck project set <nombre> <repos>'));
+    return el('p.muted.small.pnote', tr('Los PRs se leen solo en proyectos configurados: '), el('code', tr('fdeck project set <nombre> <repos>')));
   }
   const unread = detail.repos.filter(({ remote, reviewsIgnored, pulls }) =>
     remote && (pulls.open === null || pulls.abandoned === null || (!reviewsIgnored && pulls.reviewRequested === null)));
-  return unread.length ? el('p.muted.small.pnote', `No se pudieron leer los PRs de ${unread.map((r) => r.name).join(', ')}`) : null;
+  return unread.length ? el('p.muted.small.pnote', tr`No se pudieron leer los PRs de ${unread.map((r) => r.name).join(', ')}`) : null;
 }
 
 export function projectScreen(board, view, name, detail) {
@@ -490,23 +491,23 @@ export function projectScreen(board, view, name, detail) {
   const reviews = pulls('reviewRequested');
   const abandoned = pulls('abandoned');
   return {
-    back: { label: 'Inicio', href: hrefs.board },
+    back: { label: tr('Inicio'), href: hrefs.board },
     title: name,
-    band: band(name, '', el('div.muted', joinDot('Proyecto', plural(count, 'repo', 'repos'))), el('h1', name),
-      el('div.stats.muted', el('span', plural(flying, 'roadmap en vuelo', 'roadmaps en vuelo')),
-        el('span', plural(sessions.length, 'sesión', 'sesiones')), last ? el('span', `última actividad ${ago(last, view.now)}`) : null)),
+    band: band(name, '', el('div.muted', joinDot(tr('Proyecto'), plural(count, 'repo', 'repos'))), el('h1', name),
+      el('div.stats.muted', el('span', plural(flying, tr('roadmap en vuelo'), tr('roadmaps en vuelo'))),
+        el('span', plural(sessions.length, tr('sesión'), tr('sesiones'))), last ? el('span', tr`última actividad ${ago(last, view.now)}`) : null)),
     body: [
-      needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
+      needs.length ? section(tr('Te esperan'), needs.length, needsPanel(needs, board, view.now, view)) : null,
       questionRows(questions, board),
-      reviews.length ? section('Te piden revisión', reviews.length, pullRows(reviews, (p) => ago(p.updatedAt, view.now))) : null,
+      reviews.length ? section(tr('Te piden revisión'), reviews.length, pullRows(reviews, (p) => ago(p.updatedAt, view.now))) : null,
       known ? section('Repos', known.repos.length,
         el('div.panel', known.repos.map((repo) => repoRow(repo, { cards, sessions }))), pullNotes(known))
-        : detail?.error ? section('Repos', null, el('p.muted.pnote', 'No se pudieron leer los repos de este proyecto.'))
-          : section('Repos', null, view.loading('Leyendo los repos')),
-      abandoned.length ? section('PRs abandonados', abandoned.length, pullRows(abandoned, (p) => `sin cambios ${ago(p.updatedAt, view.now)}`)) : null,
-      parts.flying.length ? section('En vuelo', parts.flying.length,
+        : detail?.error ? section('Repos', null, el('p.muted.pnote', tr('No se pudieron leer los repos de este proyecto.')))
+          : section('Repos', null, view.loading(tr('Leyendo los repos'))),
+      abandoned.length ? section(tr('PRs abandonados'), abandoned.length, pullRows(abandoned, (p) => tr`sin cambios ${ago(p.updatedAt, view.now)}`)) : null,
+      parts.flying.length ? section(tr('En vuelo'), parts.flying.length,
         el('div.cards.two', parts.flying.map((c) => roadmapCard(c, view, { context: c.repos.join(', ') })))) : null,
-      loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
+      loose.length ? section(tr('Sesiones sin tarea'), loose.length, sessionRows(loose, view.now, board.pins)) : null,
       restingSections(parts, view.now),
       focusRow(outside, view),
       closedSection(parts, view.now),
@@ -519,26 +520,26 @@ export function repoScreen(board, view, name, detail) {
   const project = board.cards.find((c) => c.repos.includes(name))?.project ?? allSessions(board).find((s) => s.repo === name)?.project ?? detail?.project ?? null;
   const branches = detail?.branches ?? null;
   return {
-    back: project && project !== name ? { label: project, href: hrefs.project(project) } : { label: 'Inicio', href: hrefs.board },
+    back: project && project !== name ? { label: project, href: hrefs.project(project) } : { label: tr('Inicio'), href: hrefs.board },
     title: name,
-    band: band(project, name, el('div.muted', joinDot(project !== name ? project : null, 'repo', detail?.head ? `${detail.head.branch} en ${detail.head.sha}` : null)),
+    band: band(project, name, el('div.muted', joinDot(project !== name ? project : null, 'repo', detail?.head ? tr`${detail.head.branch} en ${detail.head.sha}` : null)),
       el('h1', name),
       el('div.stats.muted', el('span', plural(open, 'roadmap', 'roadmaps')),
         branches ? el('span', plural(branches.filter((b) => b.worktree && !b.main).length, 'worktree', 'worktrees')) : null,
-        detail?.buildBytes ? el('span', `${size(detail.buildBytes)} en compilaciones`) : null)),
+        detail?.buildBytes ? el('span', tr`${size(detail.buildBytes)} en compilaciones`) : null)),
     body: [
-      needs.length ? section('Te esperan', needs.length, needsPanel(needs, board, view.now, view)) : null,
+      needs.length ? section(tr('Te esperan'), needs.length, needsPanel(needs, board, view.now, view)) : null,
       questionRows(questions, board),
       branches ? (branches.length ? el('section',
-        el('div.shead', el('h2', 'Ramas y worktrees', el('span.n', String(branches.length + (detail.more ?? 0)))),
-          el('button.btn', { type: 'button', 'data-key': `sweep:${name}`, onclick: () => view.closeTask(sweepInfo(name, project)) }, 'Limpiar repo…')),
+        el('div.shead', el('h2', tr('Ramas y worktrees'), el('span.n', String(branches.length + (detail.more ?? 0)))),
+          el('button.btn', { type: 'button', 'data-key': `sweep:${name}`, onclick: () => view.closeTask(sweepInfo(name, project)) }, tr('Limpiar repo…'))),
         branchRows(branches, view.now),
-        detail.more ? el('p.muted.small.more', `y ${plural(detail.more, 'rama más', 'ramas más')}, las de menos actividad`) : null) : null)
-        : el('section', el('h2', 'Ramas y worktrees'), view.loading('Leyendo las ramas')),
-      cards.flying.length ? section('En vuelo', cards.flying.length, el('div.cards.two', cards.flying.map((c) => roadmapCard(c, view, {
-        context: c.repo === name ? joinDot(c.repos.length > 1 ? `${c.repos.length} repos` : null, 'plan en este repo') : `plan en ${c.repo}`,
+        detail.more ? el('p.muted.small.more', tr`y ${plural(detail.more, tr('rama más'), tr('ramas más'))}, las de menos actividad`) : null) : null)
+        : el('section', el('h2', tr('Ramas y worktrees')), view.loading(tr('Leyendo las ramas'))),
+      cards.flying.length ? section(tr('En vuelo'), cards.flying.length, el('div.cards.two', cards.flying.map((c) => roadmapCard(c, view, {
+        context: c.repo === name ? joinDot(c.repos.length > 1 ? `${c.repos.length} repos` : null, tr('plan en este repo')) : tr`plan en ${c.repo}`,
       })))) : null,
-      loose.length ? section('Sesiones sin tarea', loose.length, sessionRows(loose, view.now, board.pins)) : null,
+      loose.length ? section(tr('Sesiones sin tarea'), loose.length, sessionRows(loose, view.now, board.pins)) : null,
       restingSections(cards, view.now),
       focusRow(outside, view),
       closedSection(cards, view.now),
@@ -552,10 +553,10 @@ export const size = (bytes) =>
 function branchRows(branches, now) {
   return el('div.panel', branches.map((b) => {
     const quiet = !b.task && !b.session && !b.pr && !b.forgotten;
-    const pr = b.pr ? `#${b.pr.number} ${{ OPEN: 'abierto', MERGED: 'mergeado', CLOSED: 'cerrado' }[b.pr.state] ?? ''}`.trim() : 'sin PR';
-    const why = b.forgotten === 'merged' ? 'olvidada: su PR se mergeó' : b.forgotten === 'stale' ? `olvidada: sin commits ${ago(b.lastCommit, now)}` : null;
+    const pr = b.pr ? `#${b.pr.number} ${{ OPEN: tr('abierto'), MERGED: tr('mergeado'), CLOSED: tr('cerrado') }[b.pr.state] ?? ''}`.trim() : tr('sin PR');
+    const why = b.forgotten === 'merged' ? tr('olvidada: su PR se mergeó') : b.forgotten === 'stale' ? tr`olvidada: sin commits ${ago(b.lastCommit, now)}` : null;
     return el('div.brow', { class: quiet ? 'q' : null },
-      el('div.what', el('div.t.mono', b.branch ?? 'sin rama'), el('div.m', joinDot(b.task ? `${b.task.tid} · ${b.task.title}` : 'sin tarea', why, b.main ? 'checkout principal' : null))),
+      el('div.what', el('div.t.mono', b.branch ?? tr('sin rama')), el('div.m', joinDot(b.task ? `${b.task.tid} · ${b.task.title}` : tr('sin tarea'), why, b.main ? tr('checkout principal') : null))),
       el('span.muted', b.worktree && !b.main ? b.worktree : '—'),
       el('span.muted', b.session ? joinDot(TOOLS[b.session.tool], sessionWords(b.session)[0].toLowerCase()) : '—'),
       el('span.muted', pr),
@@ -581,7 +582,7 @@ function taskRow(task, roadmap, now) {
   const stale = task.stalePulls ?? [];
   const pulls = unlessStale(task.pulls, stale);
   const pull = pulls.find((p) => p.state === 'OPEN') ?? pulls[0];
-  const detail = joinDot(task.depends && task.depends !== '—' && !DONE.has(task.status) ? `espera ${task.depends}` : null, ['needs you', 'blocked'].includes(task.status) ? task.question ?? task.note : task.note);
+  const detail = joinDot(task.depends && task.depends !== '—' && !DONE.has(task.status) ? tr`espera ${task.depends}` : null, ['needs you', 'blocked'].includes(task.status) ? task.question ?? task.note : task.note);
   // Old data first: the line is cut at its end.
   const sub = [...stale.map((old) => staleMark(old, now)), detail ? el('span', inline(detail)) : null].filter(Boolean)
     .flatMap((part, at) => (at ? [' · ', part] : [part]));
@@ -608,7 +609,7 @@ function taskRow(task, roadmap, now) {
 export function roadmapScreen(board, view, roadmap, plan) {
   const phases = [];
   for (const task of roadmap.tasks) {
-    const name = task.phase ?? 'Tareas';
+    const name = task.phase ?? tr('Tareas');
     let phase = phases.find((p) => p.name === name);
     if (!phase) phases.push((phase = { name, tasks: [] }));
     phase.tasks.push(task);
@@ -618,7 +619,7 @@ export function roadmapScreen(board, view, roadmap, plan) {
   const count = (pred) => roadmap.tasks.filter(pred).length;
   const todo = count((t) => !DONE.has(t.status) && t.status !== 'in progress');
   const statuses = roadmap.tasks.map((t) => t.status);
-  const fase = (name) => name.replace(/^Phase\s+(\S+?):?\s+/i, 'Fase $1 · ');
+  const fase = (name) => name.replace(/^Phase\s+(\S+?):?\s+/i, tr('Fase $1 · '));
   const staleRelease = roadmap.staleReleasePulls ?? [];
   const releases = [...unlessStale(roadmap.releasePulls, staleRelease).map((p) => ({ pull: p })), ...staleRelease.map((old) => ({ old })),
     ...roadmap.releases.map((text) => ({ text }))];
@@ -626,55 +627,55 @@ export function roadmapScreen(board, view, roadmap, plan) {
   const made = roadmap.results ?? [];
   const tasksBody = el('div.cols',
     el('div',
-      made.length ? el('section', el('h2', 'Resultados', el('span.n', String(made.length))), gallery(made.slice(0, 12), view.now)) : null,
+      made.length ? el('section', el('h2', tr('Resultados'), el('span.n', String(made.length))), gallery(made.slice(0, 12), view.now)) : null,
       finished.length ? el('div.panel.quiet.phases', finished.map((p) => el('div.phase-q', el('span', fase(p.name)),
-        el('span', `${p.tasks.length} de ${p.tasks.length}`)))) : null,
+        el('span', tr`${p.tasks.length} de ${p.tasks.length}`)))) : null,
       open.map((p) => el('section', el('h2', fase(p.name)), el('div.panel', p.tasks.map((t) => taskRow(t, roadmap, view.now))))),
-      !roadmap.tasks.length ? el('p.muted', roadmap.error ? `No se pudo leer la tabla de tareas: ${roadmap.error}` : own ? 'Todavía no tiene tareas: agregá la primera.' : 'Este roadmap no tiene tareas.') : null),
+      !roadmap.tasks.length ? el('p.muted', roadmap.error ? tr`No se pudo leer la tabla de tareas: ${roadmap.error}` : own ? tr('Todavía no tiene tareas: agregá la primera.') : tr('Este roadmap no tiene tareas.')) : null),
     el('div.side',
       own ? autopilotPanel(roadmap, view) : null,
       releases.length ? el('div.panel', el('h3', 'Release'), releases.map(({ pull, old, text }) => pull
         ? el('dl.kv', el('dt', 'PR'), el('dd', pull.url ? el('a', { href: pull.url, target: '_blank', rel: 'noopener noreferrer' }, `#${pull.number}`) : `#${pull.number}`,
-          ` ${pullState(pull)}`), el('dt', 'Rama'), el('dd.mono', pull.headRefName ?? '—'), checkRows(pull))
+          ` ${pullState(pull)}`), el('dt', tr('Rama')), el('dd.mono', pull.headRefName ?? '—'), checkRows(pull))
         : el('p.rel', old ? staleMark(old, view.now) : inline(text)))) : null,
-      roadmap.openQuestions.length ? el('div.panel', el('h3', 'Preguntas abiertas ', el('span.muted.light', String(roadmap.openQuestions.length))),
+      roadmap.openQuestions.length ? el('div.panel', el('h3', tr('Preguntas abiertas '), el('span.muted.light', String(roadmap.openQuestions.length))),
         roadmap.openQuestions.map((q) => el('div.oq', inline(typeof q === 'string' ? q : q.text ?? '')))) : null,
       own ? logPanel(roadmap.events, view.now) : null, own ? runsPanel(roadmap.runs, view.now) : null,
     ));
   const node = {
-    back: { label: roadmap.project && roadmap.project !== roadmap.repo ? roadmap.project : 'Inicio', href: roadmap.project && roadmap.project !== roadmap.repo ? hrefs.project(roadmap.project) : hrefs.board },
+    back: { label: roadmap.project && roadmap.project !== roadmap.repo ? roadmap.project : tr('Inicio'), href: roadmap.project && roadmap.project !== roadmap.repo ? hrefs.project(roadmap.project) : hrefs.board },
     title: roadmap.title,
-    center: own ? null : el('div.seg', { role: 'group', 'aria-label': 'Vista' },
-      el('a', { href: hrefs.roadmap(roadmap.id), 'aria-current': plan ? null : 'page' }, 'Tareas'),
+    center: own ? null : el('div.seg', { role: 'group', 'aria-label': tr('Vista') },
+      el('a', { href: hrefs.roadmap(roadmap.id), 'aria-current': plan ? null : 'page' }, tr('Tareas')),
       el('a', { href: hrefs.roadmap(roadmap.id, true), 'aria-current': plan ? 'page' : null }, 'Plan')),
     band: band(roadmap.project, roadmap.project === roadmap.repo ? '' : roadmap.repo, el('div.rhead',
       el('div', el('div.muted', joinDot(roadmap.project !== roadmap.repo ? roadmap.project : null, roadmap.repos.join(', '),
-        /^local\b/i.test(roadmap.plan ?? '') ? 'plan local' : null)),
+        /^local\b/i.test(roadmap.plan ?? '') ? tr('plan local') : null)),
         el('h1', inline(roadmap.title)), roadmap.goal ? el('p.goal', inline(roadmap.goal)) : null,
         own ? el('div.toolrow', stepButton(roadmap, view), roadmapTools(roadmap, view)) : stepButton(roadmap, view) ?? stepWhy(roadmap.next)),
       roadmap.tasks.length ? el('div.prog', segments(statuses, true),
-        el('div.muted', joinDot(`${count((t) => DONE.has(t.status))} terminadas`, roadmap.inProgress ? `${roadmap.inProgress} en progreso` : null, todo ? `${todo} por hacer` : null))) : null)),
-    body: [plan ? el('div.panel.md', markdown(roadmap.markdown ?? 'No se pudo leer el archivo.')) : tasksBody],
+        el('div.muted', joinDot(tr`${count((t) => DONE.has(t.status))} terminadas`, roadmap.inProgress ? tr`${roadmap.inProgress} en progreso` : null, todo ? tr`${todo} por hacer` : null))) : null)),
+    body: [plan ? el('div.panel.md', markdown(roadmap.markdown ?? tr('No se pudo leer el archivo.'))) : tasksBody],
   };
   return node;
 }
 
 // ---- task (zoom 3) ----
 
-const pullState = (pull) => (pull.isDraft ? 'borrador' : { OPEN: 'abierto', MERGED: 'mergeado', CLOSED: 'cerrado' }[pull.state] ?? 'sin leer');
+const pullState = (pull) => (pull.isDraft ? tr('borrador') : { OPEN: tr('abierto'), MERGED: tr('mergeado'), CLOSED: tr('cerrado') }[pull.state] ?? tr('sin leer'));
 
 // Checks that never started failed nothing, but they did not pass either: said apart, and the passes are not "all green".
 function checks(pull) {
   const c = pull.checks;
-  if (!c) return el('span.muted', 'sin leer');
-  if (c.failing?.length) return el('span.s-fail', `falla ${c.failing.join(', ')}`);
+  if (!c) return el('span.muted', tr('sin leer'));
+  if (c.failing?.length) return el('span.s-fail', tr`falla ${c.failing.join(', ')}`);
   const idle = c.notStarted?.length ?? 0;
   const said = [
-    c.pending && `${c.pending} pendientes`,
-    c.passed && `${c.passed} en verde`,
-    idle && `${idle} ${idle === 1 ? 'no arrancó' : 'no arrancaron'}`,
+    c.pending && tr`${c.pending} pendientes`,
+    c.passed && tr`${c.passed} en verde`,
+    idle && `${idle} ${idle === 1 ? tr('no arrancó') : tr('no arrancaron')}`,
   ].filter(Boolean);
-  if (!said.length) return el('span.muted', 'sin checks');
+  if (!said.length) return el('span.muted', tr('sin checks'));
   return el(c.pending || idle ? 'span' : 'span.s-ready', said.join(', '));
 }
 
@@ -721,22 +722,22 @@ export function plannedChecks(criteria) {
 }
 
 const SENTENCES = {
-  permission: 'pide permiso', working: 'está trabajando', silent: 'no da señales', ended: 'terminó',
-  asked: 'te preguntó algo', done: 'espera integrar', idle: 'terminó su turno',
+  permission: tr('pide permiso'), working: tr('está trabajando'), silent: tr('no da señales'), ended: tr('terminó'),
+  asked: tr('te preguntó algo'), done: tr('espera integrar'), idle: tr('terminó su turno'),
 };
 
 function runRow(run, now) {
-  const scope = run.scope === 'affected' ? 'Lo que toca la rama' : 'Suite completa';
+  const scope = run.scope === 'affected' ? tr('Lo que toca la rama') : tr('Suite completa');
   const secs = run.seconds;
   const took = secs === null ? null : secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`;
-  const result = run.state === 'failed' ? (run.failed ? plural(run.failed, 'falla', 'fallas') : 'falló')
-    : run.state === 'passed' ? 'sin fallas' : run.state === 'running' ? 'corriendo' : run.state;
+  const result = run.state === 'failed' ? (run.failed ? plural(run.failed, tr('falla'), tr('fallas')) : tr('falló'))
+    : run.state === 'passed' ? tr('sin fallas') : run.state === 'running' ? tr('corriendo') : run.state;
   const failure = run.failure && !run.failure.error
     ? [run.failure.file && `${run.failure.file}${run.failure.line ? `:${run.failure.line}` : ''}`, run.failure.title, run.failure.message].filter(Boolean).join(' ')
     : null;
   return el('div.run',
     el('div.r1', el('b', joinDot(scope, run.suite)), el('span.muted', run.started ? ago(run.started, now) : '')),
-    el('div.r2', { class: run.state === 'failed' ? 's-fail' : null }, joinDot(run.tests ? plural(run.tests, 'test', 'tests') : null, took, result, run.infra ? 'falla de infraestructura' : null)),
+    el('div.r2', { class: run.state === 'failed' ? 's-fail' : null }, joinDot(run.tests ? plural(run.tests, 'test', 'tests') : null, took, result, run.infra ? tr('falla de infraestructura') : null)),
     failure ? el('div.err', failure) : null);
 }
 
@@ -750,7 +751,7 @@ export function taskScreen(board, view, task) {
   const pull = pulls.find((p) => p.state === 'OPEN') ?? pulls[0] ?? null;
   const planned = plannedChecks(task.criteria);
   const card = cardOf(board, task.roadmap);
-  const phase = task.phase ? task.phase.replace(/^Phase\s+(\S+?):?\s.*$/i, 'Fase $1') : null;
+  const phase = task.phase ? task.phase.replace(/^Phase\s+(\S+?):?\s.*$/i, tr('Fase $1')) : null;
   const close = closeInfo(task, { roadmapTitle: task.roadmapTitle, project: task.project, repo: card?.repo ?? task.repo });
   const open = task.openable ? task.id : null;
   const answer = session?.answerable && session.id
@@ -766,13 +767,13 @@ export function taskScreen(board, view, task) {
   const sessionPanel = el('div.panel.session',
     el('div',
       el('div.big', session ? [el('span', { class: tone }, `${TOOLS[session.tool]} ${sentence}`), ' ', el('span.muted.light', ago(session.since, view.now))]
-        : el('span.muted', 'Ninguna sesión trabaja en esta tarea')),
+        : el('span.muted', tr('Ninguna sesión trabaja en esta tarea'))),
       el('div.sub', task.branch ? el('span.mono', task.branch) : null, task.baseBranch ? el('span', '→ ', el('span.mono', task.baseBranch)) : null,
-        task.criteria.length ? el('span', `${checked} de ${task.criteria.length} criterios`) : null)),
+        task.criteria.length ? el('span', tr`${checked} de ${task.criteria.length} criterios`) : null)),
     el('div.acts',
-      target.id ? el('button.btn', { type: 'button', onclick: (e) => view.snoozeMenu(e.currentTarget, target) }, 'Posponer') : null,
-      close && finished ? el('button.btn.w', { type: 'button', onclick: () => view.closeTask(close) }, 'Cerrar tarea…') : null,
-      pull?.url ? el('a.btn', { href: pull.url, target: '_blank', rel: 'noopener noreferrer', class: open || answer ? null : 'primary' }, 'Ver PR') : null,
+      target.id ? el('button.btn', { type: 'button', onclick: (e) => view.snoozeMenu(e.currentTarget, target) }, tr('Posponer')) : null,
+      close && finished ? el('button.btn.w', { type: 'button', onclick: () => view.closeTask(close) }, tr('Cerrar tarea…')) : null,
+      pull?.url ? el('a.btn', { href: pull.url, target: '_blank', rel: 'noopener noreferrer', class: open || answer ? null : 'primary' }, tr('Ver PR')) : null,
       answer ? answerButton(answer, view, { primary: !open }) : null,
       open ? openButton(open, view, { primary: true, key: `open:${open}` }) : null));
   sessionPanel.menuTarget = target;
@@ -784,7 +785,7 @@ export function taskScreen(board, view, task) {
     const text = c.text.replace(/\s+[—-]+\s+`[^`]+`\s*$/, '');
     return el('div.citem', { class: c.checked ? 'ok' : failing ? 'fail' : null },
       task.own ? el('button.box', { type: 'button', role: 'checkbox', 'aria-checked': String(c.checked), 'aria-label': c.text, 'data-key': `check:${at}`, onclick: () => toggleCriterion(task, at, view) })
-        : el('span.box', { role: 'img', 'aria-label': c.checked ? 'cumplido' : failing ? 'falla' : 'pendiente' }),
+        : el('span.box', { role: 'img', 'aria-label': c.checked ? tr('cumplido') : failing ? tr('falla') : tr('pendiente') }),
       el('div', el('div.ct', inline(text)),
         ev.commands.length || ev.line ? el('div.ev', ev.commands.length ? el('span.mono', ev.commands.join(' · ')) : null,
           ev.commands.length && ev.line ? ' · ' : null, ev.line ? inline(ev.line) : null) : null));
@@ -801,26 +802,26 @@ export function taskScreen(board, view, task) {
       own ? taskTools(task, view) : null,
       el('div.cols',
         el('div',
-          made.length ? el('section.made', el('h3', 'Resultados'), gallery(made, view.now, { where: false })) : null,
-          own && task.result ? [el('h3', 'Qué se hizo'), el('div.para.md', markdown(task.result))] : null,
-          task.goal ? [el('h3', 'Objetivo'), el('div.para', markdown(task.goal))] : null,
-          task.scope ? [el('h3', 'Alcance'), el('div.para.md', markdown(task.scope))] : null,
-          own && !task.criteria.length ? null : el('h3', own ? 'Cómo se sabe que está lista' : 'Criterios de aceptación'),
-          own && !task.criteria.length ? null : task.criteria.length ? el('div.panel.crit', criteria) : el('p.muted', task.file ? 'El archivo de la tarea no tiene criterios.' : 'Esta tarea no tiene archivo.')),
+          made.length ? el('section.made', el('h3', tr('Resultados')), gallery(made, view.now, { where: false })) : null,
+          own && task.result ? [el('h3', tr('Qué se hizo')), el('div.para.md', markdown(task.result))] : null,
+          task.goal ? [el('h3', tr('Objetivo')), el('div.para', markdown(task.goal))] : null,
+          task.scope ? [el('h3', tr('Alcance')), el('div.para.md', markdown(task.scope))] : null,
+          own && !task.criteria.length ? null : el('h3', own ? tr('Cómo se sabe que está lista') : tr('Criterios de aceptación')),
+          own && !task.criteria.length ? null : task.criteria.length ? el('div.panel.crit', criteria) : el('p.muted', task.file ? tr('El archivo de la tarea no tiene criterios.') : tr('Esta tarea no tiene archivo.'))),
         own && !pull && !task.events?.length && !task.runs?.length ? null : el('div.side',
           own && !pull ? null : el('div.panel', el('h3', 'Pull request'), el('dl.kv',
-            el('dt', 'Estado'), said.length ? el('dd', said) : el('dd.muted', task.prKnown ? 'sin PR todavía' : 'sin leer: gh no respondió'),
+            el('dt', tr('Estado')), said.length ? el('dd', said) : el('dd.muted', task.prKnown ? tr('sin PR todavía') : tr('sin leer: gh no respondió')),
             pull ? checkRows(pull) : null,
             el('dt', 'Base'), el('dd.mono', pull?.baseRefName ?? task.baseBranch ?? '—'),
-            task.depends && task.depends !== '—' ? [el('dt', 'Depende de'), el('dd', task.depends)] : null,
+            task.depends && task.depends !== '—' ? [el('dt', tr('Depende de')), el('dd', task.depends)] : null,
             card ? [el('dt', 'Roadmap'), el('dd', el('a', { href: hrefs.roadmap(card.id) }, card.title))] : null)),
           own ? [logPanel(task.events, view.now, { one: true }), runsPanel(task.runs, view.now)] : null,
-          own ? null : el('div.panel', el('h3', 'Checks previstos'), planned.length
+          own ? null : el('div.panel', el('h3', tr('Checks previstos')), planned.length
             ? el('ul.planned', planned.map((p) => el('li', el('span', p.kind), ' · ', el('span.mono', p.command))))
-            : el('p.muted.small', 'Los criterios no nombran ningún comando.')),
-          own ? null : el('div.panel.runs', el('h3', 'Corridas de localci'),
-            runs === 'unknown' ? el('p.muted.small', 'localci no respondió: no se pueden mostrar sus corridas.')
-              : !runs.length ? el('p.muted.small', 'Ninguna corrida para esta rama.')
+            : el('p.muted.small', tr('Los criterios no nombran ningún comando.'))),
+          own ? null : el('div.panel.runs', el('h3', tr('Corridas de localci')),
+            runs === 'unknown' ? el('p.muted.small', tr('localci no respondió: no se pueden mostrar sus corridas.'))
+              : !runs.length ? el('p.muted.small', tr('Ninguna corrida para esta rama.'))
                 : runs.map((r) => runRow(r, view.now))))),
     ],
     menu: target,

@@ -9,6 +9,7 @@ import { projectRepos } from '../collect/project-view.mjs';
 import { collectSignals, repoRows } from '../collect/signals.mjs';
 import { addDrop, removeDrop } from '../index/drops.mjs';
 import { loadRoadmaps } from '../index/query.mjs';
+import { wordsFor } from '../index/language.mjs';
 import { nextStep, shipCommand, startPrompt } from '../index/next-step.mjs';
 import { planPath } from '../index/plans.mjs';
 import { isArchived } from '../index/sessions.mjs';
@@ -284,7 +285,7 @@ export function createApi({
       const { roadmap } = found(body.roadmap, data, 'roadmap');
       const next = nextStep(roadmap, { sessions: data.signals.sessions });
       if (next?.step !== body.step) throw new HttpError(409, 'the next step is not that one');
-      const command = roadmap.own ? startPrompt(roadmap) : shipCommand(next.step, roadmap.path);
+      const command = roadmap.own ? startPrompt(roadmap, wordsFor(db, config())) : shipCommand(next.step, roadmap.path);
       const folder = roadmap.own ? roadmap.dir : mainCheckoutOf(repoRows(db), roadmap);
       if (!command) throw new HttpError(409, 'there is no command for this step');
       if (!folder) throw new HttpError(409, 'the main checkout of this roadmap is not known');
