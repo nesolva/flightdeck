@@ -10,8 +10,13 @@ import { configFrom } from '../src/index/config.mjs';
 import { openIndex } from '../src/index/db.mjs';
 import { answerTask, createPlan, placeOf, planRuns, readPlan, setAutopilot, startTask, stopRuns } from '../src/index/plans.mjs';
 
+// Each folder with its index, closed first: Windows does not remove a file that is open. A process that was stopped may take a
+// moment to let go of its folder there.
 const temps = [];
-after(() => temps.forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+after(() => temps.forEach(({ dir, db }) => {
+  db.close();
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+}));
 const windows = process.platform === 'win32';
 const DECK = path.resolve('bin/deck.mjs');
 
@@ -39,7 +44,6 @@ else say();
 
 async function setup({ how = {}, git = true, tasks = ['Uno', 'Dos'], settings = {} } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fdeck-auto-')));
-  temps.push(base);
   const repo = path.join(base, 'acme-shop');
   fs.mkdirSync(repo);
   if (git) {
@@ -51,6 +55,7 @@ async function setup({ how = {}, git = true, tasks = ['Uno', 'Dos'], settings = 
   fs.writeFileSync(bin, FAKE);
   const home = path.join(base, 'home');
   const db = await openIndex(home);
+  temps.push({ dir: base, db });
   const seen = path.join(base, 'seen');
   const env = { ...process.env, FLIGHTDECK_HOME: home, DECK, SEEN: seen, HOW: JSON.stringify(how), CLAUDECODE: '1', FLIGHTDECK_DESKTOP_SESSIONS: base };
   const { spawn } = await import('node:child_process');
