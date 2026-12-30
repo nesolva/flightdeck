@@ -230,11 +230,17 @@ function pullsOfTask(task, repos, all, data) {
   if (references.length) return { pulls: references.map((ref) => resolve(ref, repos, all, data)), prKnown: true, incomplete: false };
   const branches = taskBranches(task.detail);
   const base = task.detail?.baseBranch;
-  const found = repos.flatMap((repo) =>
+  // Work done straight on its base branch has no pull request into it: the one that takes that branch on carries it. Only
+  // for a row that says its work is there, since the branch is not that row's alone.
+  const straight = (p) => task.status === 'integrated' && p.headRefName === base;
+  const listed = repos.flatMap((repo) =>
     (data.get(repo.identity)?.pulls ?? [])
-      .filter((p) => branches.includes(p.headRefName) && (!base || p.baseRefName === base))
+      .filter((p) => branches.includes(p.headRefName) && (!base || p.baseRefName === base || straight(p)))
       .map((p) => asPull(p, repo)),
   );
+  // While the newest one is not merged, it is the roadmap's release and says nothing about the row.
+  const newest = listed.sort(newestOpenFirst)[0];
+  const found = newest && straight(newest) && newest.state !== 'MERGED' ? [] : listed;
   const complete = repos.length > 0 && repos.every((r) => data.get(r.identity)?.pulls && !data.get(r.identity).truncated);
   // `incomplete`: a repo that could not be read, or whose list was cut with nothing of the branch in it, may hold an
   // open pull request for the branch.
@@ -243,7 +249,7 @@ function pullsOfTask(task, repos, all, data) {
     return !each?.pulls || (each.truncated && !found.some((pull) => pull.identity === identity));
   };
   return {
-    pulls: found.sort(newestOpenFirst).slice(0, 1), prKnown: found.length > 0 || complete, incomplete: repos.some(unsure),
+    pulls: found.slice(0, 1), prKnown: found.length > 0 || complete, incomplete: repos.some(unsure),
   };
 }
 

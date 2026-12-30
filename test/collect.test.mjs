@@ -437,6 +437,28 @@ test('a task with no PR column finds its pull request by the branch its Result s
   assert.deepEqual(task.pulls.map((p) => p.number), [8]);
 });
 
+test('a row worked straight on its base branch finds the pull request of that branch', () => {
+  const repo = { identity: 'acme-api', name: 'acme-api', slug: 'acme/acme-api', path: '/acme/acme-api' };
+  const merged = (number, head, base, mergedAt) => ({ ...pull(number, head), state: 'MERGED', baseRefName: base, mergedAt });
+  const listed = [
+    merged(8, 'feature/plan', 'develop', '2026-01-02T00:00:00Z'),
+    merged(9, 'develop', 'main', '2026-01-03T00:00:00Z'),
+  ];
+  const straight = { branch: 'feature/plan', baseBranch: 'feature/plan' };
+  const found = (detail, { status = 'integrated', pulls = listed } = {}) => {
+    const task = { tid: 'T-01', status, prs: [], detail };
+    attachPulls({ identity: repo.identity, tasks: [task], releases: [] }, new Map([[repo.identity, repo]]),
+      new Map([[repo.identity, { pulls }]]), { trunkOf: () => 'main' });
+    return [task.pulls.map((p) => p.number), landedByPull(task)];
+  };
+  assert.deepEqual(found(straight), [[8], true]);
+  // The branch is shared: its merge does not close a row nobody says is done, nor any row while more is on its way.
+  assert.deepEqual(found(straight, { status: 'todo' }), [[], false]);
+  assert.deepEqual(found(straight, { pulls: [...listed, { ...pull(10, 'feature/plan'), baseRefName: 'develop' }] }), [[], false]);
+  // A branch of its own still has to go into the base its task file names.
+  assert.deepEqual(found({ branch: 'feature/plan', baseBranch: 'release/other' }), [[], false]);
+});
+
 test('a merged pull request has landed once it, or the release branch it went into, is on the default branch', () => {
   const api = { identity: 'acme-api', name: 'acme-api', slug: 'acme/acme-api', path: '/acme/acme-api' };
   const web = { identity: 'acme-web', name: 'acme-web', slug: 'acme/acme-web', path: '/acme/acme-web' };

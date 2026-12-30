@@ -433,7 +433,7 @@ one review search for all repos plus one open-pull-request list per configured r
 | `ended` | closed (listed with `--all`) |
 
 A session is linked to a task by its title, its branch or its pull request. A link guessed from the main checkout
-is shown as "probably".
+is shown as "probably"; nothing is guessed for a session whose title names another task or another roadmap.
 
 **`parent`.** Each session object in `fdeck sessions --json`, and in the `sessions` of `fdeck show <ref> --json`, has
 `parent`: `{"id","title"}`, or `null`. It is the session that started this one, taken from the Claude desktop app's
