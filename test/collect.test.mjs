@@ -445,16 +445,24 @@ test('a row worked straight on its base branch finds the pull request of that br
     merged(9, 'develop', 'main', '2026-01-03T00:00:00Z'),
   ];
   const straight = { branch: 'feature/plan', baseBranch: 'feature/plan' };
-  const found = (detail, { status = 'integrated', pulls = listed } = {}) => {
+  const found = (detail, { status = 'integrated', pulls = listed, tips = [] } = {}) => {
     const task = { tid: 'T-01', status, prs: [], detail };
     attachPulls({ identity: repo.identity, tasks: [task], releases: [] }, new Map([[repo.identity, repo]]),
-      new Map([[repo.identity, { pulls }]]), { trunkOf: () => 'main' });
+      new Map([[repo.identity, { pulls }]]), { trunkOf: () => 'main', tipsOf: () => tips });
     return [task.pulls.map((p) => p.number), landedByPull(task)];
   };
   assert.deepEqual(found(straight), [[8], true]);
   // The branch is shared: its merge does not close a row nobody says is done, nor any row while more is on its way.
   assert.deepEqual(found(straight, { status: 'todo' }), [[], false]);
   assert.deepEqual(found(straight, { pulls: [...listed, { ...pull(10, 'feature/plan'), baseRefName: 'develop' }] }), [[], false]);
+  // The next phase goes on in the same branch: what was merged before it says nothing about it.
+  const phaseOne = [{ ...listed[0], headRefOid: 'aaa' }, listed[1]];
+  assert.deepEqual(found(straight, { pulls: phaseOne, tips: ['aaa'] }), [[8], true]);
+  assert.deepEqual(found(straight, { pulls: phaseOne, tips: ['bbb', 'aaa'] }), [[], false]);
+  // A worker that used a branch of its own after all: that pull request is the row's, also while the release one is open.
+  const worker = { ...straight, result: '**Branch to integrate:** `claude/worker-1a2b3c`' };
+  const release = { ...pull(10, 'feature/plan'), baseRefName: 'develop' };
+  assert.deepEqual(found(worker, { pulls: [merged(7, 'claude/worker-1a2b3c', 'feature/plan', '2026-01-01T00:00:00Z'), release] }), [[7], false]);
   // A branch of its own still has to go into the base its task file names.
   assert.deepEqual(found({ branch: 'feature/plan', baseBranch: 'release/other' }), [[], false]);
 });

@@ -44,8 +44,10 @@ function claimed({ tool, sessionId }, roadmaps) {
 }
 
 // Whether a title says the session is on something other than this task: another task's id, or a step of another roadmap.
+// A ticket's key (`ACME-1637`) reads like an id too: only one letter, or the letters this roadmap uses, make it a task.
 function namesOther(title, titled, { roadmap, task }) {
-  if (titled) return titled !== task.tid;
+  const letters = titled?.split('-')[0];
+  if (letters?.length === 1 || (letters && roadmap.tasks.some((each) => each.tid?.startsWith(`${letters}-`)))) return titled !== task.tid;
   const slug = SHIP_TITLE.exec(title ?? '')?.[1];
   return Boolean(slug) && roadmap.ref.split('/').at(-1) !== slug;
 }

@@ -524,7 +524,10 @@ test('a session in the main checkout whose title names other work is not guessed
   assert.equal(linked('R-08d Finish the comparison'), null);
   assert.equal(linked('Dispatch real-houses: R-03i, R-08c'), null);
   assert.equal(linked('Integrate real-houses p2: R-03i'), null);
-  // Titles that name nothing else are still guessed.
+  assert.equal(linked('T-17 Another row'), null);
+  // Titles that name nothing else are still guessed: a ticket's key is no task of a roadmap.
+  assert.equal(linked('ACME-1637 fix the counters'), 'T-16');
+  assert.equal(linked('UTF-8 names in the export'), 'T-16');
   assert.equal(linked('Dispatch checkout p1: T-16'), 'T-16');
   assert.equal(linked('Release notes for the new version'), 'T-16');
   assert.equal(linked(null), 'T-16');

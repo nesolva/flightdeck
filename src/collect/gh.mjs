@@ -1,6 +1,6 @@
 // Pull requests, through `gh pr list`: one call per repo with a live roadmap, cached. Only the last 100
 // are listed, so a pull request that is not there is unknown, never "not merged".
-import { defaultBranchOf } from '../index/git.mjs';
+import { branchTips, defaultBranchOf } from '../index/git.mjs';
 import { CLOSED, taskBranches } from '../index/parse.mjs';
 import { cached, peek } from './cache.mjs';
 import { WARM_GRACE_MS } from './keeper.mjs';
@@ -225,22 +225,25 @@ const newestOpenFirst = (a, b) =>
 
 // The pull requests of one task: those its PR column names, else the one from a branch its task file names. `prKnown`
 // is false when the data cannot say there is none.
-function pullsOfTask(task, repos, all, data) {
+function pullsOfTask(task, repos, all, data, tipsOf) {
   const references = task.prs.map((pr) => prReference(pr.url) ?? prReference(pr.label)).filter(Boolean);
   if (references.length) return { pulls: references.map((ref) => resolve(ref, repos, all, data)), prKnown: true, incomplete: false };
   const branches = taskBranches(task.detail);
   const base = task.detail?.baseBranch;
+  const listed = repos
+    .flatMap((repo) =>
+      (data.get(repo.identity)?.pulls ?? []).filter((p) => branches.includes(p.headRefName)).map((p) => asPull(p, repo)))
+    .sort(newestOpenFirst);
+  let found = listed.filter((p) => !base || p.baseRefName === base);
   // Work done straight on its base branch has no pull request into it: the one that takes that branch on carries it. Only
-  // for a row that says its work is there, since the branch is not that row's alone.
-  const straight = (p) => task.status === 'integrated' && p.headRefName === base;
-  const listed = repos.flatMap((repo) =>
-    (data.get(repo.identity)?.pulls ?? [])
-      .filter((p) => branches.includes(p.headRefName) && (!base || p.baseRefName === base || straight(p)))
-      .map((p) => asPull(p, repo)),
-  );
-  // While the newest one is not merged, it is the roadmap's release and says nothing about the row.
-  const newest = listed.sort(newestOpenFirst)[0];
-  const found = newest && straight(newest) && newest.state !== 'MERGED' ? [] : listed;
+  // for a row that says its work is there, since the branch is not that row's alone, and only when the newest one is
+  // merged: until then it is the roadmap's release and says nothing about the row. Nor does one the branch has moved on
+  // from: the row may be of a later phase.
+  if (!found.length && task.status === 'integrated') {
+    const onward = listed.filter((p) => p.headRefName === base);
+    const [newest] = onward;
+    if (newest?.state === 'MERGED' && tipsOf(all.get(newest.identity), base).every((tip) => tip === newest.headRefOid)) found = onward;
+  }
   const complete = repos.length > 0 && repos.every((r) => data.get(r.identity)?.pulls && !data.get(r.identity).truncated);
   // `incomplete`: a repo that could not be read, or whose list was cut with nothing of the branch in it, may hold an
   // open pull request for the branch.
@@ -293,7 +296,9 @@ function landed(pull, pulls, trunk, hops = 0) {
 // Adds `task.pulls`, `task.prKnown` and `roadmap.releasePulls`, and apart from them `task.stalePulls` and
 // `roadmap.staleReleasePulls`: the same look-ups in what gh last said of the repos it fails for now, each with
 // `asOf`. Only for showing: whatever decides something reads the first ones, where those repos are unknown.
-export function attachPulls(roadmap, all, data, { trunkOf = (repo) => defaultBranchOf(repo.path) } = {}) {
+export function attachPulls(roadmap, all, data, {
+  trunkOf = (repo) => defaultBranchOf(repo.path), tipsOf = (repo, branch) => branchTips(repo.path, branch),
+} = {}) {
   const old = new Map(
     [...data].filter(([, each]) => each.error && each.stale).map(([identity, each]) => [identity, { pulls: each.stale.pulls }]),
   );
@@ -311,7 +316,7 @@ export function attachPulls(roadmap, all, data, { trunkOf = (repo) => defaultBra
   for (const task of roadmap.tasks) {
     const repos = taskRepos(task, roadmap, all);
     repos.forEach((repo) => involved.set(repo.identity, repo));
-    const { incomplete, ...found } = pullsOfTask(task, repos, all, data);
+    const { incomplete, ...found } = pullsOfTask(task, repos, all, data, tipsOf);
     Object.assign(task, found);
     // `landed` is a mark for `landedByPull`, and part of no output.
     for (const pull of task.pulls.filter((each) => each.identity)) {
@@ -320,7 +325,7 @@ export function attachPulls(roadmap, all, data, { trunkOf = (repo) => defaultBra
     }
     // `conflictOf` says nothing of a merge then. A mark on the task, not a pull, and part of no output.
     Object.defineProperty(task, 'pullsIncomplete', { value: incomplete, writable: true, configurable: true, enumerable: false });
-    task.stalePulls = dated(pullsOfTask(task, repos, all, old).pulls);
+    task.stalePulls = dated(pullsOfTask(task, repos, all, old, tipsOf).pulls);
   }
   const own = all.get(roadmap.identity);
   if (own) involved.set(own.identity, own);

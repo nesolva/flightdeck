@@ -34,9 +34,10 @@ the user as stuck. Each wrong card costs the user a look at a plan that needs no
 - Tasks worked straight on their base branch (`Branch` and `Base branch` are the same) have no pull request into it. An
   `integrated` one takes the merged pull request of that branch as its own (amended 2026-12-30: a plan with every row
   delivered stayed without movement for a month). Any other status does not, since the branch is shared by all the rows,
-  and neither does an `integrated` one while that branch has an open pull request.
+  and neither does an `integrated` one while that branch has an open pull request, or commits after the merged one.
 - A session in the main checkout whose title names a task or a roadmap that is not the one in progress is left without a
-  task (amended 2026-12-30: sessions of a plan Flightdeck did not read were shown on another plan's task).
+  task (amended 2026-12-30: sessions of a plan Flightdeck did not read were shown on another plan's task). A
+  ticket's key in the title (`ACME-1637`) is not a task.
 - A child session is listed under its parent; it surfaces alone when it needs a permission or its parent is gone.
   Children are never hidden.
 

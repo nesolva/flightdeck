@@ -76,6 +76,16 @@ export function defaultBranchOf(dir) {
   return pointed ? pointed[1] : null;
 }
 
+// The commits a branch is at in this checkout, here and as last fetched from origin. Empty when it is in neither.
+export function branchTips(dir, branch) {
+  const dirs = gitDirs(dir);
+  if (!dirs) return [];
+  const packed = (read(path.join(dirs.commonDir, 'packed-refs')) ?? '').split('\n').map((line) => line.trim().split(' '));
+  return [`refs/heads/${branch}`, `refs/remotes/origin/${branch}`]
+    .map((ref) => read(path.join(dirs.commonDir, ref))?.trim() || packed.find(([, name]) => name === ref)?.[0])
+    .filter(Boolean);
+}
+
 // Describes the checkout rooted at `dir`, or returns null when `dir` is not one.
 export function readCheckout(dir) {
   const dirs = gitDirs(dir);
