@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: 0.8.0
+## 0.8.0
 
 Flightdeck for everyone who works with an agent: no format to learn, on macOS, Linux and Windows. Run `fdeck setup` once
 after upgrading.
