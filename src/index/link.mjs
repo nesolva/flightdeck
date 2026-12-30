@@ -6,6 +6,8 @@ const TITLE_TASK = new RegExp(`^\\s*(${ID_PATTERN})\\b`);
 const NAMED_TASK = new RegExp(`\\b${ID_PATTERN}\\b`, 'g');
 // gutix:ship renames its own sessions `<Mode> <slug> p<n>: <tasks>`.
 const SHIP_STEP = /^\s*(dispatch|integrate|release|handoff|status)\s+(\S+)\s+p\d+[a-z]?\b/i;
+// The same title without its phase, which some write: only the colon after the slug tells it from any other title.
+const SHIP_TITLE = /^\s*(?:dispatch|integrate|release|handoff|status)\s+(\S+?)(?:\s+p\d+[a-z]?\b|\s*:)/i;
 // A row in one of these has no open pull request any more.
 const NOT_OPEN = new Set([...CLOSED, 'integrated']);
 
@@ -41,6 +43,15 @@ function claimed({ tool, sessionId }, roadmaps) {
   return found ? { ...found, via: 'claim', probably: false } : null;
 }
 
+// Whether a title says the session is on something other than this task: another task's id, or a step of another roadmap.
+// A ticket's key (`ACME-1637`) reads like an id too: only one letter, or the letters this roadmap uses, make it a task.
+function namesOther(title, titled, { roadmap, task }) {
+  const letters = titled?.split('-')[0];
+  if (letters?.length === 1 || (letters && roadmap.tasks.some((each) => each.tid?.startsWith(`${letters}-`)))) return titled !== task.tid;
+  const slug = SHIP_TITLE.exec(title ?? '')?.[1];
+  return Boolean(slug) && roadmap.ref.split('/').at(-1) !== slug;
+}
+
 // `session`: { identity, title, branch, mainCheckout, tool, sessionId }. `pulls`: open pull requests of that repo, as the gh cache
 // holds them.
 export function linkSession(session, roadmaps, { pulls = [] } = {}) {
@@ -74,6 +85,7 @@ export function linkSession(session, roadmaps, { pulls = [] } = {}) {
   if (busy.length !== 1) return null;
   // With several tasks in progress there is no telling which one this is, so it stays loose.
   const running = busy[0].tasks.filter((t) => t.status === 'in progress');
+  const guess = { roadmap: busy[0], task: running[0], via: 'checkout', probably: true };
   // A task some other session claimed is that one's.
-  return running.length === 1 && !running[0].claim ? { roadmap: busy[0], task: running[0], via: 'checkout', probably: true } : null;
+  return running.length === 1 && !running[0].claim && !namesOther(session.title, titled, guess) ? guess : null;
 }

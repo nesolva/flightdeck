@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: 0.8.0
+## 0.8.0
 
 Flightdeck for everyone who works with an agent: no format to learn, on macOS, Linux and Windows. Run `fdeck setup` once
 after upgrading.
@@ -44,6 +44,10 @@ after upgrading.
 - **The app:** each row of “Waiting for you” that belongs to a roadmap has a quiet **No longer needed** action, with a confirmation
   that names the roadmap and an **Undo** right after. A row that has waited more than 7 days shows “Still needed?”
   beside it. A dropped roadmap is tagged “Retired” under Finished.
+- **Fixed:** a roadmap whose tasks are worked straight on its release branch stayed without movement after that branch was
+  merged. Its integrated rows now close with the branch's pull request.
+- **Fixed:** a session in the main checkout whose title names another task or another roadmap is no longer shown as
+  "probably" on the only task in progress.
 
 ## 0.7.0
 

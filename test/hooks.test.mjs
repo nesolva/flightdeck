@@ -514,6 +514,25 @@ test('links a session by title, then branch, then the main checkout, else leaves
   assert.equal(sessions.elsewhere.project, 'acme-web');
 });
 
+test('a session in the main checkout whose title names other work is not guessed to be on the task in progress', () => {
+  const live = [{
+    ref: 'acme-api/checkout', identity: 'repo', error: null, state: 'in flight',
+    tasks: [{ tid: 'T-16', status: 'in progress', prs: [], detail: null }],
+  }];
+  const linked = (title) => linkSession({ identity: 'repo', title, branch: 'main', mainCheckout: true }, live)?.task.tid ?? null;
+  // A task of a plan Flightdeck does not read, and a step of another roadmap, with or without its phase.
+  assert.equal(linked('R-08d Finish the comparison'), null);
+  assert.equal(linked('Dispatch real-houses: R-03i, R-08c'), null);
+  assert.equal(linked('Integrate real-houses p2: R-03i'), null);
+  assert.equal(linked('T-17 Another row'), null);
+  // Titles that name nothing else are still guessed: a ticket's key is no task of a roadmap.
+  assert.equal(linked('ACME-1637 fix the counters'), 'T-16');
+  assert.equal(linked('UTF-8 names in the export'), 'T-16');
+  assert.equal(linked('Dispatch checkout p1: T-16'), 'T-16');
+  assert.equal(linked('Release notes for the new version'), 'T-16');
+  assert.equal(linked(null), 'T-16');
+});
+
 test('a repeated task id or branch links nothing, and an open pull request that names the task does', () => {
   const task = (tid, branch) => ({ tid, status: 'in progress', prs: [], detail: { branch } });
   const live = (...tasks) => ({ identity: 'repo', error: null, state: 'in flight', tasks });
